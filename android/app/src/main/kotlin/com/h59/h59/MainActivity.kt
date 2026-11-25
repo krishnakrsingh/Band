@@ -1,5 +1,7 @@
 package com.h59.h59
 
+import com.h59.h59.gps.GpsPlugin
+import com.h59.h59.health.HealthConnectPlugin
 import com.h59.h59.ota.DfuPlugin
 import com.h59.h59.push.NotificationPushPlugin
 import com.h59.h59.watchface.WatchfacePlugin
@@ -21,6 +23,18 @@ class MainActivity : FlutterActivity() {
         }
         if (!flutterEngine.plugins.has(WatchfacePlugin::class.java)) {
             flutterEngine.plugins.add(WatchfacePlugin())
+        }
+        // Background GPS: MethodChannel com.h59.h59/gps and EventChannel
+        // com.h59.h59/gps_events, backed by GpsForegroundService. Registered
+        // directly so the plugin can request runtime permissions from Activity.
+        GpsPlugin().attach(
+            flutterEngine.dartExecutor.binaryMessenger,
+            this,
+            this,
+        )
+        // Opt-in Health Connect write-only export (com.h59.h59/health_connect).
+        if (!flutterEngine.plugins.has(HealthConnectPlugin::class.java)) {
+            flutterEngine.plugins.add(HealthConnectPlugin())
         }
     }
 }
