@@ -116,7 +116,6 @@ final v = buildDemoVitals();
 | `vitals` | `Vitals` | Current mutable vitals object. |
 | `stepGoal` | `int` | Daily goal; default `10000`. |
 | `haptics`, `autoSync`, `hrAlerts`, `reminders`, `quietHours`, `onboarded`, `connected`, `connecting`, `syncing` | `bool` | Flags; defaults `true, true, false, true, false, false, false, false, false`. |
-| `appearance` | `int` | `0`=system, `1`=light (default in store), `2`=dark. |
 | `toast` | `String?` | Current one-line message, or `null`. |
 
 | Method | Description |
@@ -126,7 +125,7 @@ final v = buildDemoVitals();
 | `Future<void> disconnect()` | Delegates to source or flips `_connected` to `false`. |
 | `Future<void> sync()` | No-op if syncing; source path catches errors → toast `'Sync failed — showing saved data'`. |
 | `void setStepGoal(int value)` | Clamps to `1000…30000`, persists, notifies. |
-| `void setHaptics(bool v)` / `setAutoSync` / `setHrAlerts` / `setReminders` / `setQuietHours` / `setAppearance(int v)` | Set flag, persist, notify. |
+| `void setHaptics(bool v)` / `setAutoSync` / `setSyncIntervalMinutes` / `setRetentionDays` / `setHrAlerts` / `setReminders` / `setQuietHours` | Set flag, persist, notify. |
 | `void finishOnboarding()` / `restartOnboarding()` | Set `onboarded` true/false and persist. |
 | `Future<void> persistVitals()` | Writes a `HealthSnapshot` to persistence (no-op if none). |
 | `void clearToast()` | Clears `toast` and notifies (no-op if already null). |
@@ -134,7 +133,7 @@ final v = buildDemoVitals();
 | `void showMessage(String message)` | Sets arbitrary toast text. |
 | `void dispose()` | Cancels ticker, subscriptions and disposes source. |
 
-- **Invariants / null & empty:** With `source == null` a 3-second demo `Timer` starts; it only mutates vitals when `connected`. Incoming HR values `> 0` update `heartRate` and append to `hrHistory` capped at 120; `hrBatch` replaces the whole history. Battery/charging/RRI are applied only when non-null. Persistence, if supplied, hydrates settings and cached health in the constructor; `appearance == 0` from persistence is coerced to `1`. Demo vitals load only when `source == null && demo && persistence?.loadHealthData() == null`. Every mutator calls `notifyListeners()`.
+- **Invariants / null & empty:** With `source == null` a 3-second demo `Timer` starts; it only mutates vitals when `connected`. Incoming HR values `> 0` update `heartRate` and append to `hrHistory` capped at 120; `hrBatch` replaces the whole history. Battery/charging/RRI are applied only when non-null. Persistence, if supplied, hydrates settings and cached health in the constructor; The theme is forced to light; no appearance preference exists. Demo vitals load only when `source == null && demo && persistence?.loadHealthData() == null`. Every mutator calls `notifyListeners()`.
 - **Usage:**
 ```dart
 final persistence = AppPersistence()..init();
@@ -326,7 +325,8 @@ Local settings + health cache over `SharedPreferences`, with in-memory fallback.
 | `hrAlerts` | `false` | `saveHrAlerts(bool)` |
 | `reminders` | `true` | `saveReminders(bool)` |
 | `quietHours` | `false` | `saveQuietHours(bool)` |
-| `appearance` | `0` | `saveAppearance(int)` |
+| `syncIntervalMinutes` | `15` | `saveSyncIntervalMinutes(int)` |
+| `retentionDays` | `0` (forever) | `saveRetentionDays(int)` |
 | `onboarded` | `false` | `saveOnboarded(bool)` |
 | `apiKey` | `''` | `saveApiKey(String)` |
 | `selectedDeviceId` | `''` | `saveSelectedDeviceId(String)` |
@@ -484,7 +484,7 @@ Static design tokens in `theme.dart`. `adaptive(BuildContext, Color light, Color
 `void main()` — initializes bindings, sets light status bar, constructs `AppPersistence`, awaits `init()`, runs `H59App`.
 
 ### H59App
-`const H59App({AppPersistence? persistence})` — root `StatefulWidget`; builds a `CupertinoApp` with `IosColor`/`IosType` tokens. `appearance` 1→light, 2→dark, 0→platform. `home` = `AppShell` when `store.onboarded`, else `OnboardingScreen`. The private state has `demoMode = false`, so production uses `BleBandSource`.
+`const H59App({AppPersistence? persistence})` — root `StatefulWidget`; builds a `CupertinoApp` with `IosColor`/`IosType` tokens. Theme is forced to light (white canvas, black text). `home` = `AppShell` when `store.onboarded`, else `OnboardingScreen`. The private state has `demoMode = false`, so production uses `BleBandSource`.
 
 ### AppShell
 `const AppShell({required AppStore store})` — five-tab `IndexedStack` hosting Today/Insights/Track/Band/Settings. `initState` initializes `AiReportStore`, calls `PushApi.start()` and listens to `PushApi.events` (shows `store.showMessage('Band buzz: …')`); `dispose` cancels the subscription and calls `PushApi.stop()`. Private `_openFeature(String key)` routes keys: `sleep`, `sport`, `rings`, `alarms`, `vitals`, `find`, `data`, `device`, `ai`, `permissions`, `datamgmt`, `devicectl`. Unknown keys are ignored.
@@ -504,7 +504,7 @@ All are stateless unless noted; each takes the shared `AppStore` and optional ca
 | **InsightsScreen** | `const InsightsScreen({required AppStore store})` | `StatefulWidget`. Metric segmented control (Heart/Steps/Sleep/SpO₂), D/W/M range, trend chart, statistics, and opt-in AI report dialog via `GeminiHealthAi.analyzeSafe` (it builds a plain-text summary from `store.vitals`). |
 | **TrackScreen** | `const TrackScreen({required AppStore store, ValueChanged<String>? onFeature})` | Add-data rows and Explore rows. `onFeature` keys: `sleep`, `sport`, `rings`, `alarms`, `vitals`, `find`, `data`. |
 | **BandScreen** | `const BandScreen({required AppStore store})` | Band name, link status pip, `BatteryRing`, connect/disconnect, firmware/connection/charge rows, privacy copy. |
-| **SettingsScreen** | `const SettingsScreen({required AppStore store, ValueChanged<String>? onFeature})` | Step-goal slider (1000–30000), band/notification/appearance toggles, privacy, about, advanced. `onFeature` keys: `device`, `ai`, `datamgmt`, `devicectl`, `permissions`; notification access calls `PushApi.openNotificationSettings()`. |
+| **SettingsScreen** | `const SettingsScreen({required AppStore store, ValueChanged<String>? onFeature})` | Step-goal slider (1000–30000), band/notification toggles, privacy, about, advanced. `onFeature` keys: `device`, `ai`, `datamgmt`, `devicectl`, `permissions`; notification access calls `PushApi.openNotificationSettings()`. |
 | **DetailScreen** | `const DetailScreen({required String metric, required AppStore store})` | Single-metric detail; `metric` `'Heart rate'`, `'Steps'`, `'Sleep'`, or anything else (battery fallback). |
 
 - **Null/empty behavior:** helpers render `'—'` for zero/non-positive numbers (`_num`) and `'Never synced'` for `null` `lastSyncAt`. Empty histories fall back to small placeholder series in Insights.

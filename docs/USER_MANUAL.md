@@ -114,8 +114,9 @@ Tap **Sync** on Today, Insights, Band or the Vitals/Sleep detail screens, or
 - The label changes to **Syncing**.
 - The app stops live HR, binds the bulk channel, then requests HR history,
   steps, sleep history and SpO₂ history.
-- On success: toast **"Sync complete"**, the last-sync timestamp updates, and
-  the snapshot is saved locally.
+- On success: a toast reports how many NUS history families actually arrived
+  (e.g. **"4/5 NUS history families received this sync"**), the last-sync
+  timestamp updates, and the snapshot is saved locally.
 - On failure: toast **"Sync failed — showing saved data"**; cached values stay
   on screen.
 
@@ -577,10 +578,10 @@ Battery-optimisation exemption is not wired; if capture stops, reopen the app.
 
 - All health data (heart rate, steps, sleep, SpO₂, battery, last-sync time) —
   stored locally in `SharedPreferences` under `h59.health` after each sync.
-- All settings (step goal, haptics, auto sync, HR alerts, reminders, quiet
-  hours, appearance, onboarded flag) under `h59.settings`.
-- Exports and any AI reports. Exports are generated locally; AI report storage
-  is in-memory in this build.
+- All settings (step goal, haptics, auto sync, sync interval, retention, HR
+  alerts, reminders, quiet hours, onboarded flag) under `h59.settings`.
+- Exports are generated locally and copied to the clipboard on request. AI
+  reports are cached under `h59.aiReports` and survive a restart.
 - Notification text, SMS text and caller numbers are **never read into the
   app's data model**. The SMS receiver only checks for the presence of the
   `"pdus"` extra; the call receiver never reads `EXTRA_INCOMING_NUMBER`; the

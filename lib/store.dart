@@ -654,9 +654,13 @@ class AppStore extends ChangeNotifier {
     _emit();
   }
 
+  Timer? _toastTimer;
+
   void showMessage(String message) {
     tap();
     _toast = message;
+    _toastTimer?.cancel();
+    _toastTimer = Timer(const Duration(seconds: 4), clearToast);
     _emit();
   }
 
@@ -665,6 +669,7 @@ class AppStore extends ChangeNotifier {
     _ticker?.cancel();
     _persistTimer?.cancel();
     _syncTimer?.cancel();
+    _toastTimer?.cancel();
     _statusSub?.cancel();
     _readingSub?.cancel();
     _hrAlertController.close();

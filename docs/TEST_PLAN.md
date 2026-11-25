@@ -392,7 +392,7 @@ ignore HR-history indices `0x0d`/`0x0e`; always `stopHr()` after streaming.
 
 | ID | Steps | Expected result |
 |---|---|---|
-| TC-PERS-01 | Set step goal, toggles (auto sync/HR alerts/haptics/reminders/quiet hours), appearance; `adb shell am force-stop` then relaunch. | All settings restored from `h59.settings` (schemaVersion 1); no default-value flash because `persistence.init()` is awaited before first frame. |
+| TC-PERS-01 | Set step goal, toggles (auto sync/HR alerts/haptics/reminders/quiet hours), sync interval and retention; `adb shell am force-stop` then relaunch. | All settings restored from `h59.settings` (schemaVersion 1); no default-value flash because `persistence.init()` is awaited before first frame. |
 | TC-PERS-02 | Sync real data, force-stop, relaunch (offline). | `h59.health` cache restored: HR/steps/sleep/SpO₂/battery/last-sync unchanged; Today/Insights show cached values, not dashes. |
 | TC-PERS-03 | Complete onboarding, force-stop, relaunch. | App opens straight to shell — onboarding not repeated. |
 | TC-PERS-04 | Settings → Replay setup + finish, relaunch. | `onboarded` state respected after restart. |

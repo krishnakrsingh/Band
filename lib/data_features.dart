@@ -664,7 +664,7 @@ class SharedPreferencesAiReportStorage implements AiReportStorage {
 /// In-memory cache with optional durable backing. Reports survive restarts when
 /// a [SharedPreferencesAiReportStorage] is injected. All public methods are
 /// safe: storage failures degrade to memory-only state and never propagate.
-class AiReportStore {
+class AiReportStore extends ChangeNotifier {
   AiReportStore({AiReportStorage? storage, this.maxHistory = 20})
       : _storage = storage ?? MemoryAiReportStorage();
 
@@ -711,6 +711,7 @@ class AiReportStore {
     }
     _sortAndTrim();
     _loaded = true;
+    notifyListeners();
   }
 
   /// Caches [report] and returns the stamped entry.
@@ -723,6 +724,7 @@ class AiReportStore {
     _history.insert(0, entry);
     _sortAndTrim();
     await _persist();
+    notifyListeners();
     return entry;
   }
 
@@ -734,6 +736,7 @@ class AiReportStore {
     } catch (_) {
       // Memory is already cleared; durability is best-effort.
     }
+    notifyListeners();
   }
 
   void _sortAndTrim() {
@@ -899,7 +902,6 @@ class _DataManagementScreenState extends State<DataManagementScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final history = widget.reportStore.history;
     return IosPage(
       title: 'Data management',
       slivers: <Widget>[
@@ -969,41 +971,50 @@ class _DataManagementScreenState extends State<DataManagementScreen> {
             ),
           ),
         SliverToBoxAdapter(
-          child: IosSection(
-            title: 'AI report history',
-            children: history.isEmpty
-                ? const <Widget>[
-                    IosRow(
-                      title: 'No saved reports',
-                      subtitle: 'Generate an insight to see it here',
-                      isLast: true,
+          child: ListenableBuilder(
+            listenable: widget.reportStore,
+            builder: (BuildContext context, Widget? _) {
+              final history = widget.reportStore.history;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  IosSection(
+                    title: 'AI report history',
+                    children: history.isEmpty
+                        ? const <Widget>[
+                            IosRow(
+                              title: 'No saved reports',
+                              subtitle: 'Generate an insight to see it here',
+                              isLast: true,
+                            ),
+                          ]
+                        : List<Widget>.generate(history.length, (i) {
+                            final entry = history[i];
+                            return IosRow(
+                              title: _stamp(entry.savedAt),
+                              subtitle: entry.report.quickSummary,
+                              value: i == 0 ? 'Latest' : null,
+                              showChevron: true,
+                              isLast: i == history.length - 1,
+                              onTap: () => _showReport(entry),
+                            );
+                          }),
+                  ),
+                  if (history.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: IosSpace.md, vertical: IosSpace.sm),
+                      child: IosButton(
+                        expanded: true,
+                        label: 'Clear saved AI reports',
+                        onPressed: _clearReports,
+                      ),
                     ),
-                  ]
-                : List<Widget>.generate(history.length, (i) {
-                    final entry = history[i];
-                    return IosRow(
-                      title: _stamp(entry.savedAt),
-                      subtitle: entry.report.quickSummary,
-                      value: i == 0 ? 'Latest' : null,
-                      showChevron: true,
-                      isLast: i == history.length - 1,
-                      onTap: () => _showReport(entry),
-                    );
-                  }),
+                ],
+              );
+            },
           ),
         ),
-        if (history.isNotEmpty)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                  horizontal: IosSpace.md, vertical: IosSpace.sm),
-              child: IosButton(
-                expanded: true,
-                label: 'Clear saved AI reports',
-                onPressed: _clearReports,
-              ),
-            ),
-          ),
         SliverToBoxAdapter(
           child: IosSection(
             title: 'Privacy',

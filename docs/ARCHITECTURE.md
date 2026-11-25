@@ -187,7 +187,7 @@ sequenceDiagram
     St->>St: _onReading → vitals.hrHistory = hrBatch; _emit()
     Note over Bs: bcSleep frames: parseSleepBlobResponse is called<br/>but only debugPrint'd — Vitals.sleep is not updated.<br/>HR history / steps / sleep-history parsers are not routed.
     Bs-->>St: sync() Future completes
-    St->>St: vitals.lastSyncAt = DateTime.now(); _toast = 'Sync complete'
+    St->>St: vitals.lastSyncAt = DateTime.now(); _toast = lastSyncDetail ?? 'Sync finished (no detail reported)'
     St->>Pe: persistVitals() → saveHealthData(HealthSnapshot)
     Pe->>Pe: jsonEncode → SharedPreferences 'h59.health' (memory-first, best effort)
     St->>St: _syncing=false; _emit()
@@ -246,7 +246,7 @@ in `InsightsScreen._values`), which is why charts can look populated without a b
 
 | Symbol | Responsibility |
 |---|---|
-| `AppStore extends ChangeNotifier` | Owns all shared state: `vitals`, `stepGoal`, `haptics`, `autoSync`, `hrAlerts`, `reminders`, `quietHours`, `appearance`, `onboarded`, `connected`, `connecting`, `syncing`, `toast`. Hydrates from `AppPersistence`, subscribes to `BandSource.status`/`readings`, runs the 3 s `_tick()` only when there is no source. Actions: `connect()`, `disconnect()`, `sync()`, `tap()`, `setStepGoal`, `setHaptics`, `setAutoSync`, `setHrAlerts`, `setReminders`, `setQuietHours`, `setAppearance`, `finishOnboarding()`, `restartOnboarding()`, `persistVitals()`, `clearToast()`, `addDemoWorkout()`, `showMessage()`. `_emit()` is the only `notifyListeners()` call site. |
+| `AppStore extends ChangeNotifier` | Owns all shared state: `vitals`, `stepGoal`, `haptics`, `autoSync`, `syncIntervalMinutes`, `retentionDays`, `hrAlerts`, `reminders`, `quietHours`, `onboarded`, `connected`, `connecting`, `syncing`, `toast`, `lastError`. The theme is fixed to light, so there is no appearance setting. Hydrates from `AppPersistence`, subscribes to `BandSource.status`/`readings`, runs the 3 s `_tick()` only when there is no source. Actions: `connect()`, `disconnect()`, `sync()`, `tap()`, `setStepGoal`, `setHaptics`, `setAutoSync`, `setSyncIntervalMinutes`, `setRetentionDays`, `setHrAlerts`, `setReminders`, `setQuietHours`, `finishOnboarding()`, `restartOnboarding()`, `persistVitals()`, `clearToast()` (used by the 4 s toast timer), `addDemoWorkout()`, `showMessage()`. `_emit()` is the only `notifyListeners()` call site. |
 
 ### `lib/ble.dart` — real BLE transport
 
@@ -350,7 +350,7 @@ Keys: `h59.settings`, `h59.health`, `h59.schemaVersion`. AI reports use a separa
 | `InsightsScreen` / `_InsightsScreenState` | Metric/range segmented controls, `TrendChart`, statistics, static insight text, opt-in AI report dialog via `GeminiHealthAi.analyzeSafe()`. |
 | `TrackScreen` | Add-data and Explore rows; forwards `onFeature` keys (`sleep`, `sport`, `rings`, `alarms`, `vitals`, `find`, `data`). |
 | `BandScreen` | Connection status, `BatteryRing`, firmware/connection rows, Connect/Disconnect and Sync. |
-| `SettingsScreen` | Step goal, auto-sync/HR-alert/haptics/reminders/quiet-hours switches, appearance, privacy, Advanced feature rows and `PushApi.openNotificationSettings()`. |
+| `SettingsScreen` | Step goal, auto-sync/HR-alert/haptics/reminders/quiet-hours switches, privacy, Advanced feature rows and `PushApi.openNotificationSettings()`. The UI is always light/white. |
 | `DetailScreen` | Per-metric detail (Heart rate, Steps, Sleep, default battery) with `TrendChart` and source/last-sync rows. |
 | Helpers | `_num`, `_dayLetter`, `_relative`, `_kNoData`. |
 
@@ -428,7 +428,7 @@ Keys: `h59.settings`, `h59.health`, `h59.schemaVersion`. AI reports use a separa
 | State | Owner | Writers | Readers |
 |---|---|---|---|
 | `Vitals` and all derived metrics | `AppStore._vitals` | `AppStore` constructor (cache/demo), `_onReading`, `_tick`, `sync()` (`lastSyncAt`) | Every screen via `store.vitals` |
-| Settings (`stepGoal`, `haptics`, `autoSync`, `hrAlerts`, `reminders`, `quietHours`, `appearance`, `onboarded`) | `AppStore` fields | `set*` methods → `AppPersistence.save*` | `SettingsScreen`, `H59App`, `DataScreen` |
+| Settings (`stepGoal`, `haptics`, `autoSync`, `syncIntervalMinutes`, `retentionDays`, `hrAlerts`, `reminders`, `quietHours`, `onboarded`) | `AppStore` fields | `set*` methods → `AppPersistence.save*` | `SettingsScreen`, `H59App`, `DataScreen` |
 | Link flags (`connected`, `connecting`, `syncing`) | `AppStore` | `connect`/`disconnect`/`sync`, `_onStatus` | Today/Band/Inserts screens |
 | `toast` | `AppStore._toast` | `_onStatus`, `sync`, `connect`, `disconnect`, `showMessage`, `addDemoWorkout` | `AppShell` → `ToastPill` |
 | BLE link FSM (`BandLinkState`) | `BleBandSource._state` | `connect`, `_connect`, disconnect listener, `dispose` | Emitted as `BandStatus` → `AppStore._onStatus` |
@@ -613,15 +613,15 @@ in `pubspec.yaml` implement the Apple-inspired typography strategy.
 | AI request cancelled | `AiCancelToken.cancel()` | `AiCancelledException` → `AiUnavailable` | "AI analysis cancelled." |
 | Push plugin missing / non-Android | `MissingPluginException` / `isSupported == false` | `PushApi` no-op defaults | Push screen rows do nothing |
 | Notification permission denied | `hasNotificationAccess() == false` | no listener events, no haptics; settings row can open system page | Metadata mirror silent |
-| Haptic bridge not ported | `BandHaptics.impl = NoOpBandHapticBridge` | `PushHaptics.buzz()` calls no-op (with constant-payload guard) | **No actual band buzz yet**; Dart only shows "Band buzz: …" toast |
-| Missing runtime permission requests | No `requestPermissions` call found in Dart or Kotlin | OS denies scan/SMS/calls silently | Features degrade; manifest alone is insufficient on API 31+ |
-| DFU/watchface vendor channels absent | `MissingPluginException` | honest failure strings | "not yet connected" status |
-| Device control frame not sent | `DeviceControlScreen.onCommand == null` | `_send()` → `"<label> is not wired to a band in this build"` | Frames are built but never written |
-| Export/import hooks not wired | `DataManagementScreen.onExport/onImported == null` | preview dialog / message only | No file written, no store mutation |
-| AI reports not durable | `AiReportStore` uses `MemoryAiReportStorage` | history lives for the session only | Reports disappear after restart |
+| Haptic bridge wired, delivery unverified | `QrBandHapticBridge` → `MessPushUtil.pushMsg` with constant payload | on-wrist buzz not yet observed | Dart reports "Notification received — band buzz not confirmed" |
+| Runtime permission requests present in GPS path | `GpsPlugin.kt` requests location + POST_NOTIFICATIONS | other permissions still require Settings | Denial fails closed with a typed error |
+| DFU/watchface vendor channels registered but unrun | `MainActivity.kt` registers both plugins | no charged-band OTA run yet | "not yet connected" status until verified |
+| Device control frames written | `AppShell` passes `onCommand` → `store.sendRaw` | toasts gated on write acceptance | No band-side ACK exists for these opcodes |
+| Export/import wired | `main.dart` passes `onExport` (clipboard), `onImported` (`replaceVitals`) | export awaited before toast | Imported data persists and is exported by the same screen |
+| AI reports durable | `SharedPreferencesAiReportStorage` injected from `AppPersistence.prefs` | memory fallback when prefs unavailable | History survives restart |
 | Missing metric | `kNoData = '—'` / `_kNoData` | placeholder instead of zero | Honest blank values |
-| No GPS | `SportScreen` | distance/calories/route stay `kNoData` | Phone-clock duration is the only real workout value |
-| Toast never auto-clears | `AppStore.clearToast()` unused | previous toast persists until replaced | Minor UX artefact |
+| Sport is a local stopwatch | `WorkoutLog.shared` entry written on stop | no band/GPS metrics in that entry | Labelled "Local stopwatch" |
+| Toast auto-clears | `AppStore.showMessage` starts a 4 s timer → `clearToast()` | previous toast is replaced | Minor UX artefact resolved |
 
 ---
 

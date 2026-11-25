@@ -102,7 +102,6 @@ HealthSnapshot(
 | `hrAlerts` | `bool` | `false` |
 | `reminders` | `bool` | `true` |
 | `quietHours` | `bool` | `false` |
-| `appearance` | `int` | `0` (0 system / 1 light / 2 dark) |
 | `onboarded` | `bool` | `false` |
 | `apiKey` | `String` | `''` (Gemini key) |
 | `selectedDeviceId` | `String` | `''` |
@@ -117,7 +116,6 @@ HealthSnapshot(
 | `Future<void> saveHrAlerts(bool value)` | `hrAlerts` |
 | `Future<void> saveReminders(bool value)` | `reminders` |
 | `Future<void> saveQuietHours(bool value)` | `quietHours` |
-| `Future<void> saveAppearance(int value)` | `appearance` |
 | `Future<void> saveOnboarded(bool value)` | `onboarded` |
 | `Future<void> saveApiKey(String value)` | `apiKey` |
 | `Future<void> saveSelectedDeviceId(String value)` | `selectedDeviceId` |
@@ -136,7 +134,7 @@ HealthSnapshot(
 ### a) Startup — `main.dart`
 
 Persistence must be awaited before the first frame that reads settings
-(otherwise onboarding/appearance flash their defaults):
+(otherwise onboarding and settings flash their defaults):
 
 ```dart
 Future<void> main() async {
@@ -168,7 +166,6 @@ AppStore({BandSource? source, bool demo = true,
   _hrAlerts    = persistence.hrAlerts;
   _reminders   = persistence.reminders;
   _quietHours  = persistence.quietHours;
-  _appearance  = persistence.appearance;
   _onboarded   = persistence.onboarded;
 
   // Gemini key (if you keep a copy in the store)
