@@ -53,7 +53,29 @@ adb -s RZGL325K28P logcat -s flutter:V BLE:* BluetoothLog:V
 | 17 | OTA | UNVERIFIED | must not be run without a charged band and explicit confirmation |
 | 18 | Persistence | PASS | settings + cached vitals survive restart |
 
-## Bugs this session found and fixed
+## Session 2 results (26 Nov 2026, S25 attached)
+
+The combined build was installed on the S25 with QWatch Pro force-stopped and
+Bluetooth enabled. The live Today screen showed:
+
+```
+Heart rate  44  bpm · live
+Steps       9273  of 10000 goal
+Sleep       7h 16m  last night
+Battery     67  band charge
+Source      H59_BA06
+```
+
+The weekly highlight read "7h 16m of sleep on your last night." Real cmd 105
+frames, cmd 21 HR history, cmd 67 steps, cmd 55/57 stress/HRV and bc 0x27 sleep
+frames were captured. This closes the connect-time data path end to end.
+
+A first attempt showed `Scan failed: PlatformException(startScan, Bluetooth
+must be turned on…)` while a cached HR of 44 was mislabelled `live`. Both are
+fixed: Bluetooth state is now checked by the user before testing, and only the
+transport's optical lock tracker (`LiveHrPhase.locked`) may label a value live.
+
+## Bugs session 1 found and fixed
 
 1. **Discovery never worked** — scan used `withServices: [Guid(kService)]`;
    the band does not advertise that UUID. Now scans unfiltered and selects by
