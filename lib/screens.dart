@@ -313,9 +313,11 @@ class InsightsScreen extends StatefulWidget {
     super.key,
     required this.store,
     required this.aiConfig,
+    required this.reportStore,
   });
   final AppStore store;
   final AiConfig aiConfig;
+  final AiReportStore reportStore;
 
   @override
   State<InsightsScreen> createState() => _InsightsScreenState();
@@ -335,10 +337,10 @@ class _InsightsScreenState extends State<InsightsScreen> {
         title: const Text('Send health summary?'),
         content: const SingleChildScrollView(
           child: Text(
-            'This sends an aggregated summary (steps, heart rate, SpO2, '
-            'sleep and battery) to Google Gemini for analysis.\n\n'
-            'No notification text, messages or raw samples are sent. '
-            'You can decline and nothing leaves the phone.',
+            'This sends daily aggregates of steps, heart rate, SpO₂, stress, '
+            'HRV, blood pressure and sleep stages to Google Gemini.\n\n'
+            'No battery level, notification text, messages or raw BLE frames '
+            'are sent. You can decline and nothing leaves the phone.',
           ),
         ),
         actions: <Widget>[
@@ -374,12 +376,14 @@ class _InsightsScreenState extends State<InsightsScreen> {
     final String body;
     switch (result) {
       case AiSuccess(:final report):
+        await widget.reportStore.save(report);
         title = 'Health insights';
         body = '${report.quickSummary}\n\n${report.recommendations.join('\n• ')}';
       case AiUnavailable(:final displayMessage):
         title = 'AI unavailable';
         body = displayMessage;
     }
+    if (!context.mounted) return;
     showCupertinoDialog<void>(
       context: context,
       builder: (context) => CupertinoAlertDialog(

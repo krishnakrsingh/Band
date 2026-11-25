@@ -88,7 +88,10 @@ class _H59AppState extends State<H59App> {
             ),
           ),
           home: store.onboarded
-              ? AppShell(store: store, aiConfig: _aiConfig)
+              ? AppShell(
+                  store: store,
+                  aiConfig: _aiConfig,
+                  persistence: widget.persistence)
               : OnboardingScreen(store: store),
         );
       },
@@ -97,9 +100,15 @@ class _H59AppState extends State<H59App> {
 }
 
 class AppShell extends StatefulWidget {
-  const AppShell({super.key, required this.store, required this.aiConfig});
+  const AppShell({
+    super.key,
+    required this.store,
+    required this.aiConfig,
+    required this.persistence,
+  });
   final AppStore store;
   final AiConfig aiConfig;
+  final AppPersistence? persistence;
 
   @override
   State<AppShell> createState() => _AppShellState();
@@ -108,7 +117,11 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   int _index = 0;
   StreamSubscription<PushEvent>? _pushSub;
-  final AiReportStore _reportStore = AiReportStore();
+  late final AiReportStore _reportStore = AiReportStore(
+    storage: widget.persistence?.prefs == null
+        ? null
+        : SharedPreferencesAiReportStorage(widget.persistence!.prefs!),
+  );
   final OtaManager _otaManager = OtaManager();
   final WatchfaceManager _watchfaceManager = WatchfaceManager();
   Timer? _focusTimer;
@@ -167,14 +180,15 @@ class _AppShellState extends State<AppShell> {
       case 'ai':
         screen = AiInsightsScreen(
             store: widget.store,
-            service: GeminiHealthAiService(config: widget.aiConfig));
+            service: GeminiHealthAiService(config: widget.aiConfig),
+            reportStore: _reportStore);
       case 'permissions':
         screen = OnboardingPermissionsScreen(
             store: widget.store,
             onContinue: () => Navigator.pop(context));
       case 'datamgmt':
         screen = DataManagementScreen(
-          vitals: widget.store.vitals,
+          store: widget.store,
           reportStore: _reportStore,
           onExport: (filename, content) async {
             await Clipboard.setData(ClipboardData(text: content));
@@ -295,7 +309,10 @@ class _AppShellState extends State<AppShell> {
                   onWorkout: () => setState(() => _index = 2),
                   onMetric: _openMetric,
                 ),
-                InsightsScreen(store: widget.store, aiConfig: widget.aiConfig),
+                InsightsScreen(
+                    store: widget.store,
+                    aiConfig: widget.aiConfig,
+                    reportStore: _reportStore),
                 TrackScreen(
                     store: widget.store, onFeature: _openFeature),
                 BandScreen(store: widget.store),

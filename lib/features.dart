@@ -479,7 +479,7 @@ class _VitalsDetailScreenState extends State<VitalsDetailScreen> {
                         await widget.store.measure(rtype);
                         if (mounted) setState(() {});
                       }
-                    : () {},
+                    : widget.store.connect,
               ),
             ),
           ),
@@ -2632,10 +2632,12 @@ class AiInsightsScreen extends StatefulWidget {
     super.key,
     required this.store,
     HealthAiService? service,
+    this.reportStore,
   }) : service = service ?? const StubHealthAiService();
 
   final AppStore store;
   final HealthAiService service;
+  final AiReportStore? reportStore;
 
   @override
   State<AiInsightsScreen> createState() => _AiInsightsScreenState();
@@ -2665,6 +2667,15 @@ class _AiInsightsScreenState extends State<AiInsightsScreen> {
     });
     try {
       final outcome = await widget.service.analyze(_summary());
+      if (outcome case HealthAiOutcome(available: true)) {
+        // The report becomes part of durable history, not a one-off dialog.
+        await widget.reportStore?.save(HealthReport(
+          quickSummary: outcome.headline,
+          fullAnalysis: outcome.detail,
+          recommendations: outcome.recommendations,
+          generatedAt: outcome.generatedAt ?? DateTime.now(),
+        ));
+      }
       if (!mounted) return;
       setState(() {
         _loading = false;

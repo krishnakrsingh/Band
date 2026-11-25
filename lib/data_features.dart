@@ -22,6 +22,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'ai.dart';
 import 'models.dart';
 import 'protocol.dart';
+import 'store.dart';
 import 'theme.dart';
 import 'ui.dart';
 
@@ -523,9 +524,40 @@ class AiSummaryBuilder {
           existing == null || existing.isEmpty ? caveat : '$existing; $caveat';
     }
 
+    // Remaining families use the same "consecutive slots ending at lastSyncAt"
+    // convention as hrHistory. The band gives no per-sample clock, so these
+    // timestamps are an ordering device, not a claim about measurement time.
+    Map<DateTime, List<int>> slots(List<int> values, Duration slot) {
+      final out = <DateTime, List<int>>{};
+      for (var i = 0; i < values.length; i++) {
+        if (values[i] <= 0) continue;
+        final t = anchor.subtract(
+            Duration(milliseconds: slot.inMilliseconds * (values.length - 1 - i)));
+        final key = DateTime(t.year, t.month, t.day);
+        (out[key] ??= <int>[]).add(values[i]);
+      }
+      return out;
+    }
+
+    final spo2 = slots(vitals.spo2Series, const Duration(hours: 1));
+    final stress = slots(vitals.stressSamples, const Duration(minutes: 30));
+    final hrvMs = slots(vitals.hrvSamples, const Duration(minutes: 30));
+    final bp = <DateTime, List<AiBpSample>>{};
+    if (vitals.bpSystolic > 0 && vitals.bpDiastolic > 0) {
+      final key = DateTime(anchor.year, anchor.month, anchor.day);
+      bp[key] = <AiBpSample>[
+        AiBpSample(anchor,
+            vitals.bpSystolic.toDouble(), vitals.bpDiastolic.toDouble()),
+      ];
+    }
+
     return AiSamples(
       hrBpm: hrBpm,
+      spo2: spo2,
+      stress: stress,
+      hrvMs: hrvMs,
       steps: steps,
+      bp: bp,
       sleep: sleep,
       notes: mergedNotes,
     );
@@ -733,7 +765,7 @@ class AiReportStore {
 class DataManagementScreen extends StatefulWidget {
   const DataManagementScreen({
     super.key,
-    required this.vitals,
+    required this.store,
     required this.reportStore,
     this.exporter = const HealthExporter(),
     this.importer = const HealthImporter(),
@@ -742,12 +774,14 @@ class DataManagementScreen extends StatefulWidget {
     this.onMessage,
   });
 
-  final Vitals vitals;
+  /// Live store, not a captured snapshot: importing new data must be reflected
+  /// by the very next export from this same screen.
+  final AppStore store;
   final AiReportStore reportStore;
   final HealthExporter exporter;
   final HealthImporter importer;
   final ValueChanged<Vitals>? onImported;
-  final void Function(String filename, String content)? onExport;
+  final Future<void> Function(String filename, String content)? onExport;
   final ValueChanged<String>? onMessage;
 
   @override
@@ -765,10 +799,11 @@ class _DataManagementScreenState extends State<DataManagementScreen> {
 
   Future<void> _export(String extension) async {
     final content = extension == 'csv'
-        ? widget.exporter.exportCsv(widget.vitals)
-        : widget.exporter.exportJson(widget.vitals);
+        ? widget.exporter.exportCsv(widget.store.vitals)
+        : widget.exporter.exportJson(widget.store.vitals);
     final filename = buildExportFilename(extension: extension);
-    widget.onExport?.call(filename, content);
+    // Await the host before claiming the export was prepared.
+    await widget.onExport?.call(filename, content);
     _say('Prepared $filename (${content.length} chars)');
     if (!mounted) return;
     await showCupertinoDialog<void>(

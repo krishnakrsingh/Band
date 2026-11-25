@@ -42,10 +42,13 @@ app.*.map.json
 # Local machine paths — never commit
 /android/local.properties
 
-# Research artifacts (vendor SDK reference only, not app assets)
+# Research artifacts. The app's vendored AAR is a build input and is kept.
 *.aar
+!android/app/libs/qring_sdk_1.0.0.60.aar
 *.zip
 *.pdf
+$tmp/
+**/build/reports/
 
 # Android Studio will place build artifacts here
 /android/app/debug

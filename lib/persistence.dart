@@ -236,6 +236,9 @@ class AppPersistence {
 
   final SharedPreferences? _injectedPrefs;
   SharedPreferences? _prefs;
+
+  /// Exposed only so the AI report cache can use the same initialized store.
+  SharedPreferences? get prefs => _prefs;
   bool _initialized = false;
 
   final Map<String, dynamic> _settings = <String, dynamic>{};
