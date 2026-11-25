@@ -1,0 +1,170 @@
+package com.h59.h59.push
+
+import android.app.Activity
+import android.app.NotificationManager
+import android.content.ActivityNotFoundException
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import android.telephony.SmsManager
+import io.flutter.embedding.engine.plugins.FlutterPlugin
+import io.flutter.embedding.engine.plugins.activity.ActivityAware
+import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.EventChannel
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import java.lang.ref.WeakReference
+
+/** MethodChannel + EventChannel bridge. Methods: start, stop, hasNotificationAccess,
+ * openNotificationSettings (plus the plan's getStatus / setCategoryEnabled / sendQuickReply). */
+class NotificationPushPlugin :
+    FlutterPlugin,
+    MethodChannel.MethodCallHandler,
+    EventChannel.StreamHandler,
+    ActivityAware {
+
+    companion object {
+        const val METHOD_CHANNEL = "com.h59.h59/push"
+        const val EVENT_CHANNEL = "com.h59.h59/push_events"
+    }
+
+    private var appContext: Context? = null
+    private var activityRef: WeakReference<Activity>? = null
+
+    override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        attach(binding.binaryMessenger, binding.applicationContext)
+    }
+
+    /** Also allows manual registration from MainActivity without the plugin registry. */
+    fun attach(messenger: BinaryMessenger, context: Context) {
+        appContext = context.applicationContext
+        MethodChannel(messenger, METHOD_CHANNEL).setMethodCallHandler(this)
+        EventChannel(messenger, EVENT_CHANNEL).setStreamHandler(this)
+    }
+
+    override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        appContext = null
+    }
+
+    override fun onAttachedToActivity(binding: ActivityPluginBinding) {
+        activityRef = WeakReference(binding.activity)
+    }
+
+    override fun onDetachedFromActivityForConfigChanges() {
+        activityRef = null
+    }
+
+    override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) {
+        activityRef = WeakReference(binding.activity)
+    }
+
+    override fun onDetachedFromActivity() {
+        activityRef = null
+    }
+
+    override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+        if (events != null) PushEventBus.attach(events) else PushEventBus.detach()
+    }
+
+    override fun onCancel(arguments: Any?) = PushEventBus.detach()
+
+    override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        val ctx = appContext
+        if (ctx == null) {
+            result.error("NO_CONTEXT", "push plugin not attached", null)
+            return
+        }
+        when (call.method) {
+            "getStatus" -> result.success(
+                mapOf(
+                    "notificationAccess" to hasNotificationAccess(ctx),
+                    "phoneGranted" to PushPermissions.phone(ctx),
+                    "smsGranted" to PushPermissions.receiveSms(ctx),
+                    "sendSmsGranted" to PushPermissions.sendSms(ctx),
+                    "listenerConnected" to PushState.connected,
+                    "enabled" to PushState.enabled,
+                )
+            )
+            "hasNotificationAccess" -> result.success(hasNotificationAccess(ctx))
+            "openNotificationSettings", "openNotificationAccessSettings" ->
+                result.success(openNotificationSettings(ctx))
+            "start" -> {
+                PushState.enabled = true
+                CallMonitor.start(ctx)
+                result.success(true)
+            }
+            "stop" -> {
+                PushState.enabled = false
+                result.success(true)
+            }
+            "setCategoryEnabled" -> {
+                val type = call.argument<Int>("type") ?: PushTypes.OTHER
+                val enabled = call.argument<Boolean>("enabled") ?: true
+                CategoryPrefs.setEnabled(ctx, type, enabled)
+                BandHaptics.impl.setCategoryEnabled(type, enabled)
+                result.success(null)
+            }
+            "sendQuickReply" -> {
+                val number = call.argument<String>("number")
+                val text = call.argument<String>("text")
+                if (number.isNullOrBlank() || text.isNullOrBlank()) {
+                    result.error("BAD_ARGS", "number and text required", null)
+                } else if (!PushPermissions.sendSms(ctx)) {
+                    result.error("NO_SEND_SMS", "SEND_SMS not granted", null)
+                } else {
+                    try {
+                        SmsManager.getDefault().sendTextMessage(number, null, text, null, null)
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("SMS_FAILED", e.message, null)
+                    }
+                }
+            }
+            else -> result.notImplemented()
+        }
+    }
+
+    private fun hasNotificationAccess(ctx: Context): Boolean {
+        val cn = ComponentName(ctx, H59NotificationListenerService::class.java)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)
+                ?.isNotificationListenerAccessGranted(cn) == true
+        } else {
+            @Suppress("DEPRECATION")
+            Settings.Secure.getString(ctx.contentResolver, "enabled_notification_listeners")
+                ?.split(':')
+                ?.contains(cn.flattenToString()) == true
+        }
+    }
+
+    private fun openNotificationSettings(ctx: Context): Boolean {
+        val cn = ComponentName(ctx, H59NotificationListenerService::class.java)
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, cn.flattenToString())
+        } else {
+            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try {
+            (activityRef?.get() ?: ctx).startActivity(intent)
+            true
+        } catch (e: ActivityNotFoundException) {
+            // Detail page not implemented by this OEM — fall back to the list.
+            try {
+                ctx.startActivity(
+                    Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                true
+            } catch (e2: Throwable) {
+                false
+            }
+        } catch (e: Throwable) {
+            false
+        }
+    }
+}

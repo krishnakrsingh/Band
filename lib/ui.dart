@@ -1,0 +1,652 @@
+import 'dart:math' as math;
+
+import 'package:flutter/cupertino.dart';
+
+import 'models.dart';
+import 'theme.dart';
+
+/// Borderless white canvas. Structure comes from spacing and typography,
+/// not boxes. Colour is reserved for data (charts, icons, status).
+class IosPage extends StatelessWidget {
+  const IosPage({
+    super.key,
+    required this.title,
+    required this.slivers,
+    this.trailing,
+    this.leading,
+  });
+
+  final String title;
+  final List<Widget> slivers;
+  final Widget? trailing;
+  final Widget? leading;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = CupertinoTheme.of(context).brightness == Brightness.dark;
+    return ColoredBox(
+      color: dark ? const Color(0xFF000000) : CupertinoColors.white,
+      child: CustomScrollView(
+      slivers: <Widget>[
+        CupertinoSliverNavigationBar(
+          largeTitle: Text(title,
+              style: IosType.largeTitle
+                  .copyWith(color: IosColor.label(context))),
+          middle: Text(title,
+              style: IosType.headline.copyWith(color: IosColor.label(context))),
+          alwaysShowMiddle: false,
+          trailing: trailing,
+          leading: leading,
+          backgroundColor: IosColor.background(context),
+          border: null,
+        ),
+        ...slivers,
+        const SliverToBoxAdapter(child: SizedBox(height: 160)),
+      ],
+      ),
+    );
+  }
+}
+
+/// Borderless section: quiet header, content directly on the canvas.
+class IosSection extends StatelessWidget {
+  const IosSection({
+    super.key,
+    this.title,
+    this.action,
+    this.children = const <Widget>[],
+    this.child,
+    this.color,
+    this.bottom = IosSpace.xl,
+  });
+
+  final String? title;
+  final Widget? action;
+  final List<Widget> children;
+  final Widget? child;
+  final Color? color;
+  final double bottom;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(IosSpace.md, 0, IosSpace.md, bottom),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          if (title != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(0, 0, 0, IosSpace.xs),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: <Widget>[
+                  Text(title!.toUpperCase(),
+                      style: IosType.footnote.copyWith(
+                          color: IosColor.secondary(context),
+                          letterSpacing: 0.4)),
+                  if (action != null) action!,
+                ],
+              ),
+            ),
+          ...(child != null ? <Widget>[child!] : children),
+        ],
+      ),
+    );
+  }
+}
+
+/// Flat row — no card, no well, only a hairline when in a list.
+class IosRow extends StatelessWidget {
+  const IosRow({
+    super.key,
+    required this.title,
+    this.icon,
+    this.iconColor,
+    this.iconWash,
+    this.subtitle,
+    this.value,
+    this.onTap,
+    this.showChevron = false,
+    this.isLast = false,
+    this.valueColor,
+  });
+
+  final String title;
+  final IconData? icon;
+  final Color? iconColor;
+  final Color? iconWash;
+  final String? subtitle;
+  final String? value;
+  final VoidCallback? onTap;
+  final bool showChevron;
+  final bool isLast;
+  final Color? valueColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final row = Container(
+      constraints: const BoxConstraints(minHeight: 52),
+      padding: const EdgeInsets.fromLTRB(0, IosSpace.xs, 0, IosSpace.xs),
+      decoration: BoxDecoration(
+        border: isLast
+            ? null
+            : Border(
+                bottom: BorderSide(
+                    color: IosColor.separator(context).withOpacity(0.35),
+                    width: 0.5)),
+      ),
+      child: Row(
+        children: <Widget>[
+          if (icon != null) ...<Widget>[
+            Icon(icon, size: 21, color: iconColor ?? IosColor.blue),
+            const SizedBox(width: IosSpace.sm),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(title,
+                    style: IosType.body
+                        .copyWith(color: IosColor.label(context))),
+                if (subtitle != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1),
+                    child: Text(subtitle!,
+                        style: IosType.footnote
+                            .copyWith(color: IosColor.secondary(context)),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+            ),
+          ),
+          if (value != null)
+            Padding(
+              padding: const EdgeInsets.only(left: IosSpace.xs),
+              child: Text(value!,
+                  style: IosType.subhead.copyWith(
+                      color: valueColor ?? IosColor.secondary(context))),
+            ),
+          if (showChevron)
+            Padding(
+              padding: const EdgeInsets.only(left: IosSpace.xs),
+              child: Icon(CupertinoIcons.chevron_right,
+                  size: 15, color: IosColor.tertiary(context)),
+            ),
+        ],
+      ),
+    );
+    if (onTap == null) return row;
+    return CupertinoButton(
+      padding: EdgeInsets.zero,
+      minSize: 0,
+      onPressed: onTap,
+      child: row,
+    );
+  }
+}
+
+/// Flat metric tile — no background, no border. Colour lives in the glyph
+/// and sparkline only.
+class MetricCard extends StatelessWidget {
+  const MetricCard({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.value,
+    this.unit,
+    required this.color,
+    this.wash,
+    this.spark,
+    this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+  final String? unit;
+  final Color color;
+  final Color? wash;
+  final List<double>? spark;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final empty = value == '—';
+    final content = Container(
+      constraints: const BoxConstraints(minHeight: 128),
+      decoration: BoxDecoration(
+        color: adaptive(context, CupertinoColors.white, CupertinoColors.black),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Icon(icon, size: 19, color: color),
+          const SizedBox(height: IosSpace.sm),
+          Text(label,
+              style:
+                  IosType.footnote.copyWith(color: IosColor.secondary(context))),
+          const SizedBox(height: 2),
+          Text(value,
+              style: (empty ? IosType.title2 : IosType.metric).copyWith(
+                  color: empty
+                      ? IosColor.tertiary(context)
+                      : IosColor.label(context))),
+          if (unit != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Text(unit!,
+                  style: IosType.caption
+                      .copyWith(color: IosColor.secondary(context)),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis),
+            ),
+          if (spark != null && spark!.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: IosSpace.xs),
+              child: SparkBars(values: spark!, color: color),
+            ),
+        ],
+      ),
+    );
+    if (onTap == null) return SizedBox(width: double.infinity, child: content);
+    return CupertinoButton(
+      padding: EdgeInsets.zero,
+      minSize: 0,
+      onPressed: onTap,
+      child: SizedBox(width: double.infinity, child: content),
+    );
+  }
+}
+
+class SparkBars extends StatelessWidget {
+  const SparkBars({super.key, required this.values, required this.color});
+  final List<double> values;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final max = values.reduce(math.max);
+    if (max <= 0) return const SizedBox(height: 14);
+    return SizedBox(
+      height: 14,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: values
+            .map((v) => Container(
+                  width: 4,
+                  height: math.max(3, (v / max) * 14),
+                  margin: const EdgeInsets.only(right: 3),
+                  decoration: BoxDecoration(
+                    color: color,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ))
+            .toList(),
+      ),
+    );
+  }
+}
+
+/// Solid black primary button.
+class IosButton extends StatelessWidget {
+  const IosButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.expanded = false,
+  });
+  final String label;
+  final VoidCallback onPressed;
+  final bool expanded;
+
+  @override
+  Widget build(BuildContext context) {
+    final child = Container(
+      height: 50,
+      constraints:
+          expanded ? const BoxConstraints(minWidth: double.infinity) : null,
+      padding: const EdgeInsets.symmetric(horizontal: IosSpace.lg),
+      decoration: BoxDecoration(
+        color: adaptive(context, CupertinoColors.black, CupertinoColors.white),
+        borderRadius: BorderRadius.circular(IosRadius.control),
+      ),
+      alignment: Alignment.center,
+      child: Text(label,
+          style: IosType.headline.copyWith(
+              color: adaptive(
+                  context, CupertinoColors.white, CupertinoColors.black))),
+    );
+    return CupertinoButton(
+      padding: EdgeInsets.zero,
+      minSize: 0,
+      onPressed: onPressed,
+      child: child,
+    );
+  }
+}
+
+/// Smooth trend chart — colour belongs to the data line.
+class TrendChart extends StatelessWidget {
+  const TrendChart({
+    super.key,
+    required this.values,
+    required this.color,
+    this.height = 150,
+    this.labels,
+  });
+
+  final List<double> values;
+  final Color color;
+  final double height;
+  final List<String>? labels;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        SizedBox(
+          height: height,
+          child: Stack(
+            alignment: Alignment.center,
+            children: <Widget>[
+              CustomPaint(
+                  size: Size.fromHeight(height),
+                  painter: _LinePainter(values: values, color: color)),
+              if (values.length < 2)
+                Text('No data yet',
+                    style: IosType.footnote
+                        .copyWith(color: IosColor.secondary(context))),
+            ],
+          ),
+        ),
+        if (labels != null)
+          Padding(
+            padding: const EdgeInsets.only(top: IosSpace.xs),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: labels!
+                  .map((l) => Text(l,
+                      style: IosType.caption
+                          .copyWith(color: IosColor.secondary(context))))
+                  .toList(),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _LinePainter extends CustomPainter {
+  _LinePainter({required this.values, required this.color});
+  final List<double> values;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final hairline = Paint()
+      ..color = CupertinoColors.systemGrey5
+      ..strokeWidth = 1;
+    for (var i = 0; i < 3; i++) {
+      final y = 14.0 + ((size.height - 28) / 2) * i;
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), hairline);
+    }
+    if (values.length < 2) return;
+    final lo = values.reduce(math.min);
+    final hi = values.reduce(math.max);
+    final range = (hi - lo).abs() < 0.001 ? 1.0 : hi - lo;
+    final w = size.width;
+    final h = size.height;
+    const topPad = 14.0;
+    final plot = h - topPad * 2;
+    final step = w / (values.length - 1);
+    final pts = <Offset>[];
+    for (var i = 0; i < values.length; i++) {
+      final y = topPad + plot - ((values[i] - lo) / range) * plot;
+      pts.add(Offset(i * step, y));
+    }
+    final path = Path()..moveTo(pts.first.dx, pts.first.dy);
+    for (var i = 1; i < pts.length; i++) {
+      final prev = pts[i - 1];
+      final cur = pts[i];
+      final mid = Offset((prev.dx + cur.dx) / 2, (prev.dy + cur.dy) / 2);
+      path.quadraticBezierTo(prev.dx, prev.dy, mid.dx, mid.dy);
+    }
+    path.lineTo(pts.last.dx, pts.last.dy);
+    final fill = Path.from(path)
+      ..lineTo(w, h)
+      ..lineTo(0, h)
+      ..close();
+    canvas.drawPath(
+      fill,
+      Paint()
+        ..style = PaintingStyle.fill
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: <Color>[color.withOpacity(0.18), color.withOpacity(0)],
+        ).createShader(Rect.fromLTWH(0, 0, w, h)),
+    );
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.6
+        ..strokeCap = StrokeCap.round
+        ..color = color,
+    );
+    canvas.drawCircle(pts.last, 4.6, Paint()..color = color);
+    canvas.drawCircle(pts.last, 2.0, Paint()..color = CupertinoColors.white);
+  }
+
+  @override
+  bool shouldRepaint(covariant _LinePainter old) =>
+      old.values != values || old.color != color;
+}
+
+/// Rounded bars — colour is the data.
+class StepsChart extends StatelessWidget {
+  const StepsChart({
+    super.key,
+    required this.days,
+    required this.goal,
+    this.height = 130,
+  });
+  final List<DayRecord> days;
+  final int goal;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: height,
+      child: CustomPaint(
+        painter: _BarPainter(
+          values: days.map((d) => d.steps.toDouble()).toList(),
+          goal: goal.toDouble(),
+        ),
+      ),
+    );
+  }
+}
+
+class _BarPainter extends CustomPainter {
+  _BarPainter({required this.values, required this.goal});
+  final List<double> values;
+  final double goal;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (values.isEmpty) return;
+    final h = size.height - 16;
+    final max = math.max(values.reduce(math.max), goal * 1.15);
+    final step = size.width / values.length;
+    final barW = math.min(22.0, step * 0.46);
+    for (var i = 0; i < values.length; i++) {
+      final barH = (values[i] / max) * h;
+      final x = i * step + (step - barW) / 2;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+            Rect.fromLTWH(x, h - barH, barW, barH), const Radius.circular(5)),
+        Paint()
+          ..color = i == values.length - 1
+              ? IosColor.blue
+              : IosColor.blue.withOpacity(0.3),
+      );
+    }
+    final goalY = h - (goal / max) * h;
+    final dash = Paint()
+      ..color = IosColor.orange
+      ..strokeWidth = 1;
+    for (var x = 0.0; x < size.width; x += 8) {
+      canvas.drawLine(Offset(x, goalY), Offset(x + 4, goalY), dash);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _BarPainter old) =>
+      old.values != values || old.goal != goal;
+}
+
+class BatteryRing extends StatelessWidget {
+  const BatteryRing({super.key, required this.value, this.size = 54});
+  final int value;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final pct = value.clamp(0, 100) / 100;
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Stack(
+        alignment: Alignment.center,
+        children: <Widget>[
+          CustomPaint(painter: _RingPainter(pct), size: Size.square(size)),
+          Text(value > 0 ? '$value%' : '—',
+              style: IosType.footnote.copyWith(color: IosColor.label(context))),
+        ],
+      ),
+    );
+  }
+}
+
+class _RingPainter extends CustomPainter {
+  _RingPainter(this.pct);
+  final double pct;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = size.width / 2 - 4;
+    final c = Offset(size.width / 2, size.height / 2);
+    canvas.drawCircle(c, r, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 5
+      ..color = CupertinoColors.systemGrey5);
+    if (pct <= 0) return;
+    canvas.drawArc(
+      Rect.fromCircle(center: c, radius: r),
+      -math.pi / 2,
+      2 * math.pi * pct,
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 5
+        ..strokeCap = StrokeCap.round
+        ..color = IosColor.green,
+    );
+  }
+  @override
+  bool shouldRepaint(covariant _RingPainter old) => old.pct != pct;
+}
+
+/// Flat, borderless tab bar on the white canvas.
+class FloatingTabBar extends StatelessWidget {
+  const FloatingTabBar({
+    super.key,
+    required this.index,
+    required this.onChanged,
+    required this.bottomInset,
+  });
+  final int index;
+  final ValueChanged<int> onChanged;
+  final double bottomInset;
+
+  static const List<IconData> icons = <IconData>[
+    CupertinoIcons.house_fill,
+    CupertinoIcons.chart_bar_fill,
+    CupertinoIcons.square_grid_2x2_fill,
+    CupertinoIcons.gauge,
+    CupertinoIcons.gear_alt_fill,
+  ];
+  static const List<String> labels = <String>[
+    'Today', 'Insights', 'Track', 'Band', 'Settings'
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: 0,
+      child: Container(
+        height: 62 + bottomInset,
+        padding: EdgeInsets.only(bottom: bottomInset),
+        decoration: BoxDecoration(
+          color: adaptive(context, CupertinoColors.white, CupertinoColors.black),
+        ),
+        child: Row(
+          children: List<Widget>.generate(icons.length, (i) {
+            final active = i == index;
+            final color =
+                active ? IosColor.label(context) : IosColor.secondary(context);
+            return Expanded(
+              child: CupertinoButton(
+                padding: EdgeInsets.zero,
+                minSize: 0,
+                onPressed: () => onChanged(i),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: <Widget>[
+                    Icon(icons[i], size: 21, color: color),
+                    const SizedBox(height: 2),
+                    Text(labels[i], style: IosType.caption.copyWith(color: color)),
+                  ],
+                ),
+              ),
+            );
+          }),
+        ),
+      ),
+    );
+  }
+}
+
+class ToastPill extends StatelessWidget {
+  const ToastPill({super.key, required this.message});
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Positioned(
+      left: IosSpace.md,
+      right: IosSpace.md,
+      bottom: 80,
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+            horizontal: IosSpace.md, vertical: IosSpace.xs),
+        constraints: const BoxConstraints(minHeight: 42),
+        decoration: BoxDecoration(
+          color: CupertinoColors.black,
+          borderRadius: BorderRadius.circular(IosRadius.control),
+        ),
+        child: Center(
+          child: Text(message,
+              style: IosType.footnote.copyWith(color: CupertinoColors.white),
+              textAlign: TextAlign.center),
+        ),
+      ),
+    );
+  }
+}

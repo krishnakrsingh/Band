@@ -1,0 +1,10 @@
+include: package:flutter_lints/flutter.yaml
+
+# Flutter 3.50 moved Cupertino widgets to package:cupertino_ui and deprecated
+# several older APIs. The app intentionally uses the stable existing APIs.
+analyzer:
+  errors:
+    deprecated_member_use: ignore
+  exclude:
+    - build/**
+    - android/**
