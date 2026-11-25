@@ -90,8 +90,15 @@ abstract class HcRecord {
 
   String get type;
 
+  /// Stable identity derived only from real record fields. Repeating an export
+  /// of the same reading updates the same Health Connect row instead of
+  /// creating a duplicate.
+  String get clientRecordId =>
+      'h59-$type-${start.millisecondsSinceEpoch}-${end.millisecondsSinceEpoch}';
+
   Map<String, Object?> toMap() => <String, Object?>{
         'type': type,
+        'clientRecordId': clientRecordId,
         'startMs': start.millisecondsSinceEpoch,
         'endMs': end.millisecondsSinceEpoch,
         'startOffsetSeconds': startOffsetSeconds,

@@ -123,6 +123,7 @@ class _AppShellState extends State<AppShell> {
   @override
   void dispose() {
     _focusTimer?.cancel();
+    _otaManager.dispose();
     _pushSub?.cancel();
     PushApi.stop();
     super.dispose();
@@ -152,7 +153,9 @@ class _AppShellState extends State<AppShell> {
       case 'find':
         screen = FindBandScreen(store: widget.store);
       case 'data':
-        screen = DataScreen(store: widget.store);
+        screen = DataScreen(
+            store: widget.store,
+            onManageData: () => _openFeature('datamgmt'));
       case 'device':
         screen = DeviceSettingsScreen(store: widget.store);
       case 'ai':
@@ -165,7 +168,17 @@ class _AppShellState extends State<AppShell> {
             onContinue: () => Navigator.pop(context));
       case 'datamgmt':
         screen = DataManagementScreen(
-            vitals: widget.store.vitals, reportStore: _reportStore);
+          vitals: widget.store.vitals,
+          reportStore: _reportStore,
+          onExport: (filename, content) async {
+            await Clipboard.setData(ClipboardData(text: content));
+            widget.store.showMessage('Copied $filename to clipboard');
+          },
+          onImported: (vitals) {
+            widget.store.replaceVitals(vitals);
+          },
+          onMessage: (message) => widget.store.showMessage(message),
+        );
       case 'devicectl':
         screen = DeviceControlScreen(
             store: widget.store,

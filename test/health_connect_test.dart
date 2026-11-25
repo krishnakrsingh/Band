@@ -9,6 +9,27 @@ void main() {
   final DateTime now = DateTime(2026, 3, 10, 12);
 
   group('buildHealthConnectRecords (pure mapping)', () {
+    test('client record ids are stable so re-export cannot double count', () {
+      final vitals = Vitals(
+        days: <DayRecord>[
+          DayRecord(
+            date: DateTime(2026, 3, 9),
+            steps: 8000,
+            activeMinutes: 40,
+            distanceKm: 5.6,
+          ),
+        ],
+      );
+      final first = buildHealthConnectRecords(vitals, now: now);
+      final second = buildHealthConnectRecords(vitals, now: now);
+      expect(first, isNotEmpty);
+      expect(
+        first.map((r) => r.toMap()['clientRecordId']).toList(),
+        second.map((r) => r.toMap()['clientRecordId']).toList(),
+      );
+      expect(first.first.toMap()['clientRecordId'], startsWith('h59-'));
+    });
+
     test('empty vitals produce no rows', () {
       expect(buildHealthConnectRecords(Vitals(), now: now), isEmpty);
     });

@@ -39,8 +39,9 @@ class ThrowingSource implements BandSource {
   Future<void> stopHr() async {}
   @override
   Future<void> sync() async => throw StateError('GATT write failed');
+  bool sendResult = false;
   @override
-  Future<bool> sendRaw(List<int> bytes) async => false;
+  Future<bool> sendRaw(List<int> bytes) async => sendResult;
   @override
   Future<BandReading> measure(int rtype, {int count = 10}) async =>
       const BandReading();
@@ -164,6 +165,18 @@ void main() {
     expect(store.syncIntervalMinutes, 0);
     store.setSyncIntervalMinutes(15);
     expect(store.syncIntervalMinutes, 15);
+  });
+
+  test('sendRaw reports write acceptance and fails loudly on rejection', () async {
+    final source = ThrowingSource();
+    final store = AppStore(source: source, demo: false);
+    addTearDown(store.dispose);
+
+    expect(await store.sendRaw(<int>[1]), isFalse);
+    expect(store.lastError, contains('did not acknowledge'));
+
+    source.sendResult = true;
+    expect(await store.sendRaw(<int>[1]), isTrue);
   });
 
   test('the periodic health sync actually fires while connected', () {

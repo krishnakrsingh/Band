@@ -142,8 +142,9 @@ abstract class BandSource {
   Future<void> startLiveHr();
   Future<void> stopHr();
   Future<void> sync();
-  /// Sends a frame and returns true only when the radio acknowledged the write.
-  /// Callers must gate any "sent" message on this result.
+  /// Sends a frame and returns true only when the GATT stack accepted the
+  /// write locally. This is NOT band-side acknowledgement: the firmware sends
+  /// no response for these opcodes. Callers must not claim the band acted.
   Future<bool> sendRaw(List<int> bytes);
 
   /// Preferred remote id (MAC on Android). Set by the store on startup so a

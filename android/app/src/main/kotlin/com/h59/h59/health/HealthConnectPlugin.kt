@@ -81,6 +81,16 @@ class HealthConnectPlugin :
         private val BAND_METADATA: Metadata =
             Metadata.autoRecorded(Device(type = Device.TYPE_WATCH))
 
+        /** Stable clientRecordId prevents duplicate rows on repeated export. */
+        private fun metadataFor(row: Map<*, *>): Metadata {
+            val id = row["clientRecordId"] as? String
+            return if (id.isNullOrEmpty()) {
+                BAND_METADATA
+            } else {
+                Metadata.autoRecordedWithId(id, Device(type = Device.TYPE_WATCH))
+            }
+        }
+
         /** The band reports a daily total, not an in-day workout timeline. */
         private const val EXERCISE_NOTE =
             "H59 band daily active-minute total; the interval is the reporting day."
@@ -372,7 +382,7 @@ class HealthConnectPlugin :
                     endTime = end,
                     endZoneOffset = endOffset,
                     count = count,
-                    metadata = BAND_METADATA
+                    metadata = metadataFor(row)
                 )
             }
             "distance" -> {
@@ -384,7 +394,7 @@ class HealthConnectPlugin :
                     endTime = end,
                     endZoneOffset = endOffset,
                     distance = Length.meters(meters),
-                    metadata = BAND_METADATA
+                    metadata = metadataFor(row)
                 )
             }
             "exercise" -> ExerciseSessionRecord(
@@ -392,7 +402,7 @@ class HealthConnectPlugin :
                 startZoneOffset = startOffset,
                 endTime = end,
                 endZoneOffset = endOffset,
-                metadata = BAND_METADATA,
+                metadata = metadataFor(row),
                 exerciseType = ExerciseSessionRecord.EXERCISE_TYPE_OTHER_WORKOUT,
                 notes = EXERCISE_NOTE
             )
@@ -405,7 +415,7 @@ class HealthConnectPlugin :
                     endTime = end,
                     endZoneOffset = endOffset,
                     samples = listOf(HeartRateRecord.Sample(time = end, beatsPerMinute = bpm)),
-                    metadata = BAND_METADATA
+                    metadata = metadataFor(row)
                 )
             }
             "sleep" -> {
@@ -418,7 +428,7 @@ class HealthConnectPlugin :
                     startZoneOffset = startOffset,
                     endTime = end,
                     endZoneOffset = endOffset,
-                    metadata = BAND_METADATA,
+                    metadata = metadataFor(row),
                     stages = stages
                 )
             }

@@ -16,6 +16,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   final PageController _controller = PageController();
   int _page = 0;
 
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
   static const List<_Step> _steps = <_Step>[
     _Step(
       icon: CupertinoIcons.gauge,

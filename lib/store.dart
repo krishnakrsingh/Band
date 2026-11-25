@@ -298,7 +298,7 @@ class AppStore extends ChangeNotifier {
         reading.hrv != null) {
       _persistTimer?.cancel();
       _persistTimer = Timer(const Duration(milliseconds: 800), () {
-        persistVitals();
+        unawaited(persistVitals());
       });
     }
     _emit();
@@ -376,7 +376,7 @@ class AppStore extends ChangeNotifier {
         await _source!.sync();
         _vitals.lastSyncAt = DateTime.now();
         _toast = 'Sync complete';
-        persistVitals();
+        await persistVitals();
       } catch (e) {
         _fail('Sync failed: $e');
       } finally {
@@ -389,7 +389,7 @@ class AppStore extends ChangeNotifier {
     _syncing = false;
     _vitals.lastSyncAt = DateTime.now();
     _toast = 'Sync complete';
-    persistVitals();
+    await persistVitals();
     _emit();
   }
 
@@ -499,8 +499,8 @@ class AppStore extends ChangeNotifier {
     _emit();
   }
 
-  /// Returns true only when the band acknowledged the write. Any success
-  /// message shown by a caller must be gated on this result.
+  /// Returns true only when the GATT stack accepted the write. That is not a
+  /// band-side acknowledgement; toasts must say "sent", never "done".
   Future<bool> sendRaw(List<int> bytes) async {
     final source = _source;
     if (source == null) {
@@ -626,6 +626,14 @@ class AppStore extends ChangeNotifier {
       bpDiastolic: _vitals.bpDiastolic,
       bpHeartRate: _vitals.bpHeartRate,
     ));
+  }
+
+  /// Replaces cached vitals with a validated import. Only call from an
+  /// explicit user import action; the new values are persisted immediately.
+  Future<void> replaceVitals(Vitals next) async {
+    _vitals = next;
+    await persistVitals();
+    _emit();
   }
 
   void clearToast() {

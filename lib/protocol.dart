@@ -251,7 +251,18 @@ class BcFrameDecoder {
       final len = _buf[2] | (_buf[3] << 8);
       final total = 6 + len;
       if (_buf.length < total) {
-        if (_buf.length > 70000) _buf.clear();
+        // A corrupt length must not stall the decoder forever. Only resync
+        // when a later magic starts a frame that is already complete in the
+        // buffer — a 0xBC byte inside a body cannot satisfy that test.
+        final next = _buf.indexOf(bcMagic, 1);
+        if (next > 0 && next + 5 < _buf.length) {
+          final nextLen = _buf[next + 2] | (_buf[next + 3] << 8);
+          if (next + 6 + nextLen <= _buf.length) {
+            _buf.removeRange(0, next);
+            continue;
+          }
+        }
+        if (_buf.length > 65541) _buf.clear();
         return;
       }
       final frame = Uint8List.fromList(_buf.sublist(0, total));

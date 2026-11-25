@@ -43,7 +43,7 @@ String _durationLabel(Duration d) {
 }
 
 String _minutesLabel(int minutes) =>
-    '${minutes ~/ 60}h ${minutes.toString().padLeft(2, '0')}m';
+    '${minutes ~/ 60}h ${(minutes % 60).toString().padLeft(2, '0')}m';
 
 String _hm(int hour, int minute) =>
     '${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}';
@@ -620,7 +620,7 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
               Expanded(
                 child: CupertinoPicker(
                   scrollController:
-                      FixedExtentScrollController(initialItem: chosen),
+                      FixedExtentScrollController(initialItem: chosen ~/ 5),
                   itemExtent: 36,
                   onSelectedItemChanged: (i) => chosen = i * 5,
                   children: List<Widget>.generate(37, (i) => Center(
@@ -657,11 +657,13 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
     final rem = session?.remMinutes ?? 0;
     final light = session?.lightMinutes ?? 0;
     final total = session?.totalMinutes ?? 0;
-    final awake = session == null
-        ? 0
-        : session.stages
-            .where((s) => s.stage == 'awake')
-            .fold<int>(0, (sum, s) => sum + s.minutes);
+    final awakeSlices = session == null
+        ? <SleepStageSlice>[]
+        : session.stages.where((s) => s.stage == 'awake').toList();
+    final awake = awakeSlices.fold<int>(0, (sum, s) => sum + s.minutes);
+    final efficiency = awakeSlices.isNotEmpty && total > 0
+        ? ((total - awake) / total * 100).round()
+        : null;
 
     return IosPage(
       title: 'Sleep',
@@ -778,8 +780,10 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
             children: <Widget>[
               IosRow(
                 title: 'Efficiency',
-                value: kNoData,
-                subtitle: 'Requires awake time from the band',
+                value: efficiency == null ? kNoData : '$efficiency%',
+                subtitle: efficiency == null
+                    ? 'Band did not report awake minutes'
+                    : 'Time asleep ÷ time in bed',
               ),
               IosRow(
                 title: 'Sleep score',
@@ -794,10 +798,22 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
           child: IosSection(
             title: 'Naps',
             children: <Widget>[
-              const IosRow(
-                title: 'No naps recorded',
-                subtitle: 'A nap session has not been logged',
-              ),
+              if (WorkoutLog.shared.entries
+                  .where((e) => e.kind == LogKind.sleep)
+                  .isEmpty)
+                const IosRow(
+                  title: 'No naps recorded',
+                  subtitle: 'A nap session has not been logged',
+                )
+              else
+                ...WorkoutLog.shared.entries
+                    .where((e) => e.kind == LogKind.sleep)
+                    .take(5)
+                    .map((e) => IosRow(
+                          title: e.title,
+                          subtitle: '${e.value.round()} min · manual entry',
+                          value: _hm(e.at.hour, e.at.minute),
+                        )),
               Padding(
                 padding: const EdgeInsets.fromLTRB(
                     IosSpace.md, IosSpace.sm, IosSpace.md, IosSpace.sm),
@@ -812,9 +828,9 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
         ),
         const SliverToBoxAdapter(
           child: _Footnote(
-            'Awake time, efficiency and sleep score are shown as a dash until '
-            'the band reports them. Light time is derived from total minus '
-            'deep and REM.',
+            'Stage bars are the band\'s recorded sequence. Awake minutes are '
+            'shown when the firmware reports them; sleep score is not reported '
+            'by this band.',
           ),
         ),
       ],
@@ -2179,11 +2195,13 @@ class DataScreen extends StatefulWidget {
     required this.store,
     this.onExport,
     this.onImport,
+    this.onManageData,
   });
 
   final AppStore store;
   final VoidCallback? onExport;
   final VoidCallback? onImport;
+  final VoidCallback? onManageData;
 
   @override
   State<DataScreen> createState() => _DataScreenState();
@@ -2340,19 +2358,17 @@ class _DataScreenState extends State<DataScreen> {
             children: <Widget>[
               IosRow(
                 title: 'Export history',
-                subtitle: 'Save a copy of all metrics',
-                value: kNoData,
+                subtitle: 'JSON or CSV, copied to the clipboard',
                 showChevron: true,
-                onTap: () => _run(widget.onExport,
-                    'Export needs a storage destination in this build'),
+                onTap: () => _run(widget.onManageData,
+                    'Data management is not available in this build'),
               ),
               IosRow(
                 title: 'Import history',
-                subtitle: 'Restore metrics from a saved file',
-                value: kNoData,
+                subtitle: 'Paste a saved JSON export',
                 showChevron: true,
-                onTap: () => _run(widget.onImport,
-                    'Import needs a source file in this build'),
+                onTap: () => _run(widget.onManageData,
+                    'Data management is not available in this build'),
                 isLast: true,
               ),
             ],
