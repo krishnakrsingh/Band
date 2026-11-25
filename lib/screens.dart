@@ -360,11 +360,8 @@ class _InsightsScreenState extends State<InsightsScreen> {
 
     // The real builder produces a 7-day detail + older-rollup prompt from the
     // same data the export uses; missing values are never fabricated.
-    final built = AiSummaryBuilder(enabled: true).build(widget.store.vitals);
-    final summary = switch (built) {
-      AiPromptReady(:final prompt) => prompt,
-      AiPromptBlocked(:final reason) => reason,
-    };
+    final summary =
+        AiSummaryBuilder(enabled: true).buildPrompt(widget.store.vitals);
 
     setState(() => _aiBusy = true);
     _ai.config.enable();

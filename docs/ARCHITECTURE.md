@@ -230,7 +230,7 @@ in `InsightsScreen._values`), which is why charts can look populated without a b
 | Symbol | Responsibility |
 |---|---|
 | `main()` | `WidgetsFlutterBinding.ensureInitialized()`, status-bar style, `AppPersistence.init()`, `runApp(H59App(...))`. |
-| `H59App` / `_H59AppState` | Root `StatefulWidget`. Holds the single `AppStore`; `static const bool demoMode = false` selects `BleBandSource()` vs the demo ticker. Wraps `CupertinoApp` in `AnimatedBuilder(animation: store)`. Chooses `OnboardingScreen` vs `AppShell` from `store.onboarded`; maps `store.appearance` to `Brightness`. |
+| `H59App` / `_H59AppState` | Root `StatefulWidget`. Holds the single `AppStore`; `static const bool demoMode = false` selects `BleBandSource()` vs the demo ticker. Wraps `CupertinoApp` in `AnimatedBuilder(animation: store)`. Chooses `OnboardingScreen` vs `AppShell` from `store.onboarded`. The theme is forced to `Brightness.light` — the brief fixes a white canvas with black text, so no appearance setting exists. |
 | `AppShell` / `_AppShellState` | Five-tab `IndexedStack` (Today, Insights, Track, Band, Settings) + `FloatingTabBar` + `ToastPill`. Owns `_index`, one `AiReportStore`, and the `PushApi.events` subscription. `_openMetric` pushes `DetailScreen`; `_openFeature` routes 12 string keys to feature screens; `_openFocus` shows a Cupertino dialog. Starts/stops `PushApi` in `initState`/`dispose`. |
 
 ### `lib/models.dart` — domain data and demo seed

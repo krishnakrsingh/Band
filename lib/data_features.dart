@@ -857,6 +857,13 @@ class _DataManagementScreenState extends State<DataManagementScreen> {
     }
   }
 
+  Future<void> _clearReports() async {
+    await widget.reportStore.clear();
+    if (!mounted) return;
+    setState(() {});
+    _say('Saved AI reports cleared');
+  }
+
   Future<void> _showReport(SavedAiReport entry) async {
     await showCupertinoDialog<void>(
       context: context,
@@ -985,6 +992,18 @@ class _DataManagementScreenState extends State<DataManagementScreen> {
                   }),
           ),
         ),
+        if (history.isNotEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                  horizontal: IosSpace.md, vertical: IosSpace.sm),
+              child: IosButton(
+                expanded: true,
+                label: 'Clear saved AI reports',
+                onPressed: _clearReports,
+              ),
+            ),
+          ),
         SliverToBoxAdapter(
           child: IosSection(
             title: 'Privacy',

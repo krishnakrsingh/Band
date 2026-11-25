@@ -585,8 +585,10 @@ class BleBandSource implements BandSource {
     final received = watched
         .where((cmd) => (_historyFrames[cmd] ?? const <Uint8List>[]).isNotEmpty)
         .length;
+    // These are the NUS families; the two bc families (SpO2, sleep) arrive
+    // later on the SPP channel and are not counted here.
     _lastSyncDetail =
-        '$received/${watched.length} history families received this sync';
+        '$received/${watched.length} NUS history families received this sync';
     try {
       _decodePublishedHistory();
     } catch (e) {

@@ -286,7 +286,6 @@ class AppPersistence {
   int get hrHigh => readInt(_settings, 'hrHigh', 120);
   bool get reminders => readBool(_settings, 'reminders', true);
   bool get quietHours => readBool(_settings, 'quietHours', false);
-  int get appearance => readInt(_settings, 'appearance', 0);
   bool get onboarded => readBool(_settings, 'onboarded', false);
   String get apiKey => readString(_settings, 'apiKey', '');
   String get selectedDeviceId => readString(_settings, 'selectedDeviceId', '');
@@ -312,7 +311,6 @@ class AppPersistence {
   Future<void> saveHrHigh(int value) => _saveSetting('hrHigh', value);
   Future<void> saveReminders(bool value) => _saveSetting('reminders', value);
   Future<void> saveQuietHours(bool value) => _saveSetting('quietHours', value);
-  Future<void> saveAppearance(int value) => _saveSetting('appearance', value);
   Future<void> saveOnboarded(bool value) => _saveSetting('onboarded', value);
   Future<void> saveApiKey(String value) => _saveSetting('apiKey', value);
   Future<void> saveSelectedDeviceId(String value) =>

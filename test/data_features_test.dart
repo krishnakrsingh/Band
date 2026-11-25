@@ -53,6 +53,45 @@ void main() {
   const exporter = HealthExporter();
   const importer = HealthImporter();
 
+  test('samplesFromVitals includes every family the AI prompt claims to send', () {
+    final vitals = Vitals(
+      heartRate: 72,
+      days: <DayRecord>[
+        DayRecord(
+          date: DateTime(2026, 11, 23),
+          steps: 8000,
+          activeMinutes: 40,
+          distanceKm: 5.6,
+          calories: 420,
+        ),
+      ],
+      spo2Series: const <int>[97, 96],
+      stressSamples: const <int>[22, 31],
+      hrvSamples: const <int>[45, 51],
+      bpSystolic: 118,
+      bpDiastolic: 76,
+      sleep: <SleepSession>[
+        SleepSession(
+          start: DateTime(2026, 11, 22, 23),
+          end: DateTime(2026, 11, 23, 7),
+          totalMinutes: 480,
+          deepMinutes: 90,
+          remMinutes: 100,
+        ),
+      ],
+    );
+    final samples = AiSummaryBuilder.samplesFromVitals(vitals, now: fixedNow);
+    expect(samples.spo2.values.expand((x) => x), isNotEmpty);
+    expect(samples.stress.values.expand((x) => x), isNotEmpty);
+    expect(samples.hrvMs.values.expand((x) => x), isNotEmpty);
+    expect(samples.bp.values.expand((x) => x), isNotEmpty);
+    final prompt = AiSummaryBuilder(enabled: true, now: () => fixedNow)
+        .buildPrompt(vitals);
+    expect(prompt, contains('SpO2'));
+    expect(prompt, contains('Stress'));
+    expect(prompt, contains('HRV'));
+  });
+
   group('HealthExporter', () {
     test('JSON carries schema, marker and UTC timestamps', () {
       final raw = exporter.exportJson(buildFixture(), now: fixedNow);

@@ -7,10 +7,12 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:h59/ai.dart';
 import 'package:h59/ble.dart';
 import 'package:h59/data_features.dart';
 import 'package:h59/persistence.dart';
 import 'package:h59/protocol.dart';
+import 'package:h59/features.dart';
 import 'package:h59/screens.dart';
 import 'package:h59/store.dart';
 
@@ -67,6 +69,21 @@ class CountingSyncSource extends ThrowingSource {
 
   void markConnected() =>
       statusController.add(const BandStatus(BandLinkState.connected, 'Connected'));
+}
+
+class SuccessAiService implements HealthAiService {
+  @override
+  void setEnabled(bool enabled) {}
+
+  @override
+  Future<HealthAiOutcome> analyze(String summary) async => HealthAiOutcome.success(
+        HealthReport(
+          quickSummary: 'Looks steady',
+          fullAnalysis: 'All recorded values are within your usual range.',
+          recommendations: const <String>['Keep syncing'],
+          generatedAt: DateTime(2026, 11, 26, 12),
+        ),
+      );
 }
 
 Future<void> pump() => Future<void>.delayed(Duration.zero);
@@ -200,6 +217,61 @@ void main() {
       async.flushMicrotasks();
       expect(source.syncCalls, 1, reason: 'zero must stop the timer');
     });
+  });
+
+  testWidgets('generated AI report is saved to durable history',
+      (WidgetTester tester) async {
+    final source = ThrowingSource();
+    final store = AppStore(source: source, demo: false);
+    addTearDown(store.dispose);
+    store.setSyncIntervalMinutes(0);
+    final reports = AiReportStore();
+    await reports.init();
+
+    await tester.pumpWidget(CupertinoApp(
+      home: AiInsightsScreen(
+        store: store,
+        service: SuccessAiService(),
+        reportStore: reports,
+      ),
+    ));
+
+    await tester.tap(find.text('Enable & generate'));
+    await tester.pumpAndSettle();
+
+    expect(reports.history, hasLength(1));
+    expect(reports.history.first.report.quickSummary, 'Looks steady');
+  });
+
+  testWidgets('saved reports render in data management and can be opened',
+      (WidgetTester tester) async {
+    final source = ThrowingSource();
+    final store = AppStore(source: source, demo: false);
+    addTearDown(store.dispose);
+    store.setSyncIntervalMinutes(0);
+    final reports = AiReportStore();
+    await reports.save(HealthReport(
+      quickSummary: 'Looks steady',
+      fullAnalysis: 'All recorded values are within your usual range.',
+      recommendations: const <String>['Keep syncing'],
+      generatedAt: DateTime(2026, 11, 26, 12),
+    ));
+
+    await tester.pumpWidget(CupertinoApp(
+      home: DataManagementScreen(store: store, reportStore: reports),
+    ));
+
+    // IosPage is a lazy CustomScrollView: give it a tall surface so all
+    // slivers are built without needing a real scroll gesture.
+    await tester.binding.setSurfaceSize(const Size(400, 2400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pump();
+    // IosSection uppercases its section titles.
+    expect(find.text('AI REPORT HISTORY'), findsOneWidget);
+    expect(find.text('Looks steady'), findsOneWidget);
+    await tester.tap(find.text('Looks steady'));
+    await tester.pumpAndSettle();
+    expect(find.text('AI report'), findsOneWidget);
   });
 
   testWidgets('export reads the live store, not a captured snapshot',

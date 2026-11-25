@@ -2194,15 +2194,11 @@ class DataScreen extends StatefulWidget {
   const DataScreen({
     super.key,
     required this.store,
-    this.onExport,
-    this.onImport,
     this.onManageData,
     this.onApiKeyChanged,
   });
 
   final AppStore store;
-  final VoidCallback? onExport;
-  final VoidCallback? onImport;
   final VoidCallback? onManageData;
   final ValueChanged<String>? onApiKeyChanged;
 
@@ -2651,11 +2647,7 @@ class _AiInsightsScreenState extends State<AiInsightsScreen> {
   String _summary() {
     // Use the real 7-day-detail + older-rollup builder instead of an ad-hoc
     // summary, so the AI sees the same data the export does.
-    final result = AiSummaryBuilder(enabled: true).build(widget.store.vitals);
-    return switch (result) {
-      AiPromptReady(:final prompt) => prompt,
-      AiPromptBlocked(:final reason) => reason,
-    };
+    return AiSummaryBuilder(enabled: true).buildPrompt(widget.store.vitals);
   }
 
   Future<void> _generate() async {

@@ -25,7 +25,6 @@ class AppStore extends ChangeNotifier {
       _hrHigh = persistence.hrHigh;
       _reminders = persistence.reminders;
       _quietHours = persistence.quietHours;
-      _appearance = persistence.appearance == 0 ? 1 : persistence.appearance;
       _onboarded = persistence.onboarded;
       final cached = persistence.loadHealthData();
       if (cached != null) {
@@ -133,7 +132,6 @@ class AppStore extends ChangeNotifier {
   int _hrHigh = 120;
   bool _reminders = true;
   bool _quietHours = false;
-  int _appearance = 1; // 0 = system, 1 = light, 2 = dark (light is the default)
   bool _onboarded = false;
   bool _connected = false;
   bool _connecting = false;
@@ -156,7 +154,6 @@ class AppStore extends ChangeNotifier {
   bool get hrAlerts => _hrAlerts;
   bool get reminders => _reminders;
   bool get quietHours => _quietHours;
-  int get appearance => _appearance;
   bool get onboarded => _onboarded;
   bool get connected => _connected;
   bool get connecting => _connecting;
@@ -395,7 +392,7 @@ class AppStore extends ChangeNotifier {
     await Future<void>.delayed(const Duration(milliseconds: 1500));
     _syncing = false;
     _vitals.lastSyncAt = DateTime.now();
-    _toast = 'Sync complete';
+    _toast = 'Demo sync complete — no band was contacted';
     await persistVitals();
     _emit();
   }
@@ -494,7 +491,6 @@ class AppStore extends ChangeNotifier {
 
   void setReminders(bool v) { _reminders = v; _persistence?.saveReminders(v); _emit(); }
   void setQuietHours(bool v) { _quietHours = v; _persistence?.saveQuietHours(v); _emit(); }
-  void setAppearance(int v) { _appearance = v; _persistence?.saveAppearance(v); _emit(); }
 
   void finishOnboarding() {
     tap();
