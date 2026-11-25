@@ -419,6 +419,42 @@ class AppStore extends ChangeNotifier {
     _emit();
   }
 
+  /// Applies the retention policy to the persisted cache and refreshes the
+  /// in-memory day/sleep lists so the UI changes immediately.
+  Future<int> pruneHealthData(int retentionDays) async {
+    final removed = await _persistence?.pruneHealthData(retentionDays) ?? 0;
+    final cached = _persistence?.loadHealthData();
+    if (removed > 0 && cached != null) {
+      _vitals.days = cached.days
+          .map((d) => DayRecord(
+                date: d.date,
+                steps: d.steps,
+                activeMinutes: d.activeMinutes,
+                distanceKm: d.distanceKm,
+                calories: d.calories,
+              ))
+          .toList();
+      _vitals.sleep = cached.sleep
+          .map((s) => SleepSession(
+                start: s.start,
+                end: s.end,
+                totalMinutes: s.totalMinutes,
+                deepMinutes: s.deepMinutes,
+                remMinutes: s.remMinutes,
+                stages: s.stages
+                    .map((x) => SleepStageSlice(
+                          stage: x.stage,
+                          startMinute: x.startMinute,
+                          minutes: x.minutes,
+                        ))
+                    .toList(),
+              ))
+          .toList();
+      _emit();
+    }
+    return removed;
+  }
+
   int get syncIntervalMinutes => _syncIntervalMinutes;
 
   void setSyncIntervalMinutes(int minutes) {
@@ -463,8 +499,18 @@ class AppStore extends ChangeNotifier {
     _emit();
   }
 
-  Future<void> sendRaw(List<int> bytes) async {
-    await _source?.sendRaw(bytes);
+  /// Returns true only when the band acknowledged the write. Any success
+  /// message shown by a caller must be gated on this result.
+  Future<bool> sendRaw(List<int> bytes) async {
+    final source = _source;
+    if (source == null) {
+      _fail('No band connected — command not sent');
+      return false;
+    }
+    final ok = await source.sendRaw(bytes);
+    if (!ok) _fail('Band did not acknowledge the command');
+    _emit();
+    return ok;
   }
 
   /// Forget the bound band: stop band-side sessions, drop the BLE link and

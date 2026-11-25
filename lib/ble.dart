@@ -142,7 +142,9 @@ abstract class BandSource {
   Future<void> startLiveHr();
   Future<void> stopHr();
   Future<void> sync();
-  Future<void> sendRaw(List<int> bytes);
+  /// Sends a frame and returns true only when the radio acknowledged the write.
+  /// Callers must gate any "sent" message on this result.
+  Future<bool> sendRaw(List<int> bytes);
 
   /// Preferred remote id (MAC on Android). Set by the store on startup so a
   /// bound band is reconnected instead of whichever device advertises first.
@@ -447,7 +449,7 @@ class BleBandSource implements BandSource {
     }
   }
 
-  Future<void> _send(Uint8List bytes) async {
+  Future<bool> _send(Uint8List bytes) async {
     final c = _tx;
     if (c == null || !c.device.isConnected) {
       // Periodic HR retries call this often; surface the first real failure
@@ -457,14 +459,16 @@ class BleBandSource implements BandSource {
         _state = BandLinkState.error;
         _emit('Band link lost — command could not be sent');
       }
-      return;
+      return false;
     }
     debugPrint('[BLE] TX $bytes');
     try {
       await c.write(bytes, withoutResponse: c.properties.writeWithoutResponse);
+      return true;
     } catch (e) {
       _state = BandLinkState.error;
       _emit('Band command failed: $e');
+      return false;
     }
   }
 
@@ -506,7 +510,7 @@ class BleBandSource implements BandSource {
 
   bool _warnedMissingSpp = false;
 
-  Future<void> _sendBc(List<int> bytes) async {
+  Future<bool> _sendBc(List<int> bytes) async {
     final c = _sppTx;
     if (c == null || !c.device.isConnected) {
       if (!_warnedMissingSpp) {
@@ -515,14 +519,16 @@ class BleBandSource implements BandSource {
         _emit('SPP channel unavailable — sleep and SpO2 history cannot be read');
       }
       debugPrint('[BLE] SPP write characteristic unavailable');
-      return;
+      return false;
     }
     debugPrint('[BLE] BC TX $bytes');
     try {
       await c.write(bytes, withoutResponse: c.properties.writeWithoutResponse);
+      return true;
     } catch (e) {
       _state = BandLinkState.error;
       _emit('SPP write failed: $e');
+      return false;
     }
   }
 
@@ -612,13 +618,12 @@ class BleBandSource implements BandSource {
   }
 
   @override
-  Future<void> sendRaw(List<int> bytes) async {
-    if (bytes.isEmpty) return;
+  Future<bool> sendRaw(List<int> bytes) async {
+    if (bytes.isEmpty) return false;
     if (bytes.first == 0xBC) {
-      await _sendBc(bytes);
-    } else {
-      await _send(Uint8List.fromList(bytes));
+      return _sendBc(bytes);
     }
+    return _send(Uint8List.fromList(bytes));
   }
 
   @override

@@ -3,11 +3,14 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:h59/ble.dart';
 import 'package:h59/persistence.dart';
 import 'package:h59/protocol.dart';
+import 'package:h59/screens.dart';
 import 'package:h59/store.dart';
 
 class ThrowingSource implements BandSource {
@@ -24,6 +27,7 @@ class ThrowingSource implements BandSource {
   void fail() => _status.add(const BandStatus(BandLinkState.error, 'Radio died'));
   void connected() =>
       _status.add(const BandStatus(BandLinkState.connected, 'Connected'));
+  StreamController<BandStatus> get statusController => _status;
 
   @override
   Future<void> connect() async {}
@@ -36,7 +40,7 @@ class ThrowingSource implements BandSource {
   @override
   Future<void> sync() async => throw StateError('GATT write failed');
   @override
-  Future<void> sendRaw(List<int> bytes) async {}
+  Future<bool> sendRaw(List<int> bytes) async => false;
   @override
   Future<BandReading> measure(int rtype, {int count = 10}) async =>
       const BandReading();
@@ -47,6 +51,18 @@ class ThrowingSource implements BandSource {
     _status.close();
     _readings.close();
   }
+}
+
+class CountingSyncSource extends ThrowingSource {
+  int syncCalls = 0;
+
+  @override
+  Future<void> sync() async {
+    syncCalls++;
+  }
+
+  void markConnected() =>
+      statusController.add(const BandStatus(BandLinkState.connected, 'Connected'));
 }
 
 Future<void> pump() => Future<void>.delayed(Duration.zero);
@@ -148,5 +164,42 @@ void main() {
     expect(store.syncIntervalMinutes, 0);
     store.setSyncIntervalMinutes(15);
     expect(store.syncIntervalMinutes, 15);
+  });
+
+  test('the periodic health sync actually fires while connected', () {
+    fakeAsync((async) {
+      final source = CountingSyncSource();
+      final store = AppStore(source: source, demo: false);
+      addTearDown(store.dispose);
+
+      store.setSyncIntervalMinutes(1);
+      source.markConnected();
+      async.flushMicrotasks();
+      async.elapse(const Duration(minutes: 1));
+      async.flushMicrotasks();
+
+      expect(source.syncCalls, 1);
+      store.setSyncIntervalMinutes(0);
+      async.elapse(const Duration(minutes: 2));
+      async.flushMicrotasks();
+      expect(source.syncCalls, 1, reason: 'zero must stop the timer');
+    });
+  });
+
+  testWidgets('detail screen never labels a cached HR as live',
+      (WidgetTester tester) async {
+    final source = ThrowingSource();
+    final store = AppStore(source: source, demo: false);
+    addTearDown(store.dispose);
+    // No periodic timer should be left pending in a widget test.
+    store.setSyncIntervalMinutes(0);
+    store.vitals.heartRate = 70;
+
+    await tester.pumpWidget(CupertinoApp(
+      home: DetailScreen(metric: 'Heart rate', store: store),
+    ));
+
+    expect(find.text('bpm · latest recorded'), findsOneWidget);
+    expect(find.text('bpm right now'), findsNothing);
   });
 }

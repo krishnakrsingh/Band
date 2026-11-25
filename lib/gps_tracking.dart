@@ -239,6 +239,18 @@ class GpsApi {
     }
   }
 
+  /// Reads the service's live lifecycle flag, not merely plugin availability.
+  static Future<bool> isRunningNow() async {
+    if (!isSupported) return false;
+    try {
+      return await _method.invokeMethod<bool>('isRunning') ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   /// Real fixes only. Subscribe before calling [start].
   static Stream<GpsPoint?> get locations {
     if (!isSupported) return const Stream<GpsPoint?>.empty();
@@ -512,6 +524,19 @@ class _GpsTrackingScreenState extends State<GpsTrackingScreen> {
           if (mounted) {
             setState(() {
               _notice = gpsStartMessage(result);
+              _busy = false;
+            });
+          }
+          return;
+        }
+        // The MethodChannel returns before the service is created. Confirm the
+        // real lifecycle flag before claiming "Tracking" in the UI.
+        await Future<void>.delayed(const Duration(milliseconds: 900));
+        if (!await GpsApi.isRunningNow()) {
+          await GpsApi.stop();
+          if (mounted) {
+            setState(() {
+              _notice = 'Foreground service did not start — no tracking';
               _busy = false;
             });
           }

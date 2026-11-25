@@ -44,7 +44,7 @@ class FakeSource implements BandSource {
   Future<void> sync() async {}
 
   @override
-  Future<void> sendRaw(List<int> bytes) async {}
+  Future<bool> sendRaw(List<int> bytes) async => true;
 
   @override
   Future<BandReading> measure(int rtype, {int count = 10}) async {

@@ -324,6 +324,24 @@ class AppPersistence {
     await _writeBlob(_healthKey, data.toJson());
   }
 
+  /// Deletes cached days/sleep older than [retentionDays]. 0 means keep
+  /// everything. Returns how many records were actually removed.
+  Future<int> pruneHealthData(int retentionDays) async {
+    if (retentionDays <= 0) return 0;
+    final snapshot = _health;
+    if (snapshot == null) return 0;
+    final cutoff = DateTime.now().subtract(Duration(days: retentionDays));
+    final oldDays = snapshot.days.where((d) => d.date.isBefore(cutoff)).length;
+    final oldSleep = snapshot.sleep.where((s) => s.end.isBefore(cutoff)).length;
+    if (oldDays == 0 && oldSleep == 0) return 0;
+    snapshot.days =
+        snapshot.days.where((d) => !d.date.isBefore(cutoff)).toList();
+    snapshot.sleep =
+        snapshot.sleep.where((s) => !s.end.isBefore(cutoff)).toList();
+    await saveHealthData(snapshot);
+    return oldDays + oldSleep;
+  }
+
   /// Removes only the keys owned by this class and resets the in-memory cache.
   Future<void> clearAll() async {
     _settings.clear();

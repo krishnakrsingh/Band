@@ -1278,7 +1278,8 @@ class DeviceControlScreen extends StatefulWidget {
   final WatchfaceManager? watchfaceManager;
 
   /// Called with the exact frame and a human label whenever a control is used.
-  final void Function(Uint8List frame, String label)? onCommand;
+  /// Returns true only when the band acknowledged the write.
+  final Future<bool> Function(Uint8List frame, String label)? onCommand;
   final VoidCallback? onFactoryReset;
   final VoidCallback? onPowerOff;
   final VoidCallback? onOta;
@@ -1345,14 +1346,16 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
         allowText: _allowText,
       );
 
-  void _send(Uint8List frame, String label) {
+  Future<void> _send(Uint8List frame, String label) async {
     widget.store.tap();
     final callback = widget.onCommand;
-    if (callback != null) {
-      callback(frame, label);
+    if (callback == null) {
+      widget.store.showMessage('$label is not wired to a band in this build');
       return;
     }
-    widget.store.showMessage('$label is not wired to a band in this build');
+    final ok = await callback(frame, label);
+    // The callback is responsible for user feedback; do not add a second toast.
+    if (!ok) widget.store.showMessage('$label was not sent — see Last error');
   }
 
   Future<void> _confirm({
@@ -1570,7 +1573,7 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
             IosButton(
               expanded: true,
               label: 'Push SMS alert',
-              onPressed: () {
+              onPressed: () async {
                 final callback = widget.onCommand;
                 widget.store.tap();
                 if (callback == null) {
@@ -1579,11 +1582,14 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
                   return;
                 }
                 try {
-                  callback(
+                  final ok = await callback(
                     _activeControl.pushNotification('Alert',
                         type: PushType.sms),
                     'Notification push',
                   );
+                  if (!ok) {
+                    widget.store.showMessage('Notification push was not sent');
+                  }
                 } on StateError catch (error) {
                   widget.store.showMessage(error.message);
                 }

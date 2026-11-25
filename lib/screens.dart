@@ -399,20 +399,15 @@ class _InsightsScreenState extends State<InsightsScreen> {
   ];
   List<double> get _values {
     final v = widget.store.vitals;
-    switch (_metric) {
-      case 0:
-        return v.hrHistory
-            .skip(math.max(0, v.hrHistory.length - 40))
-            .map((e) => e.toDouble())
-            .toList();
-      case 1:
-        return v.days.map((d) => d.steps.toDouble()).toList();
-      case 2:
-        return v.sleep.map((s) => s.totalMinutes.toDouble()).toList();
-      default:
-        // No SpO2 series is stored by the band layer yet — show nothing.
-        return <double>[];
-    }
+    final all = switch (_metric) {
+      0 => v.hrHistory.map((e) => e.toDouble()).toList(),
+      1 => v.days.map((d) => d.steps.toDouble()).toList(),
+      2 => v.sleep.map((s) => s.totalMinutes.toDouble()).toList(),
+      _ => v.spo2Series.map((e) => e.toDouble()).toList(),
+    };
+    // D = recent samples, W = last 7 records, M = last 30 records.
+    final limit = _range == 0 ? 40 : (_range == 1 ? 7 : 30);
+    return all.length > limit ? all.sublist(all.length - limit) : all;
   }
 
   Color get _color => <Color>[
@@ -533,9 +528,9 @@ class _InsightsScreenState extends State<InsightsScreen> {
                   TrendChart(
                     values: values,
                     color: _color,
-                    labels: _range == 0
-                        ? const <String>['00:00', '06:00', '12:00', '18:00', 'Now']
-                        : const <String>['M', 'T', 'W', 'T', 'F', 'S', 'S'],
+                    // HR samples have no per-point clock in the app model, so
+                    // never invent 00:00/06:00-style labels.
+                    labels: const <String>['Older', 'Recent'],
                   ),
                 ],
               ),
@@ -1213,7 +1208,8 @@ class SettingsScreen extends StatelessWidget {
                   ],
                 ),
               ),
-              _switchRow(context, 'Auto sync', 'Sync when the band reconnects',
+              _switchRow(context, 'Auto sync',
+                  'Periodic pull: ${store.syncIntervalMinutes} min (0 = manual)',
                   store.autoSync, store.setAutoSync),
               _switchRow(context, 'Heart rate alerts',
                   'Notify me outside my usual range', store.hrAlerts,
@@ -1402,10 +1398,17 @@ class DetailScreen extends StatelessWidget {
       case 'Heart rate':
         values = v.hrHistory.map((e) => e.toDouble()).toList();
         color = IosColor.red;
-        value = v.heartRate > 0
+        final live = store.liveHrPhase == LiveHrPhase.locked && v.heartRate > 0;
+        value = live
             ? _num(v.heartRate)
-            : (v.hrHistory.isEmpty ? _kNoData : '${v.hrHistory.last}');
-        unit = v.heartRate > 0 ? 'bpm right now' : 'bpm · latest today';
+            : v.hrHistory.isNotEmpty
+                ? '${v.hrHistory.last}'
+                : (v.heartRate > 0 ? _num(v.heartRate) : _kNoData);
+        unit = live
+            ? 'bpm right now'
+            : value == _kNoData
+                ? 'bpm · no reading'
+                : 'bpm · latest recorded';
         break;
       case 'Steps':
         values = v.days.map((d) => d.steps.toDouble()).toList();
@@ -1475,7 +1478,9 @@ class DetailScreen extends StatelessWidget {
               if (metric == 'Steps' && v.days.isNotEmpty) ...<Widget>[
                 IosRow(
                     title: 'Distance',
-                    value: '${v.days.last.distanceKm.toStringAsFixed(2)} km'),
+                    value: v.days.last.distanceKm > 0
+                        ? '${v.days.last.distanceKm.toStringAsFixed(2)} km'
+                        : _kNoData),
                 IosRow(
                     title: 'Calories',
                     value: v.days.last.calories > 0
@@ -1483,7 +1488,9 @@ class DetailScreen extends StatelessWidget {
                         : _kNoData),
                 IosRow(
                     title: 'Active',
-                    value: '${v.days.last.activeMinutes} min'),
+                    value: v.days.last.activeMinutes > 0
+                        ? '${v.days.last.activeMinutes} min'
+                        : _kNoData),
               ],
               IosRow(title: 'Records', value: '${values.length}', isLast: true),
             ],

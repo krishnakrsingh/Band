@@ -107,6 +107,8 @@ class _AppShellState extends State<AppShell> {
   final AiReportStore _reportStore = AiReportStore();
   final OtaManager _otaManager = OtaManager();
   final WatchfaceManager _watchfaceManager = WatchfaceManager();
+  Timer? _focusTimer;
+  DateTime? _focusUntil;
 
   @override
   void initState() {
@@ -114,12 +116,13 @@ class _AppShellState extends State<AppShell> {
     _reportStore.init();
     PushApi.start();
     _pushSub = PushApi.events.listen((event) {
-      widget.store.showMessage('Notification event received (band haptics pending)');
+      widget.store.showMessage('Notification received — band buzz not confirmed');
     });
   }
 
   @override
   void dispose() {
+    _focusTimer?.cancel();
     _pushSub?.cancel();
     PushApi.stop();
     super.dispose();
@@ -168,9 +171,10 @@ class _AppShellState extends State<AppShell> {
             store: widget.store,
             otaManager: _otaManager,
             watchfaceManager: _watchfaceManager,
-            onCommand: (frame, label) {
-              widget.store.sendRaw(frame);
-              widget.store.showMessage('Sent: $label');
+            onCommand: (frame, label) async {
+              final ok = await widget.store.sendRaw(frame);
+              if (ok) widget.store.showMessage('Sent: $label');
+              return ok;
             });
       default:
         return;
@@ -180,29 +184,73 @@ class _AppShellState extends State<AppShell> {
     );
   }
 
+  int get _focusMinutesLeft {
+    final until = _focusUntil;
+    if (until == null) return 0;
+    return until.difference(DateTime.now()).inMinutes.clamp(0, 25);
+  }
+
+  void _startFocus() {
+    _focusUntil = DateTime.now().add(const Duration(minutes: 25));
+    _focusTimer?.cancel();
+    _focusTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      final until = _focusUntil;
+      if (until == null) return;
+      if (DateTime.now().isAfter(until)) {
+        _focusTimer?.cancel();
+        _focusTimer = null;
+        _focusUntil = null;
+        if (mounted) setState(() {});
+        widget.store.showMessage('Focus session complete — 25 minutes elapsed');
+        return;
+      }
+      if (mounted) setState(() {});
+    });
+    if (mounted) setState(() {});
+    widget.store.showMessage('Focus timer started — 25 minutes');
+  }
+
   void _openFocus() {
+    final active = _focusUntil != null;
     showCupertinoModalPopup<void>(
       context: context,
       builder: (context) => CupertinoAlertDialog(
-        title: const Text('Focus'),
+        title: const Text('Focus timer'),
         content: Text(
-          'A 25-minute focus session gently silences nudges and lets the band '
-          'buzz only for what matters.',
+          active
+              ? 'A local 25-minute countdown is running — $_focusMinutesLeft min left. '
+                  'This does not mute notifications or control the band.'
+              : 'A local 25-minute countdown. It does not mute notifications '
+                  'or control the band.',
           style: IosType.subhead,
         ),
         actions: <Widget>[
+          if (active)
+            CupertinoDialogAction(
+              isDestructiveAction: true,
+              onPressed: () {
+                _focusTimer?.cancel();
+                _focusTimer = null;
+                _focusUntil = null;
+                Navigator.pop(context);
+                setState(() {});
+                widget.store.showMessage('Focus timer stopped');
+              },
+              child: const Text('Stop'),
+            ),
           CupertinoDialogAction(
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancel'),
           ),
-          CupertinoDialogAction(
-            isDefaultAction: true,
-            onPressed: () {
-              Navigator.pop(context);
-              widget.store.showMessage('Focus session started');
-            },
-            child: const Text('Start'),
-          ),
+          if (!active)
+            CupertinoDialogAction(
+              isDefaultAction: true,
+              onPressed: () {
+                Navigator.pop(context);
+                _startFocus();
+              },
+              child: const Text('Start'),
+            ),
         ],
       ),
     );

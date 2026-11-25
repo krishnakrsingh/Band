@@ -9,6 +9,7 @@ import 'device_features.dart';
 import 'ecg.dart';
 import 'gps_tracking.dart';
 import 'health_connect.dart';
+import 'logging.dart';
 import 'models.dart';
 import 'protocol.dart';
 import 'store.dart';
@@ -582,6 +583,70 @@ class SleepDetailScreen extends StatefulWidget {
 class _SleepDetailScreenState extends State<SleepDetailScreen> {
   int _session = 0;
 
+  /// Adds a real manual nap entry to the shared Track log. The duration is
+  /// whatever the user selected — nothing is invented by the app.
+  Future<void> _addNap() async {
+    final callback = widget.onAddNap;
+    if (callback != null) {
+      callback();
+      return;
+    }
+    var chosen = 30;
+    final saved = await showCupertinoModalPopup<bool>(
+      context: context,
+      builder: (ctx) => Container(
+        height: 260,
+        color: IosColor.background(ctx),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            children: <Widget>[
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: <Widget>[
+                  CupertinoButton(
+                    onPressed: () => Navigator.pop(ctx, false),
+                    child: Text('Cancel',
+                        style: IosType.body
+                            .copyWith(color: IosColor.secondary(ctx))),
+                  ),
+                  Text('Log a nap', style: IosType.headline),
+                  CupertinoButton(
+                    onPressed: () => Navigator.pop(ctx, true),
+                    child: Text('Save', style: IosType.headline),
+                  ),
+                ],
+              ),
+              Expanded(
+                child: CupertinoPicker(
+                  scrollController:
+                      FixedExtentScrollController(initialItem: chosen),
+                  itemExtent: 36,
+                  onSelectedItemChanged: (i) => chosen = i * 5,
+                  children: List<Widget>.generate(37, (i) => Center(
+                        child: Text('${i * 5} min', style: IosType.body),
+                      )),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (saved != true || chosen <= 0) return;
+    WorkoutLog.shared.add(
+      kind: LogKind.sleep,
+      title: 'Nap',
+      value: chosen.toDouble(),
+      unit: 'min',
+      note: 'Manual nap — not a band reading',
+    );
+    await WorkoutLog.shared.persist();
+    if (mounted) {
+      widget.store.showMessage('Nap logged in Track ($chosen min)');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final sessions = widget.store.vitals.sleep;
@@ -739,30 +804,7 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
                 child: IosButton(
                   expanded: true,
                   label: 'Add nap',
-                  onPressed: () {
-                    final callback = widget.onAddNap;
-                    if (callback != null) {
-                      callback();
-                      return;
-                    }
-                    showCupertinoDialog<void>(
-                      context: context,
-                      builder: (ctx) => CupertinoAlertDialog(
-                        title: const Text('Nap logging'),
-                        content: const Text(
-                          'Manual nap logging is not connected to the band '
-                          'protocol in this build. No nap was added.',
-                        ),
-                        actions: <Widget>[
-                          CupertinoDialogAction(
-                            isDefaultAction: true,
-                            onPressed: () => Navigator.pop(ctx),
-                            child: const Text('OK'),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
+                  onPressed: _addNap,
                 ),
               ),
             ],
@@ -1059,7 +1101,7 @@ class _SportScreenState extends State<SportScreen> {
     super.dispose();
   }
 
-  void _toggleSession() {
+  Future<void> _toggleSession() async {
     widget.store.tap();
     if (_running) {
       _ticker?.cancel();
@@ -1067,13 +1109,30 @@ class _SportScreenState extends State<SportScreen> {
       final finished = _startedAt == null
           ? _elapsed
           : DateTime.now().difference(_startedAt!);
-      setState(() {
-        _running = false;
-        _elapsed = finished;
-        _finishedDuration = finished;
-        _startedAt = null;
-      });
-      widget.store.showMessage('Workout stopped');
+      final minutes = finished.inMinutes;
+      if (minutes > 0) {
+        final sportId = _ids[_sportIndex];
+        WorkoutLog.shared.add(
+          kind: LogKind.workout,
+          title: '${kSportTypes[sportId]} (stopwatch)',
+          value: minutes.toDouble(),
+          unit: 'min',
+          note: 'Local stopwatch — no band or GPS metrics',
+          at: _startedAt ?? DateTime.now(),
+        );
+        await WorkoutLog.shared.persist();
+      }
+      if (mounted) {
+        setState(() {
+          _running = false;
+          _elapsed = finished;
+          _finishedDuration = finished;
+          _startedAt = null;
+        });
+      }
+      widget.store.showMessage(minutes > 0
+          ? 'Workout saved to Track ($minutes min, local stopwatch)'
+          : 'Workout stopped — under a minute, nothing saved');
       return;
     }
     setState(() {
@@ -1159,7 +1218,7 @@ class _SportScreenState extends State<SportScreen> {
                   const SizedBox(height: 2),
                   Text(
                     _running
-                        ? 'Recording · ${kSportTypes[sportId]}'
+                        ? 'Local stopwatch · ${kSportTypes[sportId]}'
                         : hasSummary
                             ? 'Finished · ${kSportTypes[sportId]}'
                             : 'Ready · ${kSportTypes[sportId]}',
@@ -1298,24 +1357,21 @@ class _AlarmsScreenState extends State<AlarmsScreen> {
     return null;
   }
 
-  /// Sends the band's verified alarm frame. Returns true when the write was
-  /// handed to a connected transport, false otherwise (never a fake success).
-  bool _push(_Alarm alarm) {
+  /// Returns true only when the band acknowledged the write.
+  Future<bool> _push(_Alarm alarm) async {
     if (!widget.store.connected) return false;
-    widget.store.sendRaw(DeviceControl().setAlarm(
+    return widget.store.sendRaw(DeviceControl().setAlarm(
       slot: alarm.slot,
       hour: alarm.hour,
       minute: alarm.minute,
       repeatMask: alarm.repeat,
       enabled: alarm.enabled,
     ));
-    return true;
   }
 
-  void _clear(_Alarm alarm) {
-    if (widget.store.connected) {
-      widget.store.sendRaw(DeviceControl().clearAlarm(alarm.slot));
-    }
+  Future<bool> _clear(_Alarm alarm) async {
+    if (!widget.store.connected) return false;
+    return widget.store.sendRaw(DeviceControl().clearAlarm(alarm.slot));
   }
 
   void _addAlarm() {
@@ -1331,13 +1387,17 @@ class _AlarmsScreenState extends State<AlarmsScreen> {
       builder: (BuildContext ctx) => _AlarmEditor(
         alarm: alarm,
         isNew: true,
-        onSave: () {
-          final sent = _push(alarm);
+        onSave: () async {
+          final navigator = Navigator.of(ctx);
+          final connected = widget.store.connected;
+          final sent = connected ? await _push(alarm) : false;
           setState(() => _alarms.add(alarm));
-          Navigator.pop(ctx);
-          widget.store.showMessage(sent
-              ? 'Alarm sent to the band'
-              : 'Shown here only — connect the band to write it');
+          navigator.pop();
+          widget.store.showMessage(!connected
+              ? 'Shown here only — connect the band to write it'
+              : sent
+                  ? 'Alarm sent to the band'
+                  : 'Alarm write failed — see Last error');
         },
         onCancel: () => Navigator.pop(ctx),
       ),
@@ -1350,22 +1410,30 @@ class _AlarmsScreenState extends State<AlarmsScreen> {
       context: context,
       builder: (BuildContext ctx) => _AlarmEditor(
         alarm: alarm,
-        onSave: () {
-          final sent = _push(alarm);
+        onSave: () async {
+          final navigator = Navigator.of(ctx);
+          final connected = widget.store.connected;
+          final sent = connected ? await _push(alarm) : false;
           setState(() {});
-          Navigator.pop(ctx);
-          widget.store.showMessage(sent
-              ? 'Alarm sent to the band'
-              : 'Shown here only — connect the band to write it');
+          navigator.pop();
+          widget.store.showMessage(!connected
+              ? 'Shown here only — connect the band to write it'
+              : sent
+                  ? 'Alarm sent to the band'
+                  : 'Alarm write failed — see Last error');
         },
         onCancel: () => Navigator.pop(ctx),
-        onDelete: () {
-          _clear(alarm);
+        onDelete: () async {
+          final navigator = Navigator.of(ctx);
+          final connected = widget.store.connected;
+          final cleared = connected ? await _clear(alarm) : false;
           setState(() => _alarms.remove(alarm));
-          Navigator.pop(ctx);
-          widget.store.showMessage(widget.store.connected
-              ? 'Alarm cleared on the band'
-              : 'Alarm removed here');
+          navigator.pop();
+          widget.store.showMessage(!connected
+              ? 'Alarm removed here'
+              : cleared
+                  ? 'Alarm cleared on the band'
+                  : 'Alarm clear failed — see Last error');
         },
       ),
     );
@@ -1632,15 +1700,17 @@ class _FindBandScreenState extends State<FindBandScreen>
     super.dispose();
   }
 
-  void _find() {
+  Future<void> _find() async {
     widget.store.tap();
     setState(() {
       _searching = true;
     });
     _pulse.repeat();
     if (widget.store.connected) {
-      widget.store.sendRaw(DeviceControl().findBand());
-      widget.store.showMessage('Locate signal sent to the band');
+      final ok = await widget.store.sendRaw(DeviceControl().findBand());
+      widget.store.showMessage(ok
+          ? 'Locate signal sent to the band'
+          : 'Locate command failed — see Last error');
     } else {
       widget.store.showMessage('Band not connected — only the phone haptic fired');
     }
@@ -2143,7 +2213,12 @@ class _DataScreenState extends State<DataScreen> {
         return;
       }
       if (!await HealthConnectApi.hasPermissions()) {
-        await HealthConnectApi.requestPermissions();
+        final granted = await HealthConnectApi.requestPermissions();
+        if (!granted) {
+          widget.store.showMessage(
+              'Health Connect permission not granted — nothing was written');
+          return;
+        }
       }
       final result = await HealthConnectApi.writeVitals(widget.store.vitals);
       setState(() => _hcStatus = 'Exported ${result.written} rows');
@@ -2189,7 +2264,8 @@ class _DataScreenState extends State<DataScreen> {
               ),
               _SwitchRow(
                 title: 'Auto sync',
-                subtitle: 'Sync when the band reconnects',
+                subtitle:
+                    'Periodic pull: ${widget.store.syncIntervalMinutes} min (0 = manual)',
                 value: widget.store.autoSync,
                 onChanged: widget.store.setAutoSync,
               ),
@@ -2301,8 +2377,14 @@ class _DataScreenState extends State<DataScreen> {
                     borderColor: CupertinoColors.transparent,
                     pressedColor: CupertinoColors.systemGrey5,
                     groupValue: _retention,
-                    onValueChanged: (v) =>
-                        setState(() => _retention = v),
+                    onValueChanged: (v) async {
+                      setState(() => _retention = v);
+                      final removed = await widget.store
+                          .pruneHealthData(<int>[0, 365, 90][v]);
+                      if (removed > 0) {
+                        widget.store.showMessage('Removed $removed old records');
+                      }
+                    },
                     children: <int, Widget>{
                       0: const Padding(
                           padding: EdgeInsets.symmetric(vertical: IosSpace.xs),

@@ -53,7 +53,17 @@ class SleepSession {
     this.stages = const <SleepStageSlice>[],
   });
 
-  int get lightMinutes => (totalMinutes - deepMinutes - remMinutes).clamp(0, totalMinutes);
+  /// The band reports awake minutes inside totalMinutes, so subtracting only
+  /// deep+REM would wrongly count awake time as light sleep. Prefer the real
+  /// stage slices when the firmware supplied them.
+  int get lightMinutes {
+    if (stages.isNotEmpty) {
+      return stages
+          .where((s) => s.stage == 'light')
+          .fold<int>(0, (sum, s) => sum + s.minutes);
+    }
+    return (totalMinutes - deepMinutes - remMinutes).clamp(0, totalMinutes);
+  }
   String get durationLabel =>
       '${totalMinutes ~/ 60}h ${totalMinutes % 60}m';
 }
