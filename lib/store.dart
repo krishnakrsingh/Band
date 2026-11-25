@@ -19,6 +19,7 @@ class AppStore extends ChangeNotifier {
       _stepGoal = persistence.stepGoal;
       _haptics = persistence.haptics;
       _autoSync = persistence.autoSync;
+      _syncIntervalMinutes = persistence.syncIntervalMinutes;
       _hrAlerts = persistence.hrAlerts;
       _hrLow = persistence.hrLow;
       _hrHigh = persistence.hrHigh;
@@ -41,6 +42,7 @@ class AppStore extends ChangeNotifier {
                     steps: d.steps,
                     activeMinutes: d.activeMinutes,
                     distanceKm: d.distanceKm,
+                    calories: d.calories,
                   ))
               .toList(),
           sleep: cached.sleep
@@ -50,12 +52,20 @@ class AppStore extends ChangeNotifier {
                     totalMinutes: s.totalMinutes,
                     deepMinutes: s.deepMinutes,
                     remMinutes: s.remMinutes,
+                    stages: s.stages
+                        .map((x) => SleepStageSlice(
+                              stage: x.stage,
+                              startMinute: x.startMinute,
+                              minutes: x.minutes,
+                            ))
+                        .toList(),
                   ))
               .toList(),
           spo2: cached.spo2,
           restingHr: cached.restingHr,
           hrvSamples: cached.hrvSamples,
           stressSamples: cached.stressSamples,
+          spo2Series: cached.spo2Series,
           stress: cached.stress,
           hrvSpot: cached.hrvSpot,
           bpSystolic: cached.bpSystolic,
@@ -85,6 +95,21 @@ class AppStore extends ChangeNotifier {
         if (!_connected && !_connecting) unawaited(connect());
       });
     }
+    _restartSyncTimer();
+  }
+
+  /// Periodic health pull while connected. Only ever calls [sync]; the interval
+  /// is a user setting and 0 disables it entirely.
+  void _restartSyncTimer() {
+    _syncTimer?.cancel();
+    _syncTimer = null;
+    if (_syncIntervalMinutes <= 0) return;
+    _syncTimer = Timer.periodic(
+      Duration(minutes: _syncIntervalMinutes),
+      (_) {
+        if (_autoSync && _connected && !_syncing) unawaited(sync());
+      },
+    );
   }
 
   BandSource? _source;
@@ -92,6 +117,9 @@ class AppStore extends ChangeNotifier {
   StreamSubscription<BandStatus>? _statusSub;
   StreamSubscription<BandReading>? _readingSub;
   Timer? _ticker;
+  Timer? _persistTimer;
+  Timer? _syncTimer;
+  int _syncIntervalMinutes = 15;
   final Random _random = Random();
 
   Vitals _vitals = Vitals();
@@ -108,7 +136,10 @@ class AppStore extends ChangeNotifier {
   bool _connected = false;
   bool _connecting = false;
   bool _syncing = false;
+  LiveHrPhase _liveHrPhase = LiveHrPhase.idle;
   String? _toast;
+  String? _lastError;
+  DateTime? _lastErrorAt;
   DeviceCapabilities? _capabilities;
   String? _boundDeviceId;
   HrAlertEvent? _activeHrAlert;
@@ -129,6 +160,16 @@ class AppStore extends ChangeNotifier {
   bool get connecting => _connecting;
   bool get syncing => _syncing;
   String? get toast => _toast;
+
+  /// Optical live-HR lock state reported by the band. `idle` means no live HR
+  /// session is running; no bpm is ever inferred from stored history here.
+  LiveHrPhase get liveHrPhase => _liveHrPhase;
+
+  String get liveHrStatus => switch (_liveHrPhase) {
+        LiveHrPhase.searching => 'Searching for pulse',
+        LiveHrPhase.locked => 'Live HR locked',
+        LiveHrPhase.idle => 'Live HR not running',
+      };
 
   /// Capability bitmap reported by the band on connect. Null until negotiated.
   DeviceCapabilities? get capabilities => _capabilities;
@@ -154,6 +195,17 @@ class AppStore extends ChangeNotifier {
 
   void _emit() => notifyListeners();
 
+  String? get lastError => _lastError;
+  DateTime? get lastErrorAt => _lastErrorAt;
+
+  /// Every failed operation goes through here: visible toast + durable status
+  /// row. Never swallow an exception into a generic "something went wrong".
+  void _fail(String message) {
+    _lastError = message;
+    _lastErrorAt = DateTime.now();
+    _toast = message;
+  }
+
   void tap() {
     if (_haptics) HapticFeedback.selectionClick();
   }
@@ -163,7 +215,19 @@ class AppStore extends ChangeNotifier {
         status.state == BandLinkState.connecting;
     _connected = status.state == BandLinkState.connected;
     if (!_connected) _capabilities = null;
-    if (status.detail != null) _toast = status.detail;
+    _liveHrPhase = status.liveHrPhase;
+    // Live-HR phase reports are informational state, not toasts. Everything
+    // else is a real transport event; failures are also kept for the status row.
+    if (status.detail != null &&
+        (status.liveHrPhase == LiveHrPhase.idle ||
+            status.state == BandLinkState.error)) {
+      _toast = status.detail;
+      if (status.state == BandLinkState.error) _fail(status.detail!);
+    }
+    if (status.state == BandLinkState.connected) {
+      _lastError = null;
+      _lastErrorAt = null;
+    }
     _emit();
   }
 
@@ -191,8 +255,19 @@ class AppStore extends ChangeNotifier {
     if (reading.charging != null) _vitals.charging = reading.charging!;
     if (reading.hrBatch != null) _vitals.hrHistory = reading.hrBatch!;
     if (reading.steps != null) _vitals.steps = reading.steps!;
+    if (reading.days != null && reading.days!.isNotEmpty) {
+      _vitals.days = reading.days!;
+    }
+    if (reading.sleep != null && reading.sleep!.isNotEmpty) {
+      _vitals.sleep = reading.sleep!;
+    }
+    // Spot/max value and the hourly history are different data. Keep the
+    // existing single-value path intact and never route SpO2 into hrHistory.
     if (reading.spo2 != null && reading.spo2! > 0) {
       _vitals.spo2 = reading.spo2!;
+    }
+    if (reading.spo2Series != null && reading.spo2Series!.isNotEmpty) {
+      _vitals.spo2Series = List<int>.unmodifiable(reading.spo2Series!);
     }
     if (reading.hrv != null && reading.hrv!.isNotEmpty) {
       _vitals.hrvSamples = reading.hrv!;
@@ -214,6 +289,17 @@ class AppStore extends ChangeNotifier {
     }
     if (reading.bpHeartRate != null && reading.bpHeartRate! > 0) {
       _vitals.bpHeartRate = reading.bpHeartRate!;
+    }
+    // History arriving on connect must survive a restart; batch the disk
+    // write so a burst of 24 history frames doesn't rewrite prefs 24 times.
+    if (reading.steps != null ||
+        reading.hrBatch != null ||
+        reading.stressSamples != null ||
+        reading.hrv != null) {
+      _persistTimer?.cancel();
+      _persistTimer = Timer(const Duration(milliseconds: 800), () {
+        persistVitals();
+      });
     }
     _emit();
   }
@@ -291,8 +377,8 @@ class AppStore extends ChangeNotifier {
         _vitals.lastSyncAt = DateTime.now();
         _toast = 'Sync complete';
         persistVitals();
-      } catch (_) {
-        _toast = 'Sync failed — showing saved data';
+      } catch (e) {
+        _fail('Sync failed: $e');
       } finally {
         _syncing = false;
         _emit();
@@ -326,7 +412,21 @@ class AppStore extends ChangeNotifier {
   }
 
   void setHaptics(bool v) { _haptics = v; _persistence?.saveHaptics(v); _emit(); }
-  void setAutoSync(bool v) { _autoSync = v; _persistence?.saveAutoSync(v); _emit(); }
+  void setAutoSync(bool v) {
+    _autoSync = v;
+    _persistence?.saveAutoSync(v);
+    _restartSyncTimer();
+    _emit();
+  }
+
+  int get syncIntervalMinutes => _syncIntervalMinutes;
+
+  void setSyncIntervalMinutes(int minutes) {
+    _syncIntervalMinutes = minutes.clamp(0, 720);
+    _persistence?.saveSyncIntervalMinutes(_syncIntervalMinutes);
+    _restartSyncTimer();
+    _emit();
+  }
   void setHrAlerts(bool v) {
     _hrAlerts = v;
     if (!v) _activeHrAlert = null;
@@ -450,6 +550,7 @@ class AppStore extends ChangeNotifier {
                 steps: d.steps,
                 activeMinutes: d.activeMinutes,
                 distanceKm: d.distanceKm,
+                calories: d.calories,
               ))
           .toList(),
       sleep: _vitals.sleep
@@ -459,12 +560,20 @@ class AppStore extends ChangeNotifier {
                 totalMinutes: s.totalMinutes,
                 deepMinutes: s.deepMinutes,
                 remMinutes: s.remMinutes,
+                stages: s.stages
+                    .map((x) => PersistedSleepStage(
+                          stage: x.stage,
+                          startMinute: x.startMinute,
+                          minutes: x.minutes,
+                        ))
+                    .toList(),
               ))
           .toList(),
       spo2: _vitals.spo2,
       restingHr: _vitals.restingHr,
       hrvSamples: _vitals.hrvSamples,
       stressSamples: _vitals.stressSamples,
+      spo2Series: _vitals.spo2Series,
       stress: _vitals.stress,
       hrvSpot: _vitals.hrvSpot,
       bpSystolic: _vitals.bpSystolic,
@@ -494,6 +603,8 @@ class AppStore extends ChangeNotifier {
   @override
   void dispose() {
     _ticker?.cancel();
+    _persistTimer?.cancel();
+    _syncTimer?.cancel();
     _statusSub?.cancel();
     _readingSub?.cancel();
     _hrAlertController.close();

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/cupertino.dart';
 
 import 'ai.dart';
+import 'ble.dart';
 import 'logging.dart';
 import 'push.dart';
 import 'store.dart';
@@ -56,9 +57,39 @@ class TodayScreen extends StatelessWidget {
         ? v.days.sublist(v.days.length - 7)
         : v.days;
     final lastSleep = v.lastSleep;
-    final steps = recent.isEmpty ? 0 : recent.last.steps;
+    // Live history decode is authoritative; the day list is the fallback.
+    final steps = v.steps > 0
+        ? v.steps
+        : (recent.isEmpty ? 0 : recent.last.steps);
+    // A cached heartRate is NOT a live reading. Only the transport's lock
+    // tracker can claim "live"; everything else is labelled as recorded data.
+    final hrLive = store.liveHrPhase == LiveHrPhase.locked && v.heartRate > 0;
+    final hrValue = hrLive
+        ? v.heartRate
+        : (v.hrHistory.isNotEmpty
+            ? v.hrHistory.last
+            : (v.heartRate > 0 ? v.heartRate : 0));
+    final hrUnit = hrLive
+        ? 'bpm · live'
+        : hrValue > 0
+            ? 'bpm · latest recorded'
+            : 'bpm · resting ${_num(v.restingHr)}';
+    final hasAnyData = v.steps > 0 ||
+        v.hrHistory.isNotEmpty ||
+        v.days.isNotEmpty ||
+        lastSleep != null;
     final avg = v.averageWeekSteps;
     final above = avg > 0 ? ((steps - avg) / avg * 100).round() : 0;
+    final stepDelta = above != 0
+        ? ' — ${above > 0 ? '+' : ''}$above% steps than your average'
+        : '';
+    final highlightSubtitle = !hasAnyData
+        ? 'Connect your band to start collecting data.'
+        : lastSleep != null
+            ? '${lastSleep.durationLabel} of sleep on your last night$stepDelta.'
+            : steps > 0
+                ? '$steps steps recorded today$stepDelta.'
+                : 'No readings recorded yet.';
 
     return IosPage(
       title: 'Today',
@@ -117,8 +148,8 @@ class TodayScreen extends StatelessWidget {
                         child: MetricCard(
                           icon: CupertinoIcons.heart_fill,
                           label: 'Heart rate',
-                          value: _num(v.heartRate),
-                          unit: 'bpm · resting ${_num(v.restingHr)}',
+                          value: _num(hrValue),
+                          unit: hrUnit,
                           color: IosColor.red,
                           wash: IosColor.redWash(context),
                           spark: v.hrHistory
@@ -191,15 +222,12 @@ class TodayScreen extends StatelessWidget {
                   Text(
                     lastSleep == null
                         ? 'Your week at a glance'
-                        : 'A good night of sleep',
+                        : 'Last night',
                     style: IosType.headline.copyWith(color: IosColor.label(context)),
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    lastSleep == null
-                        ? 'Connect your band to start collecting data.'
-                        : '${lastSleep.durationLabel} of sleep on your last night'
-                            '${above != 0 ? ' — ${above > 0 ? '+' : ''}$above% steps than your average' : ''}.',
+                    highlightSubtitle,
                     style: IosType.subhead.copyWith(
                         color: IosColor.secondary(context), height: 1.35),
                   ),
@@ -323,14 +351,16 @@ class _InsightsScreenState extends State<InsightsScreen> {
     if (consent != true || !context.mounted) return;
 
     final v = widget.store.vitals;
+    // Only send values the band actually reported. A missing metric is
+    // labelled "no data" instead of sending a fabricated zero.
     final summary = StringBuffer()
-      ..writeln('7-day average steps: ${v.averageWeekSteps}')
-      ..writeln('Steps today: ${v.steps}')
-      ..writeln('Resting heart rate: ${v.restingHr} bpm')
-      ..writeln('Current heart rate: ${v.heartRate.round()} bpm')
-      ..writeln('SpO2: ${v.spo2}%')
+      ..writeln('7-day average steps: ${v.averageWeekSteps > 0 ? v.averageWeekSteps : "no data"}')
+      ..writeln('Steps today: ${v.steps > 0 ? v.steps : "no data"}')
+      ..writeln('Resting heart rate: ${v.restingHr > 0 ? "${v.restingHr} bpm" : "no data"}')
+      ..writeln('Current heart rate: ${v.heartRate > 0 ? "${v.heartRate.round()} bpm" : "no data"}')
+      ..writeln('SpO2: ${v.spo2 > 0 ? "${v.spo2}%" : "no data"}')
       ..writeln('Last sleep: ${v.lastSleep?.durationLabel ?? "no data"}')
-      ..writeln('Battery: ${v.battery}%');
+      ..writeln('Battery: ${v.battery > 0 ? "${v.battery}%" : "no data"}');
 
     setState(() => _aiBusy = true);
     _ai.config.enable();
@@ -1066,8 +1096,14 @@ class BandScreen extends StatelessWidget {
               IosRow(
                   icon: CupertinoIcons.battery_100,
                   title: 'Charge',
-                  value: v.battery > 0 ? '${v.battery}%' : _kNoData,
-                  isLast: true),
+                  value: v.battery > 0 ? '${v.battery}%' : _kNoData),
+              IosRow(
+                  icon: CupertinoIcons.exclamationmark_triangle,
+                  title: 'Last error',
+                  subtitle: store.lastErrorAt == null
+                      ? null
+                      : _relative(store.lastErrorAt),
+                  value: store.lastError ?? 'None'),
             ],
           ),
         ),
@@ -1366,13 +1402,17 @@ class DetailScreen extends StatelessWidget {
       case 'Heart rate':
         values = v.hrHistory.map((e) => e.toDouble()).toList();
         color = IosColor.red;
-        value = _num(v.heartRate);
-        unit = 'bpm right now';
+        value = v.heartRate > 0
+            ? _num(v.heartRate)
+            : (v.hrHistory.isEmpty ? _kNoData : '${v.hrHistory.last}');
+        unit = v.heartRate > 0 ? 'bpm right now' : 'bpm · latest today';
         break;
       case 'Steps':
         values = v.days.map((d) => d.steps.toDouble()).toList();
         color = IosColor.blue;
-        value = _num(v.days.isEmpty ? 0 : v.days.last.steps);
+        value = v.steps > 0
+            ? _num(v.steps)
+            : _num(v.days.isEmpty ? 0 : v.days.last.steps);
         unit = 'steps today';
         break;
       case 'Sleep':
@@ -1432,6 +1472,19 @@ class DetailScreen extends StatelessWidget {
               IosRow(
                   title: 'Last sync',
                   value: _relative(v.lastSyncAt).replaceFirst('Synced ', '')),
+              if (metric == 'Steps' && v.days.isNotEmpty) ...<Widget>[
+                IosRow(
+                    title: 'Distance',
+                    value: '${v.days.last.distanceKm.toStringAsFixed(2)} km'),
+                IosRow(
+                    title: 'Calories',
+                    value: v.days.last.calories > 0
+                        ? '${v.days.last.calories} kcal'
+                        : _kNoData),
+                IosRow(
+                    title: 'Active',
+                    value: '${v.days.last.activeMinutes} min'),
+              ],
               IosRow(title: 'Records', value: '${values.length}', isLast: true),
             ],
           ),

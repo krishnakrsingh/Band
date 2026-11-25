@@ -73,6 +73,7 @@ class HealthExporter {
                 'steps': d.steps,
                 'activeMinutes': d.activeMinutes,
                 'distanceKm': d.distanceKm,
+                'calories': d.calories,
               })
           .toList(growable: false),
       'sleep': vitals.sleep
@@ -116,6 +117,7 @@ class HealthExporter {
         '${d.steps}',
         '${d.activeMinutes}',
         _num(d.distanceKm),
+        '${d.calories}',
       ].map(_csvCell).join(','));
     }
     for (var i = 0; i < vitals.hrHistory.length; i++) {
@@ -276,6 +278,7 @@ class HealthImporter {
       final daySteps = _readNonNegativeInt(item, 'steps');
       final active = _readNonNegativeInt(item, 'activeMinutes');
       final distance = _readNonNegativeDouble(item, 'distanceKm', warn);
+      final calories = _readNonNegativeInt(item, 'calories') ?? 0;
       if (daySteps == null || active == null) {
         warn('Skipped day #$i: invalid numeric field.');
         continue;
@@ -285,6 +288,7 @@ class HealthImporter {
         steps: daySteps,
         activeMinutes: active,
         distanceKm: distance,
+        calories: calories,
       ));
     }
 
@@ -458,8 +462,8 @@ class AiSummaryBuilder {
   /// `hrHistory` has no per-sample clock in [Vitals]; samples are treated as
   /// consecutive five-minute slots ending at `lastSyncAt` (or [now]) so the
   /// existing daily aggregation code can compute robust edges without inventing
-  /// new readings. Calories and awake sleep time are not reported by this band
-  /// and are deliberately left out; a clarifying personal note is added.
+  /// new readings. Calories come straight from cmd 67; awake sleep time is not
+  /// reported by this band and is deliberately left out with a note.
   static AiSamples samplesFromVitals(
     Vitals vitals, {
     DateTime? now,
@@ -483,7 +487,7 @@ class AiSummaryBuilder {
         StepSample(
           day.date,
           day.steps,
-          0, // calories are not supplied by this band
+          day.calories,
           (day.distanceKm * 1000).round(),
         ),
       ];
@@ -512,7 +516,7 @@ class AiSummaryBuilder {
           ? DateTime(anchor.year, anchor.month, anchor.day)
           : DateTime(latest.year, latest.month, latest.day);
       const caveat =
-          'Calorie and awake-sleep figures are not reported by this band; '
+          'Awake-sleep minutes are not reported by this band; '
           'zero/blank values mean not provided.';
       final existing = mergedNotes[key];
       mergedNotes[key] =

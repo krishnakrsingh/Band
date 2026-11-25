@@ -15,18 +15,21 @@ class PersistedDay {
     required this.steps,
     required this.activeMinutes,
     required this.distanceKm,
+    this.calories = 0,
   });
 
   final DateTime date;
   final int steps;
   final int activeMinutes;
   final double distanceKm;
+  final int calories;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'date': date.toIso8601String(),
         'steps': steps,
         'activeMinutes': activeMinutes,
         'distanceKm': distanceKm,
+        'calories': calories,
       };
 
   static PersistedDay? fromJson(Map<String, dynamic> json) {
@@ -37,6 +40,36 @@ class PersistedDay {
       steps: readInt(json, 'steps', 0),
       activeMinutes: readInt(json, 'activeMinutes', 0),
       distanceKm: readDouble(json, 'distanceKm', 0),
+      calories: readInt(json, 'calories', 0),
+    );
+  }
+}
+
+/// One persisted sleep stage. Kept flat so it survives export/import.
+class PersistedSleepStage {
+  const PersistedSleepStage({
+    required this.stage,
+    required this.startMinute,
+    required this.minutes,
+  });
+
+  final String stage;
+  final int startMinute;
+  final int minutes;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'stage': stage,
+        'startMinute': startMinute,
+        'minutes': minutes,
+      };
+
+  static PersistedSleepStage? fromJson(Map<String, dynamic> json) {
+    final stage = json['stage'];
+    if (stage is! String || stage.isEmpty) return null;
+    return PersistedSleepStage(
+      stage: stage,
+      startMinute: readInt(json, 'startMinute', 0),
+      minutes: readInt(json, 'minutes', 0),
     );
   }
 }
@@ -49,6 +82,7 @@ class PersistedSleep {
     required this.totalMinutes,
     required this.deepMinutes,
     required this.remMinutes,
+    this.stages = const <PersistedSleepStage>[],
   });
 
   final DateTime start;
@@ -56,6 +90,7 @@ class PersistedSleep {
   final int totalMinutes;
   final int deepMinutes;
   final int remMinutes;
+  final List<PersistedSleepStage> stages;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'start': start.toIso8601String(),
@@ -63,6 +98,7 @@ class PersistedSleep {
         'totalMinutes': totalMinutes,
         'deepMinutes': deepMinutes,
         'remMinutes': remMinutes,
+        'stages': stages.map((s) => s.toJson()).toList(),
       };
 
   static PersistedSleep? fromJson(Map<String, dynamic> json) {
@@ -75,6 +111,13 @@ class PersistedSleep {
       totalMinutes: readInt(json, 'totalMinutes', 0),
       deepMinutes: readInt(json, 'deepMinutes', 0),
       remMinutes: readInt(json, 'remMinutes', 0),
+      stages: (json['stages'] is List)
+          ? (json['stages'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(PersistedSleepStage.fromJson)
+              .whereType<PersistedSleepStage>()
+              .toList()
+          : const <PersistedSleepStage>[],
     );
   }
 }
@@ -98,6 +141,7 @@ class HealthSnapshot {
     this.restingHr = 0,
     List<int>? hrvSamples,
     List<int>? stressSamples,
+    List<int>? spo2Series,
     this.hrvSpot = 0,
     this.bpSystolic = 0,
     this.bpDiastolic = 0,
@@ -106,7 +150,8 @@ class HealthSnapshot {
         days = days ?? const <PersistedDay>[],
         sleep = sleep ?? const <PersistedSleep>[],
         hrvSamples = hrvSamples ?? const <int>[],
-        stressSamples = stressSamples ?? const <int>[];
+        stressSamples = stressSamples ?? const <int>[],
+        spo2Series = spo2Series ?? const <int>[];
 
   double heartRate;
   int steps;
@@ -123,6 +168,9 @@ class HealthSnapshot {
   int restingHr;
   List<int> hrvSamples;
   List<int> stressSamples;
+
+  /// Hourly SpO2 maxima decoded from bc 0x2A. Empty means no capture yet.
+  List<int> spo2Series;
   int hrvSpot;
   int bpSystolic;
   int bpDiastolic;
@@ -145,6 +193,7 @@ class HealthSnapshot {
         'restingHr': restingHr,
         'hrvSamples': hrvSamples,
         'stressSamples': stressSamples,
+        'spo2Series': spo2Series,
         'hrvSpot': hrvSpot,
         'bpSystolic': bpSystolic,
         'bpDiastolic': bpDiastolic,
@@ -167,6 +216,7 @@ class HealthSnapshot {
         restingHr: readInt(json, 'restingHr', 0),
         hrvSamples: readIntList(json, 'hrvSamples'),
         stressSamples: readIntList(json, 'stressSamples'),
+        spo2Series: readIntList(json, 'spo2Series'),
         hrvSpot: readInt(json, 'hrvSpot', 0),
         bpSystolic: readInt(json, 'bpSystolic', 0),
         bpDiastolic: readInt(json, 'bpDiastolic', 0),
@@ -223,6 +273,9 @@ class AppPersistence {
   int get stepGoal => readInt(_settings, 'stepGoal', 10000);
   bool get haptics => readBool(_settings, 'haptics', true);
   bool get autoSync => readBool(_settings, 'autoSync', true);
+  /// Minutes between automatic health syncs while connected. 0 = manual only.
+  int get syncIntervalMinutes =>
+      readInt(_settings, 'syncIntervalMinutes', 15);
   bool get hrAlerts => readBool(_settings, 'hrAlerts', false);
   int get hrLow => readInt(_settings, 'hrLow', 50);
   int get hrHigh => readInt(_settings, 'hrHigh', 120);
@@ -245,6 +298,8 @@ class AppPersistence {
   Future<void> saveStepGoal(int value) => _saveSetting('stepGoal', value);
   Future<void> saveHaptics(bool value) => _saveSetting('haptics', value);
   Future<void> saveAutoSync(bool value) => _saveSetting('autoSync', value);
+  Future<void> saveSyncIntervalMinutes(int value) =>
+      _saveSetting('syncIntervalMinutes', value);
   Future<void> saveHrAlerts(bool value) => _saveSetting('hrAlerts', value);
   Future<void> saveHrLow(int value) => _saveSetting('hrLow', value);
   Future<void> saveHrHigh(int value) => _saveSetting('hrHigh', value);

@@ -896,6 +896,7 @@ List<DayRecord> toDayRecords(Iterable<StepSample> samples) {
             .round(),
         distanceKm: byDay[key]!.fold<int>(0, (a, s) => a + s.distanceMeters) /
             1000.0,
+        calories: byDay[key]!.fold<int>(0, (a, s) => a + s.calories),
       ),
   ];
 }
@@ -904,12 +905,24 @@ List<DayRecord> toDayRecords(Iterable<StepSample> samples) {
 SleepSession toSleepSession(SleepDetail night) {
   final t = night.totals();
   final start = night.start ?? night.date;
+  var cursor = 0;
+  final slices = <SleepStageSlice>[];
+  for (final seg in night.segments) {
+    if (seg.minutes <= 0) continue;
+    slices.add(SleepStageSlice(
+      stage: seg.stage,
+      startMinute: cursor,
+      minutes: seg.minutes,
+    ));
+    cursor += seg.minutes;
+  }
   return SleepSession(
     start: start,
     end: start.add(Duration(minutes: t['total'] ?? 0)),
     totalMinutes: t['total'] ?? 0,
     deepMinutes: t['deep'] ?? 0,
     remMinutes: t['rem'] ?? 0,
+    stages: slices,
   );
 }
 

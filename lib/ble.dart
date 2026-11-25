@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
+import 'models.dart';
 import 'protocol.dart';
 
 /// Real BLE transport for the H59 band.
@@ -18,10 +19,53 @@ const String kSppWrite = 'de5bf72a-d711-4e47-af26-65e3012a5dc7';
 
 enum BandLinkState { idle, scanning, connecting, connected, disconnecting, error }
 
+/// Honest state of the optical live-HR lock. A cmd 105 frame with byte3 == 0
+/// means the sensor has not locked — it is NOT a bpm value (RE: aggancio
+/// ballerino, APPUNTI-TECNICI.md §"Real-time").
+enum LiveHrPhase { idle, searching, locked }
+
+/// Tracks transitions of the live-HR lock without ever inferring a value.
+/// Only genuine cmd 105 heart-rate frames may be observed.
+class LiveHrLockTracker {
+  LiveHrPhase _phase = LiveHrPhase.idle;
+
+  LiveHrPhase get phase => _phase;
+
+  /// Observe one real HR realtime frame. [hasValue] must be true only when the
+  /// band actually reported a usable bpm. Returns true on a state change so
+  /// the caller can publish one status update, not one per 0.5 s frame.
+  bool observeHrFrame({required bool hasValue}) {
+    final next = hasValue ? LiveHrPhase.locked : LiveHrPhase.searching;
+    if (next == _phase) return false;
+    _phase = next;
+    return true;
+  }
+
+  void reset() => _phase = LiveHrPhase.idle;
+}
+
 class BandStatus {
-  const BandStatus(this.state, [this.detail]);
+  const BandStatus(this.state, [this.detail, this.liveHrPhase = LiveHrPhase.idle]);
   final BandLinkState state;
   final String? detail;
+
+  /// Optical lock state carried alongside [detail]. Statuses that report a
+  /// live-HR phase are informational, not toasts.
+  final LiveHrPhase liveHrPhase;
+}
+
+/// Decode one bc 0x2A reply into the typed reading published by the transport.
+/// The hourly series carries the verified hourly maxima; [spo2] keeps the
+/// existing single-value (max) behaviour for callers that only need a spot.
+/// Nothing is returned when the band sent no usable hour.
+BandReading? spo2ReadingFromBcBody(Uint8List body, OpenH59Protocol protocol) {
+  final hours = protocol.parseSpo2Response(body);
+  if (hours.isEmpty) return null;
+  final series = hours.map((h) => h.max).toList(growable: false);
+  return BandReading(
+    spo2: series.reduce((a, b) => a > b ? a : b),
+    spo2Series: series,
+  );
 }
 
 /// One decoded reading. Null means "no new value" — never invent data.
@@ -36,6 +80,7 @@ class BandReading {
     this.firmware,
     this.hrv,
     this.spo2,
+    this.spo2Series,
     this.capabilities,
     this.deviceId,
     this.deviceName,
@@ -45,6 +90,8 @@ class BandReading {
     this.bpSystolic,
     this.bpDiastolic,
     this.bpHeartRate,
+    this.days,
+    this.sleep,
   });
   final int? heartRate;
   final int? rriMs;
@@ -55,6 +102,10 @@ class BandReading {
   final String? firmware;
   final List<int>? hrv;
   final int? spo2;
+
+  /// Hourly SpO2 maxima from the bc 0x2A history (one value per hour).
+  /// Distinct from [spo2], which is a single spot/max value.
+  final List<int>? spo2Series;
 
   /// Parsed from the cmd 1 (set_time) response on connect.
   final DeviceCapabilities? capabilities;
@@ -75,6 +126,12 @@ class BandReading {
   final int? bpSystolic;
   final int? bpDiastolic;
   final int? bpHeartRate;
+
+  /// Per-day aggregates decoded from cmd 67 steps history.
+  final List<DayRecord>? days;
+
+  /// Sleep nights decoded from the bc channel (type 0x27).
+  final List<SleepSession>? sleep;
 }
 
 abstract class BandSource {
@@ -139,6 +196,7 @@ class BleBandSource implements BandSource {
   StreamSubscription<List<int>>? _sppSub;
   StreamSubscription<BluetoothConnectionState>? _connSub;
   Timer? _hrPoll;
+  final LiveHrLockTracker _hrLock = LiveHrLockTracker();
   late final H59FrameDecoder _frames =
       H59FrameDecoder(onFrame: _onFrame);
   late final BcFrameDecoder _bulk =
@@ -163,8 +221,26 @@ class BleBandSource implements BandSource {
   @override
   Stream<BandReading> get readings => _readings.stream;
 
-  void _emit([String? detail]) {
-    if (!_status.isClosed) _status.add(BandStatus(_state, detail));
+  void _emit([
+    String? detail,
+    LiveHrPhase liveHrPhase = LiveHrPhase.idle,
+  ]) {
+    if (!_status.isClosed) {
+      _status.add(BandStatus(_state, detail, liveHrPhase));
+    }
+  }
+
+  /// Publish an honest live-HR phase only when it actually changes. The
+  /// 5-second retry timer keeps asking; these statuses report what the band
+  /// really returned, never a guessed bpm.
+  void _reportLiveHrPhase(bool hasValue) {
+    if (!_hrLock.observeHrFrame(hasValue: hasValue)) return;
+    final detail = switch (_hrLock.phase) {
+      LiveHrPhase.searching => 'Searching for pulse',
+      LiveHrPhase.locked => 'Live HR locked',
+      LiveHrPhase.idle => null,
+    };
+    _emit(detail, _hrLock.phase);
   }
 
   /// The band advertises names like `H59_xxxx` (RE: APPUNTI-TECNICI.md §1).
@@ -187,6 +263,11 @@ class BleBandSource implements BandSource {
     } catch (_) {
       return '';
     }
+  }
+
+  DateTime _todayKey() {
+    final n = DateTime.now();
+    return DateTime(n.year, n.month, n.day);
   }
 
   ScanResult? _pickBand(List<ScanResult> results) {
@@ -299,6 +380,7 @@ class BleBandSource implements BandSource {
         if (state == BluetoothConnectionState.disconnected) {
           _liveHr = false;
           _hrPoll?.cancel();
+          _hrLock.reset();
           _frames.clear();
           _bulk.clear();
           _capabilities = null;
@@ -348,10 +430,16 @@ class BleBandSource implements BandSource {
       // lines 228-232). _onFrame parses it into BandReading.capabilities.
       await _send(_protocol.setTime());
       await _send(_protocol.battery());
-      await _send(_protocol.requestSteps(0));
 
       _state = BandLinkState.connected;
+      _warnedMissingTx = false;
+      _warnedMissingSpp = false;
       _emit();
+
+      // Pull today's history immediately so Today is never empty after a
+      // connect. Previously only the manual Sync button called this, so the
+      // steps/HR frames the band already sent were parsed-then-discarded.
+      await _requestHistory(settle: const Duration(milliseconds: 3000));
       await startLiveHr();
     } catch (e) {
       _state = BandLinkState.error;
@@ -361,15 +449,33 @@ class BleBandSource implements BandSource {
 
   Future<void> _send(Uint8List bytes) async {
     final c = _tx;
-    if (c == null || !c.device.isConnected) return;
+    if (c == null || !c.device.isConnected) {
+      // Periodic HR retries call this often; surface the first real failure
+      // only, otherwise the UI would be flooded with identical toasts.
+      if (!_warnedMissingTx && _state == BandLinkState.connected) {
+        _warnedMissingTx = true;
+        _state = BandLinkState.error;
+        _emit('Band link lost — command could not be sent');
+      }
+      return;
+    }
     debugPrint('[BLE] TX $bytes');
-    await c.write(bytes, withoutResponse: c.properties.writeWithoutResponse);
+    try {
+      await c.write(bytes, withoutResponse: c.properties.writeWithoutResponse);
+    } catch (e) {
+      _state = BandLinkState.error;
+      _emit('Band command failed: $e');
+    }
   }
+
+  bool _warnedMissingTx = false;
 
   @override
   Future<void> startLiveHr() async {
     if (_liveHr) return;
     _liveHr = true;
+    // No value has arrived yet: say so explicitly instead of showing a bpm.
+    _reportLiveHrPhase(false);
     await _send(_protocol.setHrLogging(true));
     await _send(_protocol.startMeasure(OpenH59Rt.heartRate));
     _hrPoll?.cancel();
@@ -390,25 +496,41 @@ class BleBandSource implements BandSource {
       _liveHr = false;
       _hrPoll?.cancel();
       _hrPoll = null;
+      _hrLock.reset();
+      _emit();
       await Future<void>.delayed(const Duration(milliseconds: 400));
     } finally {
       _stopping = false;
     }
   }
 
+  bool _warnedMissingSpp = false;
+
   Future<void> _sendBc(List<int> bytes) async {
     final c = _sppTx;
     if (c == null || !c.device.isConnected) {
+      if (!_warnedMissingSpp) {
+        _warnedMissingSpp = true;
+        _state = BandLinkState.error;
+        _emit('SPP channel unavailable — sleep and SpO2 history cannot be read');
+      }
       debugPrint('[BLE] SPP write characteristic unavailable');
       return;
     }
     debugPrint('[BLE] BC TX $bytes');
-    await c.write(bytes, withoutResponse: c.properties.writeWithoutResponse);
+    try {
+      await c.write(bytes, withoutResponse: c.properties.writeWithoutResponse);
+    } catch (e) {
+      _state = BandLinkState.error;
+      _emit('SPP write failed: $e');
+    }
   }
 
-  @override
-  Future<void> sync() async {
-    await stopHr();
+  /// Requests every history family the band exposes and publishes whatever
+  /// actually arrived. Safe to call on connect and from the Sync button.
+  Future<void> _requestHistory({
+    Duration settle = const Duration(milliseconds: 2000),
+  }) async {
     _historyFrames.clear();
 
     // NUS history requests (16-byte frames).
@@ -417,7 +539,7 @@ class BleBandSource implements BandSource {
     await _send(_protocol.requestStressHistory(0));
     await _send(_protocol.requestHrvHistory(0));
     await _send(_protocol.requestSleepHistory());
-    await Future<void>.delayed(const Duration(milliseconds: 1500));
+    await Future<void>.delayed(settle);
 
     _publishHistory();
 
@@ -432,7 +554,25 @@ class BleBandSource implements BandSource {
     await Future<void>.delayed(const Duration(milliseconds: 1800));
   }
 
+  @override
+  Future<void> sync() async {
+    final wasLiveHr = _liveHr;
+    if (wasLiveHr) await stopHr();
+    await _requestHistory(settle: const Duration(milliseconds: 2500));
+    // Sync must not silently kill live HR for the rest of the session.
+    if (wasLiveHr) await startLiveHr();
+  }
+
   void _publishHistory() {
+    try {
+      _decodePublishedHistory();
+    } catch (e) {
+      _state = BandLinkState.error;
+      _emit('History decode failed: $e');
+    }
+  }
+
+  void _decodePublishedHistory() {
     final hr = _protocol.parseHrHistoryResponse(
         _historyFrames[cmdHrHistoryH59] ?? const <Uint8List>[]);
     if (hr.isNotEmpty) {
@@ -441,8 +581,21 @@ class BleBandSource implements BandSource {
     final steps = _protocol.parseStepsResponse(
         _historyFrames[cmdStepsH59] ?? const <Uint8List>[]);
     if (steps.isNotEmpty) {
+      final days = toDayRecords(steps);
+      final today = _todayKey();
+      final todaySteps = days
+          .where((d) => d.date.year == today.year &&
+              d.date.month == today.month &&
+              d.date.day == today.day)
+          .fold<int>(0, (sum, d) => sum + d.steps);
       _readings.add(BandReading(
-          steps: steps.fold<int>(0, (sum, s) => sum + s.steps)));
+        // The band only answers day 0 here, so summing the whole response is
+        // today's total. `days` keeps the per-slot aggregates for charts.
+        steps: todaySteps > 0
+            ? todaySteps
+            : steps.fold<int>(0, (sum, s) => sum + s.steps),
+        days: days,
+      ));
     }
     final hrv = _protocol.parseSlotResponse(
         _historyFrames[cmdHrvHistoryH59] ?? const <Uint8List>[]);
@@ -580,7 +733,17 @@ class BleBandSource implements BandSource {
     }
     final sample = _protocol.parseRealtimeResponse(f, OpenH59Rt.heartRate);
     final hr = sample.value;
-    if (sample.accepted && hr != null && hr > 0 && hr < 220) {
+    final usableHr = hr != null && hr > 0 && hr < 220;
+    // Only a genuine cmd 105 heart-rate reply can change the lock state.
+    // byte3 == 0 (the "aggancio ballerino" capture) means still searching.
+    if (_liveHr &&
+        cmd == cmdRealtimeH59 &&
+        f.length > 1 &&
+        (f[1] & 0x7F) == OpenH59Rt.heartRate &&
+        sample.accepted) {
+      _reportLiveHrPhase(usableHr);
+    }
+    if (sample.accepted && usableHr) {
       _readings.add(BandReading(heartRate: hr));
     } else {
       debugPrint('[BLE] RX frame $f');
@@ -590,16 +753,25 @@ class BleBandSource implements BandSource {
   void _onBc(BcFrame frame) {
     debugPrint('[BLE] BC type=0x${frame.type.toRadixString(16)} '
         'bytes=${frame.body.length}');
-    if (frame.type == bcSpo2) {
-      final hours = _protocol.parseSpo2Response(frame.body);
-      if (hours.isNotEmpty) {
-        _readings.add(BandReading(
-            spo2: hours.map((h) => h.max).reduce((a, b) => a > b ? a : b)));
+    try {
+      if (frame.type == bcSpo2) {
+        // One value per hour (bc 0x2A), plus the existing single max for the
+        // spot-value field. Never write this into hrHistory.
+        final reading = spo2ReadingFromBcBody(frame.body, _protocol);
+        if (reading != null) _readings.add(reading);
       }
-    }
-    if (frame.type == bcSleep) {
-      final nights = _protocol.parseSleepBlobResponse(frame.body);
-      debugPrint('[BLE] sleep nights=${nights.length}');
+      if (frame.type == bcSleep) {
+        final nights = _protocol.parseSleepBlobResponse(frame.body);
+        if (nights.isNotEmpty) {
+          _readings.add(BandReading(
+            sleep: nights.map(toSleepSession).toList(growable: false),
+          ));
+        }
+        debugPrint('[BLE] sleep nights=${nights.length}');
+      }
+    } catch (e) {
+      _state = BandLinkState.error;
+      _emit('Sleep / SpO2 decode failed: $e');
     }
   }
 

@@ -4,14 +4,33 @@ class DayRecord {
   final int activeMinutes;
   final double distanceKm;
 
+  /// Kilocalories reported by cmd 67 (p[7] | p[8] << 8). 0 means the band
+  /// sent no calorie value for this day — never a fabricated estimate.
+  final int calories;
+
   const DayRecord({
     required this.date,
     required this.steps,
     required this.activeMinutes,
     required this.distanceKm,
+    this.calories = 0,
   });
 
   double get goalFraction => steps / 10000.0;
+}
+
+/// One contiguous sleep stage from the band's bc 0x27 blob.
+class SleepStageSlice {
+  const SleepStageSlice({
+    required this.stage,
+    required this.startMinute,
+    required this.minutes,
+  });
+
+  /// `light`, `deep`, `rem` or `awake`, exactly as reported by the band.
+  final String stage;
+  final int startMinute;
+  final int minutes;
 }
 
 class SleepSession {
@@ -21,12 +40,17 @@ class SleepSession {
   final int deepMinutes;
   final int remMinutes;
 
+  /// Ordered stage slices for the whole night. Empty only for data imported
+  /// from an older export that predates stage-level capture.
+  final List<SleepStageSlice> stages;
+
   const SleepSession({
     required this.start,
     required this.end,
     required this.totalMinutes,
     required this.deepMinutes,
     required this.remMinutes,
+    this.stages = const <SleepStageSlice>[],
   });
 
   int get lightMinutes => (totalMinutes - deepMinutes - remMinutes).clamp(0, totalMinutes);
@@ -70,6 +94,10 @@ class Vitals {
   String firmware;
   int restingHr;
   int spo2;
+
+  /// Hourly SpO2 maxima decoded from the bc 0x2A history. Empty until the band
+  /// actually sends the series — never filled with spot values or estimates.
+  List<int> spo2Series;
   int? latestRriMs;
 
   /// 30-minute HRV history from cmd 57 (values in ms).
@@ -98,6 +126,7 @@ class Vitals {
     this.firmware = '—',
     this.restingHr = 0,
     this.spo2 = 0,
+    List<int>? spo2Series,
     List<int>? hrvSamples,
     List<int>? stressSamples,
     this.stress = 0,
@@ -108,6 +137,7 @@ class Vitals {
   })  : hrHistory = hrHistory ?? <int>[],
         days = days ?? <DayRecord>[],
         sleep = sleep ?? <SleepSession>[],
+        spo2Series = spo2Series ?? <int>[],
         hrvSamples = hrvSamples ?? <int>[],
         stressSamples = stressSamples ?? <int>[];
 
