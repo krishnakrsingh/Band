@@ -276,6 +276,8 @@ class AppPersistence {
   /// Minutes between automatic health syncs while connected. 0 = manual only.
   int get syncIntervalMinutes =>
       readInt(_settings, 'syncIntervalMinutes', 15);
+  /// 0 = forever, otherwise days of history to keep.
+  int get retentionDays => readInt(_settings, 'retentionDays', 0);
   bool get hrAlerts => readBool(_settings, 'hrAlerts', false);
   int get hrLow => readInt(_settings, 'hrLow', 50);
   int get hrHigh => readInt(_settings, 'hrHigh', 120);
@@ -300,6 +302,8 @@ class AppPersistence {
   Future<void> saveAutoSync(bool value) => _saveSetting('autoSync', value);
   Future<void> saveSyncIntervalMinutes(int value) =>
       _saveSetting('syncIntervalMinutes', value);
+  Future<void> saveRetentionDays(int value) =>
+      _saveSetting('retentionDays', value);
   Future<void> saveHrAlerts(bool value) => _saveSetting('hrAlerts', value);
   Future<void> saveHrLow(int value) => _saveSetting('hrLow', value);
   Future<void> saveHrHigh(int value) => _saveSetting('hrHigh', value);

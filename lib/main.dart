@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 
+import 'ai.dart';
 import 'ble.dart';
 import 'data_features.dart';
 import 'device_features.dart';
@@ -57,6 +58,8 @@ class _H59AppState extends State<H59App> {
       ? AppStore(persistence: widget.persistence)
       : AppStore(
           source: BleBandSource(), persistence: widget.persistence);
+  late final AiConfig _aiConfig =
+      AiConfig(apiKey: widget.persistence?.apiKey ?? '');
 
   Brightness get _brightness {
     if (store.appearance == 1) return Brightness.light;
@@ -85,7 +88,7 @@ class _H59AppState extends State<H59App> {
             ),
           ),
           home: store.onboarded
-              ? AppShell(store: store)
+              ? AppShell(store: store, aiConfig: _aiConfig)
               : OnboardingScreen(store: store),
         );
       },
@@ -94,8 +97,9 @@ class _H59AppState extends State<H59App> {
 }
 
 class AppShell extends StatefulWidget {
-  const AppShell({super.key, required this.store});
+  const AppShell({super.key, required this.store, required this.aiConfig});
   final AppStore store;
+  final AiConfig aiConfig;
 
   @override
   State<AppShell> createState() => _AppShellState();
@@ -154,14 +158,16 @@ class _AppShellState extends State<AppShell> {
         screen = FindBandScreen(store: widget.store);
       case 'data':
         screen = DataScreen(
-            store: widget.store,
-            onManageData: () => _openFeature('datamgmt'));
+          store: widget.store,
+          onManageData: () => _openFeature('datamgmt'),
+          onApiKeyChanged: (value) => widget.aiConfig.apiKey = value,
+        );
       case 'device':
         screen = DeviceSettingsScreen(store: widget.store);
       case 'ai':
         screen = AiInsightsScreen(
             store: widget.store,
-            service: GeminiHealthAiService());
+            service: GeminiHealthAiService(config: widget.aiConfig));
       case 'permissions':
         screen = OnboardingPermissionsScreen(
             store: widget.store,
@@ -289,7 +295,7 @@ class _AppShellState extends State<AppShell> {
                   onWorkout: () => setState(() => _index = 2),
                   onMetric: _openMetric,
                 ),
-                InsightsScreen(store: widget.store),
+                InsightsScreen(store: widget.store, aiConfig: widget.aiConfig),
                 TrackScreen(
                     store: widget.store, onFeature: _openFeature),
                 BandScreen(store: widget.store),

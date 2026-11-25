@@ -4,6 +4,7 @@ import 'package:flutter/cupertino.dart';
 
 import 'ai.dart';
 import 'ble.dart';
+import 'data_features.dart';
 import 'logging.dart';
 import 'push.dart';
 import 'store.dart';
@@ -308,8 +309,13 @@ class TodayScreen extends StatelessWidget {
 // ---------------------------------------------------------------------------
 
 class InsightsScreen extends StatefulWidget {
-  const InsightsScreen({super.key, required this.store});
+  const InsightsScreen({
+    super.key,
+    required this.store,
+    required this.aiConfig,
+  });
   final AppStore store;
+  final AiConfig aiConfig;
 
   @override
   State<InsightsScreen> createState() => _InsightsScreenState();
@@ -319,7 +325,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
   int _metric = 1;
   int _range = 1;
   bool _aiBusy = false;
-  final GeminiHealthAi _ai = GeminiHealthAi();
+  late final GeminiHealthAi _ai = GeminiHealthAi(config: widget.aiConfig);
 
   Future<void> _openAiReport(BuildContext context) async {
     if (_aiBusy) return;
@@ -350,21 +356,17 @@ class _InsightsScreenState extends State<InsightsScreen> {
     );
     if (consent != true || !context.mounted) return;
 
-    final v = widget.store.vitals;
-    // Only send values the band actually reported. A missing metric is
-    // labelled "no data" instead of sending a fabricated zero.
-    final summary = StringBuffer()
-      ..writeln('7-day average steps: ${v.averageWeekSteps > 0 ? v.averageWeekSteps : "no data"}')
-      ..writeln('Steps today: ${v.steps > 0 ? v.steps : "no data"}')
-      ..writeln('Resting heart rate: ${v.restingHr > 0 ? "${v.restingHr} bpm" : "no data"}')
-      ..writeln('Current heart rate: ${v.heartRate > 0 ? "${v.heartRate.round()} bpm" : "no data"}')
-      ..writeln('SpO2: ${v.spo2 > 0 ? "${v.spo2}%" : "no data"}')
-      ..writeln('Last sleep: ${v.lastSleep?.durationLabel ?? "no data"}')
-      ..writeln('Battery: ${v.battery > 0 ? "${v.battery}%" : "no data"}');
+    // The real builder produces a 7-day detail + older-rollup prompt from the
+    // same data the export uses; missing values are never fabricated.
+    final built = AiSummaryBuilder(enabled: true).build(widget.store.vitals);
+    final summary = switch (built) {
+      AiPromptReady(:final prompt) => prompt,
+      AiPromptBlocked(:final reason) => reason,
+    };
 
     setState(() => _aiBusy = true);
     _ai.config.enable();
-    final result = await _ai.analyzeSafe(summary.toString());
+    final result = await _ai.analyzeSafe(summary);
     if (!context.mounted) return;
     setState(() => _aiBusy = false);
 

@@ -5,6 +5,7 @@ import 'package:flutter/cupertino.dart';
 
 import 'ai.dart';
 import 'ble.dart';
+import 'data_features.dart';
 import 'device_features.dart';
 import 'ecg.dart';
 import 'gps_tracking.dart';
@@ -2196,19 +2197,21 @@ class DataScreen extends StatefulWidget {
     this.onExport,
     this.onImport,
     this.onManageData,
+    this.onApiKeyChanged,
   });
 
   final AppStore store;
   final VoidCallback? onExport;
   final VoidCallback? onImport;
   final VoidCallback? onManageData;
+  final ValueChanged<String>? onApiKeyChanged;
 
   @override
   State<DataScreen> createState() => _DataScreenState();
 }
 
 class _DataScreenState extends State<DataScreen> {
-  int _retention = 0;
+  late int _retention = widget.store.retentionDays;
   bool _hcBusy = false;
   String _hcStatus = 'Not connected';
 
@@ -2250,6 +2253,49 @@ class _DataScreenState extends State<DataScreen> {
     } finally {
       if (mounted) setState(() => _hcBusy = false);
     }
+  }
+
+  /// Opt-in key entry. The key is never displayed after entry, logged, or
+  /// sent anywhere except Gemini from the explicit AI action.
+  Future<void> _showApiKeyDialog() async {
+    final controller = TextEditingController();
+    final saved = await showCupertinoDialog<bool>(
+      context: context,
+      builder: (ctx) => CupertinoAlertDialog(
+        title: const Text('Gemini API key'),
+        content: Padding(
+          padding: const EdgeInsets.only(top: IosSpace.xs),
+          child: CupertinoTextField(
+            controller: controller,
+            obscureText: true,
+            placeholder: 'Stored on this device only',
+          ),
+        ),
+        actions: <Widget>[
+          CupertinoDialogAction(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          CupertinoDialogAction(
+            isDefaultAction: true,
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (saved != true) return;
+    final key = controller.text.trim();
+    controller.dispose();
+    if (key.isEmpty) {
+      widget.store.setApiKey('');
+      widget.onApiKeyChanged?.call('');
+      widget.store.showMessage('Stored API key cleared');
+      return;
+    }
+    widget.store.setApiKey(key);
+    widget.onApiKeyChanged?.call(key);
+    widget.store.showMessage('API key stored on this device');
   }
 
   static const List<String> _retentionOptions = <String>[
@@ -2395,6 +2441,7 @@ class _DataScreenState extends State<DataScreen> {
                     groupValue: _retention,
                     onValueChanged: (v) async {
                       setState(() => _retention = v);
+                      widget.store.setRetentionDays(<int>[0, 365, 90][v]);
                       final removed = await widget.store
                           .pruneHealthData(<int>[0, 365, 90][v]);
                       if (removed > 0) {
@@ -2471,6 +2518,14 @@ class _DataScreenState extends State<DataScreen> {
                             color: IosColor.label(context))),
                   ),
                 ),
+              ),
+              IosRow(
+                icon: CupertinoIcons.keyboard,
+                title: 'Gemini API key',
+                subtitle: 'Optional health-report analysis',
+                value: widget.store.hasApiKey ? 'Stored' : 'Not set',
+                showChevron: true,
+                onTap: _showApiKeyDialog,
               ),
               IosRow(
                 title: 'Retention policy',
@@ -2592,28 +2647,13 @@ class _AiInsightsScreenState extends State<AiInsightsScreen> {
   HealthAiOutcome? _outcome;
 
   String _summary() {
-    final v = widget.store.vitals;
-    final parts = <String>[];
-    if (v.heartRate > 0) {
-      final live = widget.store.liveHrPhase == LiveHrPhase.locked;
-      parts.add('${live ? 'Current' : 'Latest stored'} heart rate: '
-          '${v.heartRate.round()} bpm.');
-    }
-    if (v.restingHr > 0) parts.add('Resting heart rate: ${v.restingHr} bpm.');
-    if (v.days.isNotEmpty) {
-      parts.add('Steps today: ${v.days.last.steps}.');
-      parts.add('Average steps over ${v.days.length} days: ${v.averageWeekSteps}.');
-    }
-    final sleep = v.lastSleep;
-    if (sleep != null) {
-      parts.add('Last night sleep: ${sleep.durationLabel}, '
-          'deep ${_minutesLabel(sleep.deepMinutes)}, '
-          'REM ${_minutesLabel(sleep.remMinutes)}.');
-    }
-    if (v.spo2 > 0) parts.add('Latest SpO₂: ${v.spo2}%.');
-    if (v.battery > 0) parts.add('Band battery: ${v.battery}%.');
-    if (parts.isEmpty) return 'No health data has been supplied yet.';
-    return parts.join(' ');
+    // Use the real 7-day-detail + older-rollup builder instead of an ad-hoc
+    // summary, so the AI sees the same data the export does.
+    final result = AiSummaryBuilder(enabled: true).build(widget.store.vitals);
+    return switch (result) {
+      AiPromptReady(:final prompt) => prompt,
+      AiPromptBlocked(:final reason) => reason,
+    };
   }
 
   Future<void> _generate() async {

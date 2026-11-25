@@ -96,6 +96,8 @@ class AppStore extends ChangeNotifier {
       });
     }
     _restartSyncTimer();
+    final retention = persistence?.retentionDays ?? 0;
+    if (retention > 0) unawaited(pruneHealthData(retention));
   }
 
   /// Periodic health pull while connected. Only ever calls [sync]; the interval
@@ -194,6 +196,11 @@ class AppStore extends ChangeNotifier {
   bool supports(String action) => deviceSupportsAction(_capabilities, action);
 
   void _emit() => notifyListeners();
+
+  /// Persisted Gemini key, if the user entered one. Never printed or toasted.
+  String get apiKey => _persistence?.apiKey ?? '';
+  bool get hasApiKey => apiKey.isNotEmpty;
+  void setApiKey(String value) => _persistence?.saveApiKey(value);
 
   String? get lastError => _lastError;
   DateTime? get lastErrorAt => _lastErrorAt;
@@ -454,6 +461,9 @@ class AppStore extends ChangeNotifier {
     }
     return removed;
   }
+
+  int get retentionDays => _persistence?.retentionDays ?? 0;
+  void setRetentionDays(int days) => _persistence?.saveRetentionDays(days);
 
   int get syncIntervalMinutes => _syncIntervalMinutes;
 
