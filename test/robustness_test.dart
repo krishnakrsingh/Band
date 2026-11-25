@@ -1,0 +1,152 @@
+// Regression tests for error visibility, sleep-stage timeline capture and
+// configurable sync cadence. No platform channels and no fabricated readings.
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:h59/ble.dart';
+import 'package:h59/persistence.dart';
+import 'package:h59/protocol.dart';
+import 'package:h59/store.dart';
+
+class ThrowingSource implements BandSource {
+  final _status = StreamController<BandStatus>.broadcast();
+  final _readings = StreamController<BandReading>.broadcast();
+
+  @override
+  Stream<BandStatus> get status => _status.stream;
+  @override
+  Stream<BandReading> get readings => _readings.stream;
+  @override
+  String? preferredDeviceId;
+
+  void fail() => _status.add(const BandStatus(BandLinkState.error, 'Radio died'));
+  void connected() =>
+      _status.add(const BandStatus(BandLinkState.connected, 'Connected'));
+
+  @override
+  Future<void> connect() async {}
+  @override
+  Future<void> disconnect() async {}
+  @override
+  Future<void> startLiveHr() async {}
+  @override
+  Future<void> stopHr() async {}
+  @override
+  Future<void> sync() async => throw StateError('GATT write failed');
+  @override
+  Future<void> sendRaw(List<int> bytes) async {}
+  @override
+  Future<BandReading> measure(int rtype, {int count = 10}) async =>
+      const BandReading();
+  @override
+  Future<void> unbind({List<int>? bandFrame}) async {}
+  @override
+  void dispose() {
+    _status.close();
+    _readings.close();
+  }
+}
+
+Future<void> pump() => Future<void>.delayed(Duration.zero);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('toSleepSession preserves the band stage sequence and awake minutes', () {
+    final night = SleepDetail(
+      DateTime(2026, 11, 26),
+      Uint8List(0),
+      const <SleepSegment>[
+        SleepSegment('light', 120),
+        SleepSegment('deep', 45),
+        SleepSegment('rem', 30),
+        SleepSegment('awake', 10),
+        SleepSegment('light', 60),
+      ],
+      DateTime(2026, 11, 25, 23),
+    );
+    final session = toSleepSession(night);
+    expect(session.stages.map((s) => s.stage),
+        <String>['light', 'deep', 'rem', 'awake', 'light']);
+    expect(session.stages.map((s) => s.startMinute), <int>[0, 120, 165, 195, 205]);
+    expect(
+      session.stages
+          .where((s) => s.stage == 'awake')
+          .fold<int>(0, (a, s) => a + s.minutes),
+      10,
+    );
+  });
+
+  test('sleep stages survive the persistence round-trip', () {
+    final original = HealthSnapshot(
+      sleep: <PersistedSleep>[
+        PersistedSleep(
+          start: DateTime(2026, 11, 25, 23),
+          end: DateTime(2026, 11, 26, 7),
+          totalMinutes: 480,
+          deepMinutes: 90,
+          remMinutes: 100,
+          stages: const <PersistedSleepStage>[
+            PersistedSleepStage(stage: 'deep', startMinute: 20, minutes: 90),
+            PersistedSleepStage(stage: 'rem', startMinute: 110, minutes: 100),
+          ],
+        ),
+      ],
+    );
+    final restored = HealthSnapshot.fromJson(original.toJson());
+    expect(restored.sleep.single.stages.map((s) => s.stage), <String>['deep', 'rem']);
+    expect(restored.sleep.single.stages.first.startMinute, 20);
+  });
+
+  test('sync failures surface the real error and are kept as lastError', () async {
+    final source = ThrowingSource();
+    final store = AppStore(source: source, demo: false);
+    addTearDown(store.dispose);
+
+    await store.sync();
+    await pump();
+
+    expect(store.lastError, contains('GATT write failed'));
+    expect(store.lastErrorAt, isNotNull);
+  });
+
+  test('transport error status becomes a visible toast and lastError', () async {
+    final source = ThrowingSource();
+    final store = AppStore(source: source, demo: false);
+    addTearDown(store.dispose);
+
+    source.fail();
+    await pump();
+
+    expect(store.lastError, 'Radio died');
+    expect(store.lastErrorAt, isNotNull);
+  });
+
+  test('successful connection clears the stale error', () async {
+    final source = ThrowingSource();
+    final store = AppStore(source: source, demo: false);
+    addTearDown(store.dispose);
+
+    source.fail();
+    await pump();
+    expect(store.lastError, 'Radio died');
+
+    source.connected();
+    await pump();
+    expect(store.lastError, isNull);
+  });
+
+  test('sync interval is configurable and zero disables the timer', () async {
+    final source = ThrowingSource();
+    final store = AppStore(source: source, demo: false);
+    addTearDown(store.dispose);
+
+    expect(store.syncIntervalMinutes, greaterThan(0));
+    store.setSyncIntervalMinutes(0);
+    expect(store.syncIntervalMinutes, 0);
+    store.setSyncIntervalMinutes(15);
+    expect(store.syncIntervalMinutes, 15);
+  });
+}

@@ -279,6 +279,7 @@ void main() {
       final original = HealthSnapshot(
         hrvSamples: const <int>[40, 42],
         stressSamples: const <int>[10, 20],
+        spo2Series: const <int>[97, 96, 98],
         hrvSpot: 55,
         bpSystolic: 118,
         bpDiastolic: 76,
@@ -287,10 +288,45 @@ void main() {
       final restored = HealthSnapshot.fromJson(original.toJson());
       expect(restored.hrvSamples, original.hrvSamples);
       expect(restored.stressSamples, original.stressSamples);
+      expect(restored.spo2Series, <int>[97, 96, 98]);
       expect(restored.hrvSpot, 55);
       expect(restored.bpSystolic, 118);
       expect(restored.bpDiastolic, 76);
       expect(restored.bpHeartRate, 68);
+    });
+
+    test('connect-time history reading lands in vitals', () async {
+      final source = FakeSource();
+      final store = AppStore(source: source, demo: false);
+      addTearDown(store.dispose);
+
+      final day = DayRecord(
+        date: DateTime(2026, 11, 24),
+        steps: 2252,
+        activeMinutes: 21,
+        distanceKm: 1.6,
+        calories: 900,
+      );
+      final night = SleepSession(
+        start: DateTime(2026, 11, 23, 23),
+        end: DateTime(2026, 11, 24, 7),
+        totalMinutes: 480,
+        deepMinutes: 90,
+        remMinutes: 100,
+      );
+
+      source.push(BandReading(
+        steps: 2252,
+        hrBatch: const <int>[75, 81],
+        days: <DayRecord>[day],
+        sleep: <SleepSession>[night],
+      ));
+      await _pump();
+
+      expect(store.vitals.steps, 2252);
+      expect(store.vitals.hrHistory, <int>[75, 81]);
+      expect(store.vitals.days.single.calories, 900);
+      expect(store.vitals.lastSleep!.totalMinutes, 480);
     });
   });
 }

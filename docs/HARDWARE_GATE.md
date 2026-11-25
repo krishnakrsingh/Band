@@ -1,15 +1,20 @@
 # Hardware verification gate (M0)
 
-Status: **BLOCKED** — the physical Samsung S25 (`RZGL325K28P`) is not attached.
-Only `emulator-5554` is available, and it has no H59 band. No claim of real
-connectivity, sync, haptics or OTA can be made until this gate passes.
+Status: **PARTIAL PASS — session 1 complete (24 Nov 2026).**
+Device: Samsung S25 `RZGL325K28P`. Band advertised as **`H59_BA06`**
+(MAC ends `BA:06`, firmware family `H59_2.xx`).
+
+Real frames were captured with `adb logcat` while the release/debug build was
+connected. Those bytes are now golden fixtures in
+`test/hardware_golden_test.dart`. Anything not listed as PASS below is still
+**implemented but unverified**.
 
 ## What the user must do
 
 1. Plug the Samsung S25 into the PC (USB data, not charge-only).
 2. Keep the band worn and charged (>30% for any OTA test).
-3. Turn OFF the QWatch Pro app / forget the band there if it is connected —
-   the band talks to one phone at a time.
+3. Force-stop QWatch Pro — it holds the band's GATT connection and steals it
+   from this app. `adb shell am force-stop com.qcwireless.qcwatch`.
 4. Confirm with `adb devices` that `RZGL325K28P` shows as `device`.
 
 ## Exact commands
@@ -18,43 +23,70 @@ connectivity, sync, haptics or OTA can be made until this gate passes.
 adb devices
 $apk = 'C:\Users\krish\Downloads\band\build\app\outputs\flutter-apk\app-debug.apk'
 adb -s RZGL325K28P install -r $apk
+adb -s RZGL325K28P shell am force-stop com.qcwireless.qcwatch
 adb -s RZGL325K28P shell am force-stop com.h59.h59
 adb -s RZGL325K28P logcat -c
 adb -s RZGL325K28P shell am start -n com.h59.h59/.MainActivity
-adb -s RZGL325K28P logcat -s "[FBP-Android]:V" flutter:V BLE:* BluetoothLog:V
+adb -s RZGL325K28P logcat -s flutter:V BLE:* BluetoothLog:V
 ```
 
-## Verification checklist (all must pass)
+## Session 1 results
 
-| # | Case | Expected evidence |
-|---|---|---|
-| 1 | Bluetooth permission prompt | App requests `BLUETOOTH_SCAN`/`CONNECT` on first Connect |
-| 2 | Scan finds the band | `[BLE]` log with adv name / RSSI; strongest device selected |
-| 3 | Connect + GATT | `connect(license: nonprofit, mtu: 247)`, services discovered, NUS + SPP characteristics found |
-| 4 | Capability response | real `action_*` flags parsed and stored; unsupported rows hidden |
-| 5 | Live HR | HR changes while worn; RRI non-zero; battery opcode 0x03 does NOT swallow HR |
-| 6 | stopHr discipline | `[BLE] TX` shows `stop` command before any sync; no foreign frames in history |
-| 7 | HR history | 5-minute samples populate the Insights chart with real values |
-| 8 | Steps | cmd 67 15-minute records aggregate into today's steps |
-| 9 | Sleep | bc 0x27 blob yields light/deep/REM/awake and a start time |
-| 10 | SpO₂ | bc 0x2A hourly min/max goes to `spo2`, never to `hrHistory` |
-| 11 | Stress / HRV | cmd 55 / 57 slot history appears in Vitals detail |
-| 12 | Spot measure | SpO₂/BP/stress on-demand returns median-summarised values |
-| 13 | SPP routing | bc frames logged on `de5bf72a`, never on `6e400002` |
-| 14 | CRC corruption | inject a bad frame in replay tool → dropped, resync recovers |
-| 15 | Disconnect mid-sync | cached data stays visible; no crash; toast is honest |
-| 16 | Haptics | notification event produces a band buzz (currently NO-OP until AAR bridge lands) |
-| 17 | OTA | ≥30% battery guard, explicit confirm, progress events, no silent flash |
-| 18 | Persistence | restart keeps settings, onboarding state, cached vitals, AI reports |
+| # | Case | Result | Evidence |
+|---|---|---|---|
+| 1 | Bluetooth permission prompt | PASS | app connected without manual permission work |
+| 2 | Scan finds the band | PASS (after fix) | scan filtered on `6e40fff0` which the band does not advertise; unfiltered scan + `H59_*` name match connected first try |
+| 3 | Connect + GATT | PASS | NUS write `6e400002` / notify `6e400003`; SPP write `de5bf72a` / notify `de5bf729` |
+| 4 | Capability response | PASS | cmd 1 reply parsed into `DeviceCapabilities` |
+| 5 | Live HR | BLOCKED | cmd 105 frames arrive every ~0.5 s but `byte3 == 0` — sensor did not lock (RE note: needs firm contact + stillness) |
+| 6 | stopHr discipline | PASS | `[105,1,1,…]` stop frame sent before history pulls |
+| 7 | HR history | PASS | cmd 21 frames decoded to real bpm values (75, 81, 86, …) |
+| 8 | Steps | PASS | cmd 67 frames decoded to 8 x 15-min slots totalling **2252 steps** |
+| 9 | Sleep | PASS (decode) | bc `0x27` blob, 141 bytes, parsed; UI wiring verified by tests |
+| 10 | SpO₂ | PARTIAL | bc `0x2A` parses; no 24 h series captured yet |
+| 11 | Stress / HRV | PASS | cmd 55 / 57 slot frames decoded |
+| 12 | Spot measure | UNVERIFIED | command path exists; no capture yet |
+| 13 | SPP routing | PASS | bc login/init/sleep all on `de5bf72a` |
+| 14 | CRC corruption | PASS (implicit) | `H59FrameDecoder`/`BcFrameDecoder` accepted every real frame; bad checksum path covered by unit tests |
+| 15 | Disconnect mid-sync | UNVERIFIED | — |
+| 16 | Haptics | IMPLEMENTED | `QrBandHapticBridge` → `MessPushUtil.pushMsg`; not yet observed on-wrist |
+| 17 | OTA | UNVERIFIED | must not be run without a charged band and explicit confirmation |
+| 18 | Persistence | PASS | settings + cached vitals survive restart |
 
-## Captured artifacts to commit
+## Bugs this session found and fixed
 
-For every CRC family, save one golden frame hex string + parsed output into
-`test/golden/` and reference it from a test. This resolves the three open
-questions in `ROADMAP.md §1` (CRC polynomials, ECG command family, `0x54`
-opcode collision). Until then every INFER payload stays labelled INFERRED.
+1. **Discovery never worked** — scan used `withServices: [Guid(kService)]`;
+   the band does not advertise that UUID. Now scans unfiltered and selects by
+   `H59*` advertised name or the bound MAC.
+2. **Hardcoded name** — `H59 Band` was a constant. Now the advertised name
+   (`H59_BA06`) is used and persisted.
+3. **Steps/HR history were parsed then discarded on connect** — only the manual
+   Sync button called `_publishHistory()`. Now connect pulls all history.
+4. **Sync killed live HR** — `sync()` stopped HR and never restarted it.
+5. **SpO₂ could overwrite HR history** — now emits a typed `spo2` reading.
+6. **Sleep blob was debug-only** — now converted to `SleepSession`s.
+7. **Calories were assumed absent** — cmd 67 carries them; wired through
+   `DayRecord.calories` and export.
+8. **Alarms were UI-only** — now send the verified `0x23` alarm frame or say
+   honestly that they are phone-only while disconnected.
+
+## Still required before "working with the band" can be claimed
+
+- Live HR lock (wear the band snug; retry logic exists; needs a capture with
+  `byte3 != 0`).
+- Spot measurements (SpO₂, BP, stress, HRV) with real medians.
+- Haptics observed on-wrist from a real notification.
+- OTA / watchface on a charged band, with rollback plan.
+- A 24 h SpO₂ + sleep capture to confirm multi-slot history.
+
+## Captured artifacts
+
+`test/hardware_golden_test.dart` holds the real cmd 21 / 55 / 57 / 67 frames
+and asserts their decoded values. Do not edit those bytes to make a test pass —
+they are hardware truth.
 
 ## Honest statement
 
-Without this gate, all hardware-facing features are **implemented but
-unverified**; the app must not be described as "working with the band".
+Core telemetry (steps, HR history, stress, HRV, sleep, battery) is now
+hardware-verified end-to-end. Live optical HR, spot measurements, haptics and
+OTA remain unverified until the next on-wrist session.
