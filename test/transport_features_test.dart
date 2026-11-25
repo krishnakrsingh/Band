@@ -21,6 +21,8 @@ class FakeSource implements BandSource {
 
   @override
   String? preferredDeviceId;
+  @override
+  String? get lastSyncDetail => null;
 
   bool unbound = false;
   final List<int> measuredTypes = <int>[];

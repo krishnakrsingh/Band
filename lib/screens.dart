@@ -1236,31 +1236,13 @@ class SettingsScreen extends StatelessWidget {
             ],
           ),
         ),
-        SliverToBoxAdapter(
-          child: IosSection(
-            title: 'Appearance',
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                  IosSpace.md, IosSpace.md, IosSpace.md, IosSpace.md),
-              child: CupertinoSegmentedControl<int>(
-        selectedColor: CupertinoColors.black,
-        unselectedColor: CupertinoColors.white,
-        borderColor: CupertinoColors.transparent,
-        pressedColor: CupertinoColors.systemGrey5,
-                groupValue: store.appearance,
-                onValueChanged: store.setAppearance,
-                children: const <int, Widget>{
-                  0: Padding(
-                      padding: EdgeInsets.symmetric(vertical: IosSpace.xs),
-                      child: Text('System')),
-                  1: Padding(
-                      padding: EdgeInsets.symmetric(vertical: IosSpace.xs),
-                      child: Text('Light')),
-                  2: Padding(
-                      padding: EdgeInsets.symmetric(vertical: IosSpace.xs),
-                      child: Text('Dark')),
-                },
-              ),
+        const SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.symmetric(vertical: IosSpace.sm),
+            child: Text(
+              'The interface is always a white canvas with black text; '
+              'colour is reserved for health data.',
+              textAlign: TextAlign.center,
             ),
           ),
         ),

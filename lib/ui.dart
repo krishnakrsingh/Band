@@ -138,7 +138,9 @@ class IosRow extends StatelessWidget {
       child: Row(
         children: <Widget>[
           if (icon != null) ...<Widget>[
-            Icon(icon, size: 21, color: iconColor ?? IosColor.blue),
+            Icon(icon,
+                size: 21,
+                color: iconColor ?? IosColor.label(context)),
             const SizedBox(width: IosSpace.sm),
           ],
           Expanded(

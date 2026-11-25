@@ -31,6 +31,8 @@ class _FakeSource implements BandSource {
 
   @override
   String? preferredDeviceId;
+  @override
+  String? get lastSyncDetail => null;
 
   void pushReading(BandReading reading) => _readings.add(reading);
   void pushStatus(BandStatus status) => _status.add(status);

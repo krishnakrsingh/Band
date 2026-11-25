@@ -25,14 +25,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   static const List<_Step> _steps = <_Step>[
     _Step(
       icon: CupertinoIcons.gauge,
-      color: IosColor.blue,
+      color: CupertinoColors.black,
       title: 'Meet your H59',
       body: 'A screenless band that tracks your heart, steps and sleep — '
           'and buzzes silently so you never miss a moment.',
     ),
     _Step(
       icon: CupertinoIcons.bell,
-      color: IosColor.orange,
+      color: CupertinoColors.black,
       title: 'A few permissions',
       body: 'Bluetooth lets the app talk to your band. Notification access is '
           'optional — it only decides when the band should buzz. '
@@ -40,14 +40,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     ),
     _Step(
       icon: CupertinoIcons.bluetooth,
-      color: IosColor.indigo,
+      color: CupertinoColors.black,
       title: 'Find your band',
       body: 'Keep your band nearby and charged. We’ll scan for it and connect '
           'in a moment.',
     ),
     _Step(
       icon: CupertinoIcons.check_mark_circled_solid,
-      color: IosColor.green,
+      color: CupertinoColors.black,
       title: 'You’re ready',
       body: 'Connect once, and every sync afterwards is a single tap away.',
     ),
@@ -103,7 +103,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   height: 6,
                   decoration: BoxDecoration(
                     color: i == _page
-                        ? IosColor.blue
+                        ? IosColor.label(context)
                         : IosColor.tertiary(context),
                     borderRadius: BorderRadius.circular(3),
                   ),

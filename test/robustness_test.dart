@@ -8,6 +8,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:h59/ble.dart';
+import 'package:h59/data_features.dart';
 import 'package:h59/persistence.dart';
 import 'package:h59/protocol.dart';
 import 'package:h59/screens.dart';
@@ -23,6 +24,8 @@ class ThrowingSource implements BandSource {
   Stream<BandReading> get readings => _readings.stream;
   @override
   String? preferredDeviceId;
+  @override
+  String? get lastSyncDetail => null;
 
   void fail() => _status.add(const BandStatus(BandLinkState.error, 'Radio died'));
   void connected() =>
@@ -197,6 +200,30 @@ void main() {
       async.flushMicrotasks();
       expect(source.syncCalls, 1, reason: 'zero must stop the timer');
     });
+  });
+
+  testWidgets('export reads the live store, not a captured snapshot',
+      (WidgetTester tester) async {
+    final source = ThrowingSource();
+    final store = AppStore(source: source, demo: false);
+    addTearDown(store.dispose);
+    store.setSyncIntervalMinutes(0);
+    store.vitals.steps = 4321;
+
+    String? exported;
+    await tester.pumpWidget(CupertinoApp(
+      home: DataManagementScreen(
+        store: store,
+        reportStore: AiReportStore(),
+        onExport: (filename, content) async => exported = content,
+      ),
+    ));
+
+    await tester.tap(find.text('Export JSON'));
+    await tester.pumpAndSettle();
+
+    expect(exported, isNotNull);
+    expect(exported, contains('4321'));
   });
 
   testWidgets('detail screen never labels a cached HR as live',

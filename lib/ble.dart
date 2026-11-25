@@ -142,6 +142,10 @@ abstract class BandSource {
   Future<void> startLiveHr();
   Future<void> stopHr();
   Future<void> sync();
+
+  /// What the last sync actually received, e.g. "4/5 history families".
+  /// Null when the transport does not track it. Never a fabricated success.
+  String? get lastSyncDetail => null;
   /// Sends a frame and returns true only when the GATT stack accepted the
   /// write locally. This is NOT band-side acknowledgement: the firmware sends
   /// no response for these opcodes. Callers must not claim the band acted.
@@ -570,7 +574,19 @@ class BleBandSource implements BandSource {
     if (wasLiveHr) await startLiveHr();
   }
 
+  String? _lastSyncDetail;
+
+  @override
+  String? get lastSyncDetail => _lastSyncDetail;
+
   void _publishHistory() {
+    final watched = <int>[cmdHrHistoryH59, cmdStepsH59, cmdStressHistoryH59,
+        cmdHrvHistoryH59, cmdSleepHistoryH59];
+    final received = watched
+        .where((cmd) => (_historyFrames[cmd] ?? const <Uint8List>[]).isNotEmpty)
+        .length;
+    _lastSyncDetail =
+        '$received/${watched.length} history families received this sync';
     try {
       _decodePublishedHistory();
     } catch (e) {

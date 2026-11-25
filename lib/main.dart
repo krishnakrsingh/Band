@@ -61,11 +61,9 @@ class _H59AppState extends State<H59App> {
   late final AiConfig _aiConfig =
       AiConfig(apiKey: widget.persistence?.apiKey ?? '');
 
-  Brightness get _brightness {
-    if (store.appearance == 1) return Brightness.light;
-    if (store.appearance == 2) return Brightness.dark;
-    return WidgetsBinding.instance.platformDispatcher.platformBrightness;
-  }
+  /// The brief fixes a white canvas with black text, so the theme must stay
+  /// light regardless of the OS setting or any stale stored preference.
+  Brightness get _brightness => Brightness.light;
 
   @override
   Widget build(BuildContext context) {

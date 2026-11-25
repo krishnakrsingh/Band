@@ -382,7 +382,7 @@ class AppStore extends ChangeNotifier {
       try {
         await _source!.sync();
         _vitals.lastSyncAt = DateTime.now();
-        _toast = 'Sync complete';
+        _toast = _source!.lastSyncDetail ?? 'Sync finished (no detail reported)';
         await persistVitals();
       } catch (e) {
         _fail('Sync failed: $e');
