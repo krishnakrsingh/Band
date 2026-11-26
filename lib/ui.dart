@@ -381,6 +381,103 @@ class TrendChart extends StatelessWidget {
   }
 }
 
+/// Discrete bar chart for sampled metrics (heart rate, SpO₂, stress, HRV).
+/// Each bar is one real reading; zero-length series show an honest empty state.
+class BarChart extends StatelessWidget {
+  const BarChart({
+    super.key,
+    required this.values,
+    required this.color,
+    this.height = 150,
+    this.labels,
+  });
+
+  final List<double> values;
+  final Color color;
+  final double height;
+  final List<String>? labels;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        SizedBox(
+          height: height,
+          child: Stack(
+            alignment: Alignment.center,
+            children: <Widget>[
+              CustomPaint(
+                size: Size.fromHeight(height),
+                painter: _SeriesBarPainter(values: values, color: color),
+              ),
+              if (values.isEmpty)
+                Text('No data yet',
+                    style: IosType.footnote
+                        .copyWith(color: IosColor.secondary(context))),
+            ],
+          ),
+        ),
+        if (labels != null)
+          Padding(
+            padding: const EdgeInsets.only(top: IosSpace.xs),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: labels!
+                  .map((l) => Text(l,
+                      style: IosType.caption
+                          .copyWith(color: IosColor.secondary(context))))
+                  .toList(),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _SeriesBarPainter extends CustomPainter {
+  _SeriesBarPainter({required this.values, required this.color});
+  final List<double> values;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final guide = Paint()
+      ..color = CupertinoColors.systemGrey5
+      ..strokeWidth = 1;
+    for (var i = 0; i < 3; i++) {
+      final y = 14.0 + ((size.height - 28) / 2) * i;
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), guide);
+    }
+    if (values.isEmpty) return;
+
+    final hi = values.reduce(math.max);
+    final lo = values.reduce(math.min);
+    final range = (hi - lo).abs() < 0.001 ? 1.0 : hi - lo;
+    const topPad = 14.0;
+    final plot = size.height - topPad * 2;
+    final slot = size.width / values.length;
+    final barWidth = math.max(1.0, math.min(28.0, slot * 0.7));
+
+    for (var i = 0; i < values.length; i++) {
+      final barHeight = math.max(2.0, ((values[i] - lo) / range) * plot);
+      final x = i * slot + (slot - barWidth) / 2;
+      final y = topPad + plot - barHeight;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(x, y, barWidth, barHeight),
+          const Radius.circular(3),
+        ),
+        Paint()..color = color,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SeriesBarPainter old) =>
+      old.values != values || old.color != color;
+}
+
 class _LinePainter extends CustomPainter {
   _LinePainter({required this.values, required this.color});
   final List<double> values;

@@ -528,10 +528,10 @@ class _InsightsScreenState extends State<InsightsScreen> {
                     ],
                   ),
                   const SizedBox(height: IosSpace.lg),
-                  TrendChart(
+                  BarChart(
                     values: values,
                     color: _color,
-                    // HR samples have no per-point clock in the app model, so
+                    // Samples have no per-point clock in the app model, so
                     // never invent 00:00/06:00-style labels.
                     labels: const <String>['Older', 'Recent'],
                   ),
@@ -1446,7 +1446,7 @@ class DetailScreen extends StatelessWidget {
                           color: IosColor.secondary(context), height: 1.35),
                     )
                   else
-                    TrendChart(values: values, color: color, height: 170),
+                    BarChart(values: values, color: color, height: 170),
                 ],
               ),
             ),

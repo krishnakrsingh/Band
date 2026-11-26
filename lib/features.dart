@@ -443,7 +443,7 @@ class _VitalsDetailScreenState extends State<VitalsDetailScreen> {
             child: Padding(
               padding: const EdgeInsets.all(IosSpace.md),
               child: hasChart
-                  ? TrendChart(
+                  ? BarChart(
                       values: series,
                       color: spec.color,
                       height: 160,
@@ -712,11 +712,11 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
                         .copyWith(color: IosColor.secondary(context)),
                   ),
                   const SizedBox(height: IosSpace.lg),
-                  if (hasSession)
+                  if (hasSession) ...<Widget>[
                     SizedBox(
-                      height: 22,
+                      height: 180,
                       child: CustomPaint(
-                        painter: _SleepTimelinePainter(
+                        painter: _SleepStageBarsPainter(
                           stages: session!.stages.isNotEmpty
                               ? session.stages
                               : <SleepStageSlice>[
@@ -732,9 +732,25 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
                           total: total,
                         ),
                       ),
-                    )
+                    ),
+                    const SizedBox(height: IosSpace.xs),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: <Widget>[
+                        Text(_hm(session.start.hour, session.start.minute),
+                            style: IosType.caption.copyWith(
+                                color: IosColor.secondary(context))),
+                        Text('Sleep stages through the night',
+                            style: IosType.caption.copyWith(
+                                color: IosColor.tertiary(context))),
+                        Text(_hm(session.end.hour, session.end.minute),
+                            style: IosType.caption.copyWith(
+                                color: IosColor.secondary(context))),
+                      ],
+                    ),
+                  ]
                   else
-                    Text('Timeline unavailable — no session data',
+                    Text('Stage graph unavailable — no session data',
                         style: IosType.subhead
                             .copyWith(color: IosColor.tertiary(context))),
                   if (hasSession) ...<Widget>[
@@ -853,8 +869,10 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
 }
 
 /// Draws the band's real stage sequence across the night — not just totals.
-class _SleepTimelinePainter extends CustomPainter {
-  const _SleepTimelinePainter({required this.stages, required this.total});
+/// Sleep-stage bar graph: each real stage slice is a coloured bar whose height
+/// encodes how awake the band reported the sleeper to be, across the night.
+class _SleepStageBarsPainter extends CustomPainter {
+  const _SleepStageBarsPainter({required this.stages, required this.total});
 
   final List<SleepStageSlice> stages;
   final int total;
@@ -866,35 +884,41 @@ class _SleepTimelinePainter extends CustomPainter {
         _ => IosColor.blue, // light / unknown reported stage
       };
 
+  static double level(String stage) => switch (stage) {
+        'deep' => 0.28,
+        'light' => 0.55,
+        'rem' => 0.78,
+        'awake' => 1.0,
+        _ => 0.55,
+      };
+
   @override
   void paint(Canvas canvas, Size size) {
-    final radius = Radius.circular(6);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(Offset.zero & size, radius),
-      Paint()..color = IosColor.gray.withOpacity(0.18),
-    );
+    final guide = Paint()
+      ..color = IosColor.gray.withOpacity(0.25)
+      ..strokeWidth = 1;
+    for (final l in <double>[0.28, 0.55, 0.78, 1.0]) {
+      final y = size.height - l * size.height;
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), guide);
+    }
     if (total <= 0) return;
     for (final slice in stages) {
       if (slice.minutes <= 0) continue;
       final x = (slice.startMinute / total) * size.width;
-      final width = (slice.minutes / total) * size.width;
-      canvas.drawRect(
-        Rect.fromLTWH(x, 0, math.max(0, width - 0.5), size.height),
+      final width = math.max(1.0, (slice.minutes / total) * size.width - 1);
+      final barHeight = level(slice.stage) * size.height;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(x, size.height - barHeight, width, barHeight),
+          const Radius.circular(2),
+        ),
         Paint()..color = stageColor(slice.stage),
       );
     }
-    // Round the outer corners without hiding the segment boundaries.
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(Offset.zero & size, radius),
-      Paint()
-        ..color = IosColor.gray.withOpacity(0.18)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1,
-    );
   }
 
   @override
-  bool shouldRepaint(covariant _SleepTimelinePainter old) =>
+  bool shouldRepaint(covariant _SleepStageBarsPainter old) =>
       old.total != total || old.stages != stages;
 }
 
