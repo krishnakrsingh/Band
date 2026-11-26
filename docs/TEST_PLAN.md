@@ -36,7 +36,7 @@ Release sign-off requires **all** of the following:
 
 1. `flutter analyze` → no *new* issues (see known-baseline note in §3.3).
 
-2. `flutter test` → 40/40 passing (current baseline, §4).
+2. `flutter test` → 114 passing across 11 files (current baseline, §4).
 
 3. §6 manual scripts executed on the emulator **and** §7 hardware matrix on the
 
@@ -84,7 +84,7 @@ Release sign-off requires **all** of the following:
 
             ┌───────────────────────────────────────────┐
 
-            │ UNIT — 40 automated tests (healthy)  §4   │
+            │ UNIT — 114 automated tests (healthy)  §4   │
 
             │ protocol codecs/parsers, AI summary,      │
 
@@ -100,7 +100,7 @@ Release sign-off requires **all** of the following:
 
 |---|---|---|---|
 
-| Unit | Yes — 40 tests | `flutter test` (`flutter_test`) | `test/protocol_test.dart`, `test/data_features_test.dart` |
+| Unit | Yes — 114 tests | `flutter test` (`flutter_test`) | `test/` (11 files, including widget and hardware-golden suites) |
 
 | Widget | No — smoke only | `flutter_test` + `testWidgets` | `test/widget_test.dart` (1 trivial test) |
 
@@ -256,10 +256,6 @@ adb shell svc bluetooth enable
 
 
 
-- `flutter analyze` previously reported one pre-existing warning:
-
-  `unused_field - lib/ble.dart` (`_sppTx`). Do not fail the build on this
-
   baseline; do fail on any new issue.
 
 - A clean debug build on this machine may fail inside cached
@@ -286,7 +282,7 @@ adb shell svc bluetooth enable
 
 
 
-## 4. Exact existing test inventory (40/40 passing)
+## 4. Test inventory (114 passing across 11 files)
 
 
 
@@ -408,7 +404,7 @@ Distribution: `protocol_test.dart` = 24, `data_features_test.dart` = 15,
 
 
 
-**Coverage blind spot:** none of these 40 tests execute a Flutter widget, a
+**Coverage:** widget tests now exercise cached-HR labels, export, and AI report history;
 
 platform channel, `BleBandSource`, `AppStore`, `AppPersistence`, `ai.dart`'s HTTP
 
@@ -846,9 +842,9 @@ ignore HR-history indices `0x0d`/`0x0e`; always `stopHr()` after streaming.
 
 BUILD & STATIC
 
-[ ] flutter analyze — only the known ble.dart baseline warning, no new issues
+[x] flutter analyze — no issues found
 
-[ ] flutter test — 40/40 passed (evidence: console output saved)
+[x] flutter test — 114 passed (evidence: console output saved)
 
 [ ] flutter build apk --debug — succeeds (SDK 37 installed, no dependency patch)
 

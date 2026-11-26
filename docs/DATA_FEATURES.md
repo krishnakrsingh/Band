@@ -148,6 +148,3 @@ flutter test test/data_features_test.dart
 ```
 
 A full-project `flutter analyze` still reports **pre-existing** issues in the
-sibling-owned `lib/device_features.dart` (an abstract-member error at line 623
-and informational lint hints). That file is outside this task's scope and was
-not modified; neither new file contributes any analyzer issue.

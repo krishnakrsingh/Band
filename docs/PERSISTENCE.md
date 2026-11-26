@@ -313,6 +313,3 @@ flutter analyze
 
 The intended result is **no issues found** for `lib/persistence.dart`
 (verified with `flutter analyze lib/persistence.dart`). Note that a full-project
-`flutter analyze` currently reports unrelated pre-existing warnings in
-`lib/ble.dart` and `lib/protocol.dart`; none originate from the persistence
-layer.
