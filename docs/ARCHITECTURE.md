@@ -1,7 +1,7 @@
 # H59 Companion App — Architecture
 
 **Scope.** This document describes the shipped source of the Flutter app in
-`C:\Users\krish\Downloads\band`: all 15 files in `lib/`, `pubspec.yaml`,
+`C:\Users\krish\Downloads\band`: all 19 files in `lib/`, `pubspec.yaml`,
 `android/app/src/main/AndroidManifest.xml`, and the Kotlin sources under
 `android/app/src/main/kotlin/com/h59/h59/`. It is descriptive, not prescriptive:
 where the code is a stub, demo, or honest placeholder, this document says so.
