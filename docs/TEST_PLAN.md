@@ -143,7 +143,7 @@ currently unverified by automation. Treat §6–§12 as release-blocking manual 
 
 | Emulator | `sdk gphone64 x86 64`, `emulator-5554`, Android 17 (API 37) |
 
-| Physical target | Samsung SM-S931B (Galaxy S25), Android 17 — **not connected at time of writing** |
+| Physical target | Samsung SM-S931B (Galaxy S25), Android 17 — **attached for session 2 on 26 Nov; currently unplugged** |
 
 | Other `flutter devices` | Windows (desktop), Chrome 157, Edge 157 — UI-only, no BLE |
 
@@ -165,12 +165,13 @@ emulator-5554          device product:sdk_gphone64_x86_64 model:sdk_gphone64_x86
 
 
 
-> **Hardware gate is currently blocked:** no physical device is attached. Only
+> **Hardware gate is a partial pass.** Session 2 (26 Nov) verified core
 
-> the emulator is available, and it cannot exercise BLE/haptics. A physical
+> telemetry on the S25 with a worn band. Live optical HR lock, spot medians,
 
-> Galaxy S25 + worn band must be attached before §7/§8 can be signed off.
+> on-wrist haptics and OTA/watchface remain unverified; reattach the phone
 
+> before ↗2/↗8 can be fully signed off.
 
 
 ### 3.2 Exact commands (PowerShell)
@@ -845,7 +846,7 @@ BUILD & STATIC
 
 [ ] flutter build apk --debug — succeeds (SDK 37 installed, no dependency patch)
 
-[ ] adb devices -l — physical S25 serial present (hardware gate unblocked)
+[x] adb devices -l — physical S25 serial present (session 2, 26 Nov)
 
 
 

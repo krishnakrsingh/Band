@@ -1,6 +1,6 @@
 # Hardware verification gate (M0)
 
-Status: **PARTIAL PASS — session 1 complete (24 Nov 2026).**
+Status: **PARTIAL PASS — sessions 1 and 2 complete (24 and 26 Nov 2026).**
 Device: Samsung S25 `RZGL325K28P`. Band advertised as **`H59_BA06`**
 (MAC ends `BA:06`, firmware family `H59_2.xx`).
 

@@ -13,7 +13,7 @@ fitness band. White canvas, black buttons and text, colour reserved for data.
 - [UI_STRATEGY.md](docs/UI_STRATEGY.md) — the design spec (borderless white/black).
 - [TEST_PLAN.md](docs/TEST_PLAN.md) — QA matrix and missing tests.
 - [ROADMAP.md](docs/ROADMAP.md) — M0–M11 remaining work.
-- [HARDWARE_GATE.md](docs/HARDWARE_GATE.md) — **blocked** until the S25 is attached.
+- [HARDWARE_GATE.md](docs/HARDWARE_GATE.md) — **partial pass**: core telemetry verified on the S25; live HR lock, spot measures, haptics and OTA still pending.
 
 ## Reverse-engineering sources (all local)
 
@@ -68,8 +68,9 @@ adb -s <device> install -r build\app\outputs\flutter-apk\app-debug.apk
 ## Honest status
 
 The UI direction is met and verified on-screen. The protocol layer is a tested
-port of a working client. Real-hardware verification is **not done** (phone was
-unplugged). Several features remain stubs — see `CRITIQUE_FEATURES.md` and
+port of a working client. Core telemetry was verified on the S25 on 26 Nov (steps, HR history, sleep,
+stress, HRV, battery). Live optical HR lock, spot measurements, on-wrist haptics
+and OTA/watchface remain unverified; see `HARDWARE_GATE.md`. Several features remain stubs — see `CRITIQUE_FEATURES.md` and
 `FEATURE_COVERAGE.md` — including ECG acquisition, native OTA/watchface
 transfer, Health Connect, Strava, call answer/reject, GPS foreground service,
 and social/prayer content. Do not describe the app as "working with the band"
