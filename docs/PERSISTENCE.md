@@ -1,315 +1,99 @@
-# Local persistence API contract
+# Persistence — current state (26 Nov 2026)
 
-`lib/persistence.dart` adds real on-device persistence via
-`shared_preferences`. It stores two explicit, versioned JSON blobs
-(`h59.settings` and `h59.health`) plus an integer schema marker
-(`h59.schemaVersion`). Current `schemaVersion` is **1**.
+All durable app state is local Android SharedPreferences. There is no server,
+no account, and no automatic cloud sync. The code is in `lib/persistence.dart`
+with integration in `lib/main.dart`, `lib/store.dart`, `lib/logging.dart` and
+`lib/data_features.dart`.
 
-Design guarantees:
+## Keys and schema
 
-- **In-memory fallback** — if `SharedPreferences.getInstance()`, a read, or a
-  write throws (plugin unavailable, restricted platform, tests), the failure is
-  swallowed. Writes still update the in-memory cache, so the running session
-  stays correct; only durability across restarts is lost. Nothing throws at
-  the call site.
-- **Explicit JSON** — no `toJson`/`fromJson` code generation. Every field is
-  written and read by hand, with tolerant readers for numbers, bools and ISO
-  dates.
-- **Versioned** — both blobs carry a `schemaVersion` key and the store keeps a
-  top-level version marker. On startup a newer-than-understood version is
-  cleared, an older one is handed to `_migrate()` (currently a no-op hook).
-  Bump `persistenceSchemaVersion` when changing the shape.
+| Key | Content |
+|---|---|
+| `h59.settings` | JSON map of settings (below), including `schemaVersion`. |
+| `h59.health` | `HealthSnapshot` JSON blob (cached vitals), including `schemaVersion`. |
+| `h59.schemaVersion` | Integer version key used for migration checks. |
+| `h59.aiReports` | JSON array of cached Gemini reports (separate from settings/health). |
 
-You own the wiring in `AppStore` / `main.dart`; below is exactly how to call it.
+`persistenceSchemaVersion = 1` (`lib/persistence.dart:9`), exposed as
+`AppPersistence.schemaVersion` (`:252`). The version is written into both JSON
+blobs (`:179-201,374-380`) and checked on load (`:392-415`). A stored version
+newer than this build causes `clearAll()` of our own keys; an older version goes
+through `_migrate`, currently a no-op because there have been no breaking
+changes (`:417-438`). Purely additive fields are read with safe defaults
+(`:452-515`).
 
----
+## Settings (`lib/persistence.dart:276-319`)
 
-## 1. Types
+| Setting | Default | Notes |
+|---|---|---|
+| `stepGoal` | 10000 | Store clamps to 1000–30000 (`store.dart:412-416`). |
+| `haptics` | true | UI tap feedback; band haptics unverified. |
+| `autoSync` | true | Periodic pull only while connected (`store.dart:102-114`). |
+| `syncIntervalMinutes` | 15 | 0 disables the timer (`store.dart:104-107`). |
+| `retentionDays` | 0 | 0 = keep forever; applied to cached days/sleep. |
+| `hrAlerts` | false | In-app alert stream + toast; no native notification plugin. |
+| `hrLow`, `hrHigh` | 50, 120 | Clamped to 30…219 (`store.dart:483-493`). |
+| `reminders`, `quietHours` | true, false | UI settings only. |
+| `onboarded` | false | First-run gate (`main.dart:88-93`). |
+| `apiKey` | '' | Gemini key; never displayed after entry (`features.dart:2284-2325`). |
+| `selectedDeviceId`, `deviceName` | '', '' | Bound MAC and advertised name for auto-reconnect (`store.dart:85-96`). |
+| `manualLog` | '' | Versioned `WorkoutLog` JSON (`logging.dart:156-189`). |
 
-| Type | Purpose |
-| --- | --- |
-| `AppPersistence` | The store. Construct once, call `init()` once. |
-| `HealthSnapshot` | Mutable value object holding every cached health field. |
-| `PersistedDay` | `{ DateTime date, int steps, int activeMinutes, double distanceKm }` |
-| `PersistedSleep` | `{ DateTime start, DateTime end, int totalMinutes, int deepMinutes, int remMinutes }` |
+Every setter writes the in-memory map first and then best-effort persists the
+whole settings blob (`:369-390`). `clearAll()` removes only the three keys owned
+by `AppPersistence` (`:350-365`).
 
-`HealthSnapshot` fields (all have defaults, so you can fill only what you have):
+## Health cache
 
-```dart
-double heartRate;       int steps;          int battery;
-bool charging;          DateTime? lastSyncAt;
-List<int> hrHistory;    List<PersistedDay> days;
-List<PersistedSleep> sleep;
-int spo2;               int stress;         int hrv;
-double temperature;     int restingHr;
-```
+`HealthSnapshot` (`:127-225`) stores heart rate, steps, battery/charging,
+`lastSyncAt`, `hrHistory`, per-day `PersistedDay` (including calories), staged
+`PersistedSleep` sessions, single SpO₂, stress/HRV/spot values, and the hourly
+`spo2Series`. Enums, lists and dates are written as explicit JSON; readers
+skip malformed records instead of crashing (`:491-515`).
 
-Construct it like:
+- On startup `main()` awaits `AppPersistence.init()` before restoring the
+  manual log (`main.dart:26-42`).
+- `AppStore` hydrates cached data into `Vitals`, including sleep stage slices
+  (`store.dart:29-74`), and applies retention on launch (`:98-99`).
+- Incoming history bursts are batched with an 800 ms debounce before disk write
+  (`store.dart:297-307`); `sync()` persists the final snapshot explicitly
+  (`store.dart:372-390`).
+- `saveHealthData()` replaces the whole blob; `loadHealthData()` returns the
+  in-memory snapshot loaded at init (`:323-330`).
 
-```dart
-HealthSnapshot(
-  heartRate: vitals.heartRate,
-  steps: vitals.steps,
-  battery: vitals.battery,
-  charging: vitals.charging,
-  lastSyncAt: vitals.lastSyncAt,
-  hrHistory: vitals.hrHistory,
-  days: vitals.days
-      .map((d) => PersistedDay(
-            date: d.date,
-            steps: d.steps,
-            activeMinutes: d.activeMinutes,
-            distanceKm: d.distanceKm,
-          ))
-      .toList(),
-  sleep: vitals.sleep
-      .map((s) => PersistedSleep(
-            start: s.start,
-            end: s.end,
-            totalMinutes: s.totalMinutes,
-            deepMinutes: s.deepMinutes,
-            remMinutes: s.remMinutes,
-          ))
-      .toList(),
-  spo2: vitals.spo2,
-  restingHr: vitals.restingHr,
-  // stress / hrv / temperature: pass whatever your model exposes (default 0).
-)
-```
+## Retention
 
----
+`AppPersistence.pruneHealthData(days)` deletes cached day and sleep records
+older than `now - days` and returns the number actually removed
+(`:332-348`). `AppStore.pruneHealthData` calls it and refreshes the in-memory
+day/sleep lists immediately (`store.dart:426-460`); 0 means keep everything.
 
-## 2. Method reference
+## Degraded storage
 
-### Lifecycle
+`init()` catches platform failures: when SharedPreferences is unavailable, it
+sets `_prefs = null` and keeps defaults in memory, marking `usingFallback = true`
+(`:254-272`). Writes then no-op on disk but keep the session correct
+(`:382-390`). This is why unit tests can construct the store without a plugin.
 
-| Method | Returns | Notes |
-| --- | --- | --- |
-| `AppPersistence({SharedPreferences? prefs})` | — | Optional injection for tests; omit in the app. |
-| `Future<void> init()` | — | Loads version, settings and health into memory. **Must be awaited before any getter.** Safe to call twice (second call is a no-op). |
-| `bool get initialized` | `bool` | Diagnostic. |
-| `bool get usingFallback` | `bool` | `true` when the platform store failed and writes are memory-only. |
-| `static int get schemaVersion` | `int` | `1`. |
-| `Future<void> clearAll()` | — | Removes only `h59.*` keys and resets the in-memory cache. |
+## Manual log and AI reports
 
-### Settings getters (sync, available after `init()`)
+- `WorkoutLog` is a separate versioned schema (`logSchemaVersion = 1`,
+  `logging.dart:3-4`). `main()` decodes it at startup and installs
+  `WorkoutLog.persistenceSink = persistence.saveManualLog`
+  (`main.dart:28-42`); corrupt rows and future versions degrade to an empty log
+  (`logging.dart:163-189`).
+- `AiReportStore` keeps up to 20 newest-first reports in memory, backed by the
+  `h59.aiReports` SharedPreferences string when initialized with
+  `SharedPreferencesAiReportStorage` (`data_features.dart:644-757`). The app
+  injects that storage at startup using the initialized prefs
+  (`main.dart:118-122`). Corrupt blobs are discarded; storage errors never
+  propagate to the caller.
 
-| Getter | Type | Default |
-| --- | --- | --- |
-| `stepGoal` | `int` | `10000` |
-| `haptics` | `bool` | `true` |
-| `autoSync` | `bool` | `true` |
-| `hrAlerts` | `bool` | `false` |
-| `reminders` | `bool` | `true` |
-| `quietHours` | `bool` | `false` |
-| `onboarded` | `bool` | `false` |
-| `apiKey` | `String` | `''` (Gemini key) |
-| `selectedDeviceId` | `String` | `''` |
+## Export/import is a different schema
 
-### Settings setters (fire-and-forget friendly; never throw)
-
-| Method | Writes getter |
-| --- | --- |
-| `Future<void> saveStepGoal(int value)` | `stepGoal` |
-| `Future<void> saveHaptics(bool value)` | `haptics` |
-| `Future<void> saveAutoSync(bool value)` | `autoSync` |
-| `Future<void> saveHrAlerts(bool value)` | `hrAlerts` |
-| `Future<void> saveReminders(bool value)` | `reminders` |
-| `Future<void> saveQuietHours(bool value)` | `quietHours` |
-| `Future<void> saveOnboarded(bool value)` | `onboarded` |
-| `Future<void> saveApiKey(String value)` | `apiKey` |
-| `Future<void> saveSelectedDeviceId(String value)` | `selectedDeviceId` |
-
-### Health cache
-
-| Method | Returns | Notes |
-| --- | --- | --- |
-| `HealthSnapshot? loadHealthData()` | snapshot or `null` | Returns the snapshot loaded during `init()`. `null` on a fresh install. |
-| `Future<void> saveHealthData(HealthSnapshot data)` | — | Writes the entire cache (one JSON blob). Call after every sync and on teardown. |
-
----
-
-## 3. Wiring recipe (you implement this)
-
-### a) Startup — `main.dart`
-
-Persistence must be awaited before the first frame that reads settings
-(otherwise onboarding and settings flash their defaults):
-
-```dart
-Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-
-  final persistence = AppPersistence();
-  await persistence.init();
-
-  // Pass `persistence` into AppStore (you decide the constructor shape),
-  // or hand the store a hydrated snapshot as shown below.
-  runApp(H59App(persistence: persistence));
-}
-```
-
-### b) Hydrate in the `AppStore` constructor / an async init on the store
-
-```dart
-final AppPersistence _persistence;
-
-AppStore({BandSource? source, bool demo = true,
-          required AppPersistence persistence})
-    : _persistence = persistence {
-  // ...existing BLE/demo setup...
-
-  // Settings
-  _stepGoal    = persistence.stepGoal;
-  _haptics     = persistence.haptics;
-  _autoSync    = persistence.autoSync;
-  _hrAlerts    = persistence.hrAlerts;
-  _reminders   = persistence.reminders;
-  _quietHours  = persistence.quietHours;
-  _onboarded   = persistence.onboarded;
-
-  // Gemini key (if you keep a copy in the store)
-  _apiKey = persistence.apiKey;             // optional
-  aiConfig.apiKey = persistence.apiKey;     // wire into AiConfig
-
-  // Last selected band
-  _selectedDeviceId = persistence.selectedDeviceId; // optional
-
-  // Health cache
-  final cached = persistence.loadHealthData();
-  if (cached != null) {
-    _vitals = Vitals(
-      heartRate: cached.heartRate,
-      steps: cached.steps,
-      battery: cached.battery,
-      charging: cached.charging,
-      lastSyncAt: cached.lastSyncAt,
-      hrHistory: cached.hrHistory,
-      days: cached.days.map((d) => DayRecord(
-            date: d.date, steps: d.steps,
-            activeMinutes: d.activeMinutes,
-            distanceKm: d.distanceKm,
-          )).toList(),
-      sleep: cached.sleep.map((s) => SleepSession(
-            start: s.start, end: s.end,
-            totalMinutes: s.totalMinutes,
-            deepMinutes: s.deepMinutes,
-            remMinutes: s.remMinutes,
-          )).toList(),
-      spo2: cached.spo2,
-      restingHr: cached.restingHr,
-      // map stress / hrv / temperature once your Vitals model has them
-    );
-  }
-}
-```
-
-> Note: `demoMode` currently replaces `_vitals` with `buildDemoVitals()` in the
-> constructor. Only apply the cached snapshot when you want real persisted
-> data (e.g. in the non-demo / hardware path), otherwise demo data will win.
-
-### c) Settings setters — add one fire-and-forget call to each
-
-The setters are `void` today, so use `unawaited(...)` (import `dart:async`)
-rather than making them async. This keeps the UI snappy; writes are queued by
-the platform channel and never throw.
-
-```dart
-import 'dart:async';
-
-void setStepGoal(int value) {
-  _stepGoal = value.clamp(1000, 30000);
-  unawaited(_persistence.saveStepGoal(_stepGoal));
-  _emit();
-}
-
-void setHaptics(bool v) {
-  _haptics = v;
-  unawaited(_persistence.saveHaptics(v));
-  _emit();
-}
-// ...same pattern for saveAutoSync, saveHrAlerts, saveReminders,
-//    saveQuietHours.
-
-void finishOnboarding() {
-  _onboarded = true;
-  unawaited(_persistence.saveOnboarded(true));
-  _emit();
-}
-
-void restartOnboarding() {
-  _onboarded = false;
-  unawaited(_persistence.saveOnboarded(false));
-  _emit();
-}
-
-void setApiKey(String value) => unawaited(_persistence.saveApiKey(value));
-void setSelectedDeviceId(String id) =>
-    unawaited(_persistence.saveSelectedDeviceId(id));
-```
-
-### d) Health data — save after sync and on teardown
-
-```dart
-Future<void> persistVitals() => _persistence.saveHealthData(HealthSnapshot(
-      heartRate: _vitals.heartRate,
-      steps: _vitals.steps,
-      battery: _vitals.battery,
-      charging: _vitals.charging,
-      lastSyncAt: _vitals.lastSyncAt,
-      hrHistory: _vitals.hrHistory,
-      days: _vitals.days.map((d) => PersistedDay(
-            date: d.date, steps: d.steps,
-            activeMinutes: d.activeMinutes, distanceKm: d.distanceKm,
-          )).toList(),
-      sleep: _vitals.sleep.map((s) => PersistedSleep(
-            start: s.start, end: s.end, totalMinutes: s.totalMinutes,
-            deepMinutes: s.deepMinutes, remMinutes: s.remMinutes,
-          )).toList(),
-      spo2: _vitals.spo2,
-      restingHr: _vitals.restingHr,
-    ));
-```
-
-- Call `unawaited(persistVitals());` at the end of `sync()` (both the real and
-  demo branches) and whenever readings arrive if you want near-live caching.
-- `dispose()` is synchronous. Fire-and-forget there too:
-
-```dart
-@override
-void dispose() {
-  unawaited(persistVitals());
-  unawaited(_persistence.saveSelectedDeviceId(_selectedDeviceId));
-  // ...existing timer/subscription/source cleanup
-  super.dispose();
-}
-```
-
-Because writes are memory-first, even a failed or racing disk write cannot
-corrupt the in-memory state.
-
-### e) Clear / reset
-
-Wire `clearAll()` to your "reset app data" action, and also reset the store's
-fields to their defaults + `notifyListeners()`:
-
-```dart
-Future<void> resetEverything() async {
-  await _persistence.clearAll();
-  // reset _stepGoal, _haptics, ... _onboarded, _vitals here, then _emit();
-}
-```
-
----
-
-## 4. Verification
-
-Run:
-
-```powershell
-$env:Path='C:\src\flutter\bin;'+$env:Path
-flutter analyze
-```
-
-The intended result is **no issues found** for `lib/persistence.dart`
-(verified with `flutter analyze lib/persistence.dart`). Note that a full-project
+Health export uses its own marker/version (`healthExportSchemaVersion = 1`,
+`healthExportKind = 'h59.health-export'`, `data_features.dart:35-39`) and is
+**explicit only**: JSON/CSV is generated in memory and handed to the UI via a
+clipboard callback (`main.dart:187-199`). Import validates the marker and
+version and never invents values for missing sections
+(`data_features.dart:189-360`).

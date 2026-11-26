@@ -1,150 +1,89 @@
-# Data import/export and AI summary pipeline
+# Data features — current state (26 Nov 2026)
 
-**Status:** implemented and unit-tested. Only `lib/data_features.dart`,
-`test/data_features_test.dart` and this document were added; no sibling file was
-modified.
+Everything in this file is local and explicit: no background upload, no account,
+no automatic Strava/Health Connect sync. Implementation: `lib/data_features.dart`,
+`lib/features.dart:2223-2574`, `lib/main.dart:171-199`.
 
-This completes the data/AI feature family by connecting the pieces already
-shipped in `models.dart`, `protocol.dart`, `ai.dart` and `persistence.dart`:
+## Export
 
-| Existing piece | New consumer |
-| --- | --- |
-| `Vitals` / `DayRecord` / `SleepSession` (`models.dart`) | `HealthExporter`, `HealthImporter`, `AiSummaryBuilder` |
-| `AiSamples` / `AiSummary` / `buildAiSummary()` (`protocol.dart`) | `AiSummaryBuilder.build()` |
-| `GeminiHealthAi.analyze(String summary)` (`ai.dart`) | The string returned by `AiSummaryBuilder.buildPrompt()` |
-| `HealthReport` (`ai.dart`) | `AiReportStore` / `SavedAiReport` |
-| `AppPersistence` pattern (`persistence.dart`) | `AiReportStorage` seam + `SharedPreferencesAiReportStorage` |
-| `IosPage` / `IosSection` / `IosRow` / `IosButton` (`ui.dart`) | `DataManagementScreen` |
+`HealthExporter` (`data_features.dart:55-150`) is pure: it takes `Vitals` and
+returns strings/bytes without touching the filesystem.
 
----
+- `buildExportFilename` produces `h59-health-<UTC stamp>.<ext>`
+  (`:41-52`).
+- `exportJson`/`exportJsonBytes` write schema version 1, the marker
+  `h59.health-export`, UTC timestamps, HR history, per-day steps/active
+  minutes/distance/calories, sleep sessions, SpO₂ and device info (`:35-100`).
+- `exportCsv`/`exportCsvBytes` emit three sections — `steps`, `hr`, `sleep`
+  (`:102-146`). `hrHistory` has no per-sample clock in the app model, so HR
+  rows use a zero-based index instead of invented times (`:103-106`).
+- All instants are UTC ISO-8601 and each section is hand-written JSON, not
+  code-generated (`:58-64`).
 
-## 1. Export — `HealthExporter`
+The UI has no file picker/channel: `DataManagementScreen` shows a filename and
+preview and calls `onExport`; the shell copies the payload to the clipboard and
+shows "Copied … to clipboard" (`data_features.dart:764-768`,
+`main.dart:187-194`).
 
-Pure functions, no platform I/O:
+## Import
 
-```dart
-const exporter = HealthExporter();
+`HealthImporter.importBytes/importJson` (`:198-360`) is strict:
 
-final json = exporter.exportJson(vitals);
-final jsonBytes = exporter.exportJsonBytes(vitals);
-final csv = exporter.exportCsv(vitals);
-final filename = exporter.buildExportFilename('json'); // h59-health-…Z.json
-```
+- wrong marker, wrong/newer `schemaVersion`, or a wrong container type fails the
+  whole import with `ImportFailure` (`:206-231`);
+- invalid individual HR/day/sleep records are skipped and reported as
+  `ImportSuccess.warnings`, never replaced with fabricated values (`:233-360`);
+- inconsistent sleep stage durations and inverted intervals are rejected
+  (`:314-317`);
+- the result is a fresh `Vitals` built only from file contents; missing sections
+  stay empty.
 
-- The JSON root carries `schemaVersion: 1`, `kind: 'h59.health-export'` and an
-  `exportedAt` UTC ISO-8601 string. `lastSyncAt`, day dates and sleep
-  start/end are also written with `.toUtc().toIso8601String()`.
-- All fields are written explicitly (no `toJson` code generation), matching the
-  `persistence.dart` house style.
-- The CSV has three sections in one document: `steps` (date UTC, steps, active
-  minutes, km), `hr` (zero-based index, bpm) and `sleep` (start/end UTC, total,
-  deep, REM, light). `Vitals.hrHistory` has no per-sample clock, so HR rows use
-  an index rather than inventing a timestamp; every real instant is UTC.
-- `buildExportFilename({extension, now})` produces a safe, UTC-stamped name.
+`AppShell` wires a successful import to `store.replaceVitals`, which persists it
+immediately (`main.dart:195-199`, `store.dart:640-646`). The import dialog
+accepts pasted JSON (`data_features.dart:1053-1100`).
 
-## 2. Import — `HealthImporter`
+## Gemini-ready summary and report cache
 
-```dart
-final result = const HealthImporter().importJson(fileContents);
-switch (result) {
-  case ImportSuccess(:final vitals, :final warnings):
-    // vitals contains ONLY what the file actually held.
-  case ImportFailure(:final message):
-    // Show the message; never fall back to fabricated data.
-}
-```
+- `AiSummaryBuilder` (`data_features.dart:429-565`) refuses to build while its
+  `enabled` flag is false (`:437-442`), maps `Vitals` to per-day `AiSamples`
+  (`:468-564`) using only aggregates (daily steps, calories, distances, sleep
+  stage totals, HR/SpO₂/stress/HRV slots, BP). No BLE bytes, device id or
+  profile fields are included (`:422-428`).
+- Timestamps for slot families are an **ordering device** anchored at
+  `lastSyncAt`, not a claim about measurement time (`:527-540`); a note warns
+  that awake-sleep minutes are not reported by this band (`:519-524`).
+- `buildAiSummary` in `protocol.dart:1313` produces the 7-day detail + older
+  rollup string; the prompt is passed to `GeminiHealthAi.analyze` as `summary`
+  (`data_features.dart:409-410`, `ai.dart:300-304,312`).
+- `AiReportStore` (`data_features.dart:667-757`) keeps up to 20 reports with
+  `savedAt` UTC stamps, optional SharedPreferences backing, and memory-only
+  degradation on storage failure. Corrupt blobs are discarded (`:688-715`).
 
-- **Fails the whole import** for: non-JSON / non-object input, a wrong `kind`,
-  a missing/unknown/newer `schemaVersion`, or a `hrHistory`/`days`/`sleep`
-  field with the wrong container type.
-- **Skips and warns** for individual bad records (invalid date, negative
-  steps, inconsistent sleep stages, non-numeric HR sample). Missing scalar
-  fields stay at their honest `Vitals` defaults (`0`, empty lists, `null`); no
-  plausible-looking value is synthesised.
+## Health Connect (opt-in, write-only)
 
-## 3. AI prompt adaptation — `AiSummaryBuilder`
+`HealthConnectApi` (`health_connect.dart:377-492`) checks availability and
+permissions, then writes only rows produced by the pure mapping
+`buildHealthConnectRecords` (`:243`): zeros are skipped, HR history without
+timestamps is never written, and a partial permission grant counts as denial.
+The Data screen exposes a single "Export to Health Connect" button and shows
+the acknowledged row count (`features.dart:2252-2282`). The manifest requests
+only `WRITE_*` Health Connect permissions
+(`android/app/src/main/AndroidManifest.xml:25-30`). No on-device export has
+been recorded in the hardware gate.
 
-```dart
-final builder = AiSummaryBuilder(enabled: optedIn); // opt-in gate
-final result = builder.build(vitals, notes: personalNotes);
-switch (result) {
-  case AiPromptReady(:final prompt):
-    final aiResult = await gemini.analyzeSafe(prompt);
-  case AiPromptBlocked(:final reason):
-    // Nothing was processed and nothing was sent.
-}
-```
+## Not implemented
 
-- `samplesFromVitals()` maps our flat `Vitals` shape onto protocol.dart's
-  per-day `AiSamples`: day steps → `StepSample`, sleep sessions → light/deep/REM
-  `SleepSegment`s, `hrHistory` → consecutive five-minute slots ending at
-  `lastSyncAt` (the existing robust aggregation code then computes daily
-  5th/95th-percentile edges). Calories and awake time are not reported by the
-  band and are explicitly called out in a generated personal note.
-- `buildAiSummary()` then emits the verbatim Italian prompt: 6-month period
-  roll-up, **last 7 days in full CSV detail**, **older days as a lighter daily
-  recap**, and personal notes. `AiSummary.recentDays` / `.olderDays` report the
-  split.
-- `buildPrompt()` is a convenience that throws if the opt-in gate is closed.
-  The returned string is the `summary` argument for `GeminiHealthAi`, which
-  wraps it in its own wellbeing-only prompt (`ai.dart` `buildHealthPrompt`).
-  Only aggregates leave the device; no BLE bytes, device IDs or profile data.
+- **Strava**: the row reads "Not connected" and the button answers "Strava
+  sign-in is not configured in this build" (`features.dart:2528-2546`).
+- **ECG acquisition**: guide/result/history UI exists but no transport is
+  supplied; the default control throws `UnsupportedError`
+  (`ecg.dart:54-55,251-284`).
+- **Social/prayer/community content**: no implementation exists in `lib/`.
 
-## 4. Report cache — `AiReportStore`
+## Privacy
 
-```dart
-final store = AiReportStore(
-  storage: SharedPreferencesAiReportStorage(prefs), // omit => memory-only
-);
-await store.init();
-await store.save(report);
-final latest = store.latest;
-final history = store.history; // newest first, capped at maxHistory (20)
-```
-
-- `SavedAiReport` wraps a `HealthReport` with its own `savedAt` (UTC) and has a
-  strict reader that refuses incomplete blobs.
-- `AiReportStorage` is a tiny interface (`load`/`save`/`clear`). The default
-  `MemoryAiReportStorage` is the in-memory fallback; the app injects `SharedPreferencesAiReportStorage`; inject
-  `SharedPreferencesAiReportStorage` for real survival across restarts. It uses
-  a dedicated `h59.aiReports` key so it cannot clash with `AppPersistence`'s
-  `h59.settings` / `h59.health`. `AppPersistence` has no generic blob API and
-  is a sibling-owned file, so it was not modified.
-- Corrupt JSON, storage failures and malformed entries degrade gracefully —
-  nothing throws out of `init`, `save`, `reload` or `clear`.
-
-## 5. UI — `DataManagementScreen`
-
-Borderless white/black surface built only from `IosPage`, `IosSection`,
-`IosRow`, `IosButton` and Cupertino dialogs:
-
-- **Export** — "Export JSON" and "Export CSV" prepare a stamped file, optionally
-  hand `(filename, content)` to `onExport`, and show a preview dialog.
-- **Import** — "Import JSON" opens a paste dialog; the strict importer either
-  calls `onImported(vitals)` or shows the failure reason inline.
-- **AI report history** — newest-first rows with timestamp + quick summary;
-  tapping opens the full report.
-- **Privacy** — explicit opt-in, aggregated-data-only and on-device statements.
-
-The screen is self-contained and needs no file picker; the host app decides what
-`onExport`/`onImported` do with the payload.
-
-## 6. Verification
-
-```powershell
-$env:Path='C:\src\flutter\bin;'+$env:Path
-flutter analyze lib/data_features.dart test/data_features_test.dart
-flutter test test/data_features_test.dart
-```
-
-Actual results (Flutter 3.35.7):
-
-```
-flutter analyze lib/data_features.dart test/data_features_test.dart
-  No issues found! (ran in 14.9s)
-
-flutter test test/data_features_test.dart
-  00:00 +15: All tests passed!
-```
-
-A full-project `flutter analyze` still reports **pre-existing** issues in the
+Health data stays on this device by default (`features.dart:2564-2569`). It
+leaves only through (a) an explicit clipboard export, (b) an explicit Health
+Connect export, or (c) an opt-in Gemini report containing aggregated numbers
+(`features.dart:2725-2747`, `ai.dart:231-235`). Notification bridging never
+carries message text (`push.dart:6-7,28-32`).
