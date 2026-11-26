@@ -387,6 +387,13 @@ Keys: `h59.settings`, `h59.health`, `h59.schemaVersion`. AI reports use a separa
 | `AiReportStore` | `init`, `reload`, `save`, `clear`, newest-first `history` (`maxHistory = 20`), corrupt-blob tolerance. |
 | `DataManagementScreen`, `_ImportDialog` | Export JSON/CSV preview, paste-JSON import, report history; callbacks `onExport`/`onImported` are optional injection points. |
 
+### `lib/ecg.dart`, `lib/gps_tracking.dart`, `lib/health_connect.dart`, `lib/logging.dart`
+
+- `ecg.dart` — pure RMSSD/SDNN maths and honest risk states; no wire format, so acquisition is blocked.
+- `gps_tracking.dart` — native foreground-service bridge, TCX export, real fixes only.
+- `health_connect.dart` — opt-in write-only export with pure row mapping and client record IDs.
+- `logging.dart` — persisted manual workout/water/sleep/mindfulness entries.
+
 ### `lib/device_features.dart` — device-control builders, OTA/watchface seams
 
 | Symbol | Responsibility |

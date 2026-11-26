@@ -248,7 +248,7 @@ final v = buildDemoVitals();
 
 | `Future<void> disconnect()` | Delegates to source or flips `_connected` to `false`. |
 
-| `Future<void> sync()` | No-op if syncing; source path catches errors â†’ toast `'Sync failed — showing saved data'`. |
+| `Future<void> sync()` | No-op if syncing; source path catches errors → toast `'Sync failed — showing saved data'`. |
 
 | `void setStepGoal(int value)` | Clamps to `1000|30000`, persists, notifies. |
 
@@ -462,9 +462,9 @@ All are immutable value classes (except `SleepDayRaw.segments`).
 
 | `SleepDayRaw` | `SleepDayRaw(DateTime date, Uint8List header, List<int> segments)` | Raw cmd-13 bytes; trailing zeros trimmed by parser. |
 
-| `SleepSegment` | `const SleepSegment(String stage, int minutes)` | `stage` âˆˆ light/deep/rem/awake. |
+| `SleepSegment` | `const SleepSegment(String stage, int minutes)` | `stage` ∈ light/deep/rem/awake. |
 
-| `SleepDetail` | `const SleepDetail(DateTime date, Uint8List header, List<SleepSegment> segments, DateTime? start)` | `Map<String,int> totals()` â†’ `{light, deep, rem, awake, total}`. |
+| `SleepDetail` | `const SleepDetail(DateTime date, Uint8List header, List<SleepSegment> segments, DateTime? start)` | `Map<String,int> totals()` → `{light, deep, rem, awake, total}`. |
 
 
 
@@ -482,7 +482,7 @@ Pure top-level functions (also exposed as methods on `OpenH59Protocol`):
 
 | `buildSetTimePacket(DateTime)` | `parseCapabilities(Uint8List)` |
 
-| `buildStartMeasurePacket(int rtype)` / `buildStopMeasurePacket(int rtype)` | `parseBattery(Uint8List) â†’ BatteryStatus?`, `parseRealtimeSample(p, rtype)` |
+| `buildStartMeasurePacket(int rtype)` / `buildStopMeasurePacket(int rtype)` | `parseBattery(Uint8List) → BatteryStatus?`, `parseRealtimeSample(p, rtype)` |
 
 | `buildHrHistoryPacket(int day, {DateTime? now})` | `parseHrHistory(Iterable<Uint8List>, DateTime base)` |
 
@@ -516,7 +516,7 @@ Stateless facade combining command builders and parsers.
 
 
 
-| Commands (all â†’ `Uint8List`, `bindBcChannel` â†’ `List<Uint8List>`) | Response parsers |
+| Commands (all → `Uint8List`, `bindBcChannel` → `List<Uint8List>`) | Response parsers |
 
 |---|---|
 
@@ -606,7 +606,7 @@ Mutable cache object independent of `Vitals` (no Flutter/BLE imports).
 
 - **Public API:** all constructor fields are mutable; `Map<String,dynamic> toJson()` (writes `schemaVersion`); `static HealthSnapshot fromJson(Map<String,dynamic>)`.
 
-- **Invariants:** nullable lists default to **constant empty lists**; `fromJson` uses tolerant readers (bad values â†’ `0`/`false`/`null`, malformed list items skipped).
+- **Invariants:** nullable lists default to **constant empty lists**; `fromJson` uses tolerant readers (bad values → `0`/`false`/`null`, malformed list items skipped).
 
 
 
@@ -762,7 +762,7 @@ final config = AiConfig(apiKey: key)..enable();
 
 ### AiCancelToken
 
-- **Constructor:** implicit no-arg; `bool get isCancelled`, `void cancel()` (closes the per-request client so the socket tears down promptly), `void throwIfCancelled()` â†’ `AiCancelledException`.
+- **Constructor:** implicit no-arg; `bool get isCancelled`, `void cancel()` (closes the per-request client so the socket tears down promptly), `void throwIfCancelled()` → `AiCancelledException`.
 
 
 
@@ -776,7 +776,7 @@ Opt-in Gemini 3 client. Only the aggregated `summary` string supplied by the cal
 
 - **Public API:** `final AiConfig config`, `final Duration timeout`, `String buildHealthPrompt(String summary)` (prompt with strict "no diagnosis / no invented data" rules), `Future<HealthReport> analyze(String summary, {AiCancelToken? cancelToken})`, `Future<AiResult> analyzeSafe(String summary, {AiCancelToken? cancelToken})`.
 
-- **Invariants / null & empty:** `analyze` throws `AiException(optInRequired)` unless `config.enabled`, `AiException(missingKey)` if no key, and `badResponse` if `summary.trim().isEmpty`. HTTP errors are mapped by status (401/403 â†’ permissionDenied, 404 â†’ modelNotFound, 429 â†’ rateLimited, 5xx â†’ serverError). A 200 with non-JSON text is preserved as plain text with no recommendations. Per-request clients are always closed in `finally`. `analyzeSafe` never throws; it returns `AiUnavailable` for any `AiException`.
+- **Invariants / null & empty:** `analyze` throws `AiException(optInRequired)` unless `config.enabled`, `AiException(missingKey)` if no key, and `badResponse` if `summary.trim().isEmpty`. HTTP errors are mapped by status (401/403 → permissionDenied, 404 → modelNotFound, 429 → rateLimited, 5xx → serverError). A 200 with non-JSON text is preserved as plain text with no recommendations. Per-request clients are always closed in `finally`. `analyzeSafe` never throws; it returns `AiUnavailable` for any `AiException`.
 
 - **Usage:**
 
@@ -926,13 +926,13 @@ Static design tokens in `theme.dart`. `adaptive(BuildContext, Color light, Color
 
 ### TrendChart
 
-`const TrendChart({required List<double> values, required Color color, double height = 150, List<String>? labels})` — smoothed line chart with gradient fill. Fewer than 2 values â†’ empty canvas.
+`const TrendChart({required List<double> values, required Color color, double height = 150, List<String>? labels})` — smoothed line chart with gradient fill. Fewer than 2 values → empty canvas.
 
 
 
 ### StepsChart
 
-`const StepsChart({required List<DayRecord> days, required int goal, double height = 130})` — rounded step bars with dashed goal line. Empty `days` â†’ empty canvas; bar scale is `max(maxSteps, goal * 1.15)`.
+`const StepsChart({required List<DayRecord> days, required int goal, double height = 130})` — rounded step bars with dashed goal line. Empty `days` → empty canvas; bar scale is `max(maxSteps, goal * 1.15)`.
 
 
 
@@ -1004,7 +1004,7 @@ All are stateless unless noted; each takes the shared `AppStore` and optional ca
 
 | **TodayScreen** | `const TodayScreen({required AppStore store, required VoidCallback onInsights, required VoidCallback onReminders, required VoidCallback onFocus, required VoidCallback onWorkout, required ValueChanged<String> onMetric})` | Connect/Sync buttons, four favorite metric cards (HR, steps, sleep, battery), steps chart, quick actions, last-sync label. `onMetric` receives `'Heart rate'`, `'Steps'`, `'Sleep'`, `'Battery'`. |
 
-| **InsightsScreen** | `const InsightsScreen({required AppStore store})` | `StatefulWidget`. Metric segmented control (Heart/Steps/Sleep/SpOâ‚‚), D/W/M range, trend chart, statistics, and opt-in AI report dialog via `GeminiHealthAi.analyzeSafe` (it builds a plain-text summary from `store.vitals`). |
+| **InsightsScreen** | `const InsightsScreen({required AppStore store})` | `StatefulWidget`. Metric segmented control (Heart/Steps/Sleep/SpO₂), D/W/M range, trend chart, statistics, and opt-in AI report dialog via `GeminiHealthAi.analyzeSafe` (it builds a plain-text summary from `store.vitals`). |
 
 | **TrackScreen** | `const TrackScreen({required AppStore store, ValueChanged<String>? onFeature})` | Add-data rows and Explore rows. `onFeature` keys: `sleep`, `sport`, `rings`, `alarms`, `vitals`, `find`, `data`. |
 
@@ -1038,7 +1038,7 @@ TodayScreen(store: store, onInsights: () {}, onReminders: () {}, onFocus: () {},
 
 ### VitalsDetailScreen
 
-`const VitalsDetailScreen({required AppStore store, int initialIndex = 0})` — `StatefulWidget`; scrollable selector for HR, SpOâ‚‚, BP, stress, HRV, temperature, body battery, UV (and more specs). `initialIndex` clamps into the spec list on build.
+`const VitalsDetailScreen({required AppStore store, int initialIndex = 0})` — `StatefulWidget`; scrollable selector for HR, SpO₂, BP, stress, HRV, temperature, body battery, UV (and more specs). `initialIndex` clamps into the spec list on build.
 
 
 
@@ -1056,7 +1056,7 @@ TodayScreen(store: store, onInsights: () {}, onReminders: () {}, onFocus: () {},
 
 ### AlarmsScreen
 
-`const AlarmsScreen({required AppStore store})` — `StatefulWidget`; local alarm list with a private `_Alarm` (`hour`, `minute`, `repeat` bitmask with bit 0 = Monday, `enabled`, `time`, `repeatLabel â†’ 'Once' | 'Every day' | 'Weekdays' | 'Weekends' | day list`) and `_AlarmEditor`. Alarms are UI-local; no band frame is sent here.
+`const AlarmsScreen({required AppStore store})` — `StatefulWidget`; local alarm list with a private `_Alarm` (`hour`, `minute`, `repeat` bitmask with bit 0 = Monday, `enabled`, `time`, `repeatLabel → 'Once' | 'Every day' | 'Weekdays' | 'Weekends' | day list`) and `_AlarmEditor`. Alarms are UI-local; no band frame is sent here.
 
 
 
@@ -1082,9 +1082,9 @@ TodayScreen(store: store, onInsights: () {}, onReminders: () {}, onFocus: () {},
 
 Provider-neutral AI result. `const` factories:
 
-- `HealthAiOutcome.success(HealthReport report)` â†’ `available: true`, `headline = quickSummary`, `detail = fullAnalysis`, `recommendations`, `generatedAt`.
+- `HealthAiOutcome.success(HealthReport report)` → `available: true`, `headline = quickSummary`, `detail = fullAnalysis`, `recommendations`, `generatedAt`.
 
-- `HealthAiOutcome.unavailable(String message)` â†’ `available: false`, `headline = message`, empty detail/recommendations, `generatedAt = null`.
+- `HealthAiOutcome.unavailable(String message)` → `available: false`, `headline = message`, empty detail/recommendations, `generatedAt = null`.
 
 Fields: `available`, `headline`, `detail`, `recommendations`, `generatedAt`. Constructor is private.
 
@@ -1250,7 +1250,7 @@ Builds 16-byte command frames. Pure Dart: no BLE, no plugin.
 
 `const ContactsSync({this.allowContactSync = false, this.allowText = false})`
 
-- `Uint8List buildContact(BandContact contact, {int sequence = 0})` and `buildLegacyContact(...)` — **throw `StateError` unless `allowContactSync`**; names â‰¤ 32 UTF-8 bytes, phone â‰¤ 24.
+- `Uint8List buildContact(BandContact contact, {int sequence = 0})` and `buildLegacyContact(...)` — **throw `StateError` unless `allowContactSync`**; names ≤ 32 UTF-8 bytes, phone ≤ 24.
 
 - `Uint8List buildQuickSms(String text, {int type = PushType.sms})` — **throws unless `allowText`**; delegates to `DeviceControl(allowNotificationText: true).pushNotification`.
 
@@ -1372,7 +1372,7 @@ final frame = control.findBand();     // verified
 
 ### buildExportFilename
 
-`String buildExportFilename({String extension = 'json', DateTime? now})` — UTC stamp, e.g. `h59-health-20261123T143000Z.json`; non-alphanumeric extension characters are stripped; empty â†’ `json`.
+`String buildExportFilename({String extension = 'json', DateTime? now})` — UTC stamp, e.g. `h59-health-20261123T143000Z.json`; non-alphanumeric extension characters are stripped; empty → `json`.
 
 
 
@@ -1418,13 +1418,13 @@ Sealed result of `HealthImporter`:
 
 |---|---|
 
-| `ImportResult importBytes(Uint8List bytes)` | Invalid UTF-8 â†’ `ImportFailure`. |
+| `ImportResult importBytes(Uint8List bytes)` | Invalid UTF-8 → `ImportFailure`. |
 
-| `ImportResult importJson(String raw)` | Wrong `kind`, non-int/wrong `schemaVersion`, or non-list section â†’ whole import fails. |
+| `ImportResult importJson(String raw)` | Wrong `kind`, non-int/wrong `schemaVersion`, or non-list section → whole import fails. |
 
 
 
-**Invariants:** bad individual records are skipped with warnings (not replaced with fabricated values); HR samples must be positive integers â‰¤ 300; sleep records are rejected when `end.isBefore(start)` or `deep + rem > total`; `battery`/`spo2` are clamped by validation to `0..100`. Nothing throws out of either method.
+**Invariants:** bad individual records are skipped with warnings (not replaced with fabricated values); HR samples must be positive integers ≤ 300; sleep records are rejected when `end.isBefore(start)` or `deep + rem > total`; `battery`/`spo2` are clamped by validation to `0..100`. Nothing throws out of either method.
 
 
 
@@ -1432,7 +1432,7 @@ Sealed result of `HealthImporter`:
 
 Sealed result of `AiSummaryBuilder.build`:
 
-- `const AiPromptReady(AiSummary summary)` — `String get prompt` â†’ `summary.prompt` (pass directly to `GeminiHealthAi.analyze`).
+- `const AiPromptReady(AiSummary summary)` — `String get prompt` → `summary.prompt` (pass directly to `GeminiHealthAi.analyze`).
 
 - `const AiPromptBlocked(String reason)` — no data processed on this path.
 

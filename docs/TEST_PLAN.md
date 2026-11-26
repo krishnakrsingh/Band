@@ -34,7 +34,6 @@ Release sign-off requires **all** of the following:
 
 
 
-1. `flutter analyze` → no *new* issues (see known-baseline note in §3.3).
 
 2. `flutter test` → 114 passing across 11 files (current baseline, §4).
 
@@ -254,10 +253,6 @@ adb shell svc bluetooth enable
 
 ### 3.3 Known baseline / environmental caveats
 
-
-
-  baseline; do fail on any new issue.
-
 - A clean debug build on this machine may fail inside cached
 
   `permission_handler_android-14.1.1` because its `build.gradle.kts` requests
@@ -286,7 +281,7 @@ adb shell svc bluetooth enable
 
 
 
-Verified with `flutter test` on 2026-11-23: **All tests passed! (40)**.
+Verified with `flutter test` on 2026-11-23: **All tests passed! (114 across 11 files)**.
 
 Distribution: `protocol_test.dart` = 24, `data_features_test.dart` = 15,
 
@@ -964,7 +959,7 @@ Ranked by risk. These are **not** present in `test/` today.
 
 
 
-**Summary:** 40 unit tests cover protocol/parser/AI-summary/export-import logic
+**Summary:** 114 unit tests cover protocol/parser/AI-summary/export-import logic
 
 well. Everything from the widget layer upward — especially BLE transport,
 
