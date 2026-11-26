@@ -133,7 +133,7 @@ final v = buildDemoVitals();
 | `void showMessage(String message)` | Sets arbitrary toast text. |
 | `void dispose()` | Cancels ticker, subscriptions and disposes source. |
 
-- **Invariants / null & empty:** With `source == null` a 3-second demo `Timer` starts; it only mutates vitals when `connected`. Incoming HR values `> 0` update `heartRate` and append to `hrHistory` capped at 120; `hrBatch` replaces the whole history. Battery/charging/RRI are applied only when non-null. Persistence, if supplied, hydrates settings and cached health in the constructor; The theme is forced to light; no appearance preference exists. Demo vitals load only when `source == null && demo && persistence?.loadHealthData() == null`. Every mutator calls `notifyListeners()`.
+- **Invariants / null & empty:** With `source == null` a 3-second demo `Timer` starts; it only mutates vitals when `connected`. Incoming HR values `> 0` update `heartRate` and append to `hrHistory` capped at 120; `hrBatch` replaces the whole history. Battery/charging/RRI are applied only when non-null. Persistence, if supplied, hydrates settings and cached health in the constructor; The theme is forced to light; no appearance preference exists. Demo vitals load only when `source == null && demo && persistence?.loadHealthData() == null`. Settings mutators call `_emit()`; `AiReportStore` notifies its own listeners.
 - **Usage:**
 ```dart
 final persistence = AppPersistence()..init();
@@ -487,7 +487,7 @@ Static design tokens in `theme.dart`. `adaptive(BuildContext, Color light, Color
 `const H59App({AppPersistence? persistence})` — root `StatefulWidget`; builds a `CupertinoApp` with `IosColor`/`IosType` tokens. Theme is forced to light (white canvas, black text). `home` = `AppShell` when `store.onboarded`, else `OnboardingScreen`. The private state has `demoMode = false`, so production uses `BleBandSource`.
 
 ### AppShell
-`const AppShell({required AppStore store})` — five-tab `IndexedStack` hosting Today/Insights/Track/Band/Settings. `initState` initializes `AiReportStore`, calls `PushApi.start()` and listens to `PushApi.events` (shows `store.showMessage('Band buzz: …')`); `dispose` cancels the subscription and calls `PushApi.stop()`. Private `_openFeature(String key)` routes keys: `sleep`, `sport`, `rings`, `alarms`, `vitals`, `find`, `data`, `device`, `ai`, `permissions`, `datamgmt`, `devicectl`. Unknown keys are ignored.
+`const AppShell({required AppStore store, required AiConfig aiConfig, required AppPersistence? persistence})` � five-tab `IndexedStack` hosting Today/Insights/Track/Band/Settings. `initState` initializes `AiReportStore`, calls `PushApi.start()` and listens to `PushApi.events` (reports the metadata toast "Notification received � band buzz not confirmed"); `dispose` cancels the subscription, stops `PushApi`, disposes the OTA manager and focus timer. Private `_openFeature(String key)` routes keys: `sleep`, `sport`, `rings`, `alarms`, `vitals`, `find`, `data`, `device`, `ai`, `permissions`, `datamgmt`, `devicectl`. Unknown keys are ignored.
 
 ### OnboardingScreen
 `const OnboardingScreen({required AppStore store})` — four-step paged welcome (Meet / Permissions / Find band / Ready). "Skip" and the final step call `store.finishOnboarding()`; "Continue" advances the page. Private `_Step` holds icon/color/title/body.

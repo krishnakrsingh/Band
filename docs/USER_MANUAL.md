@@ -151,7 +151,7 @@ Connecting** followed by **Sync / Syncing**.
   - **Insights** — switches to the Insights tab.
   - **Reminders** — switches to the Settings tab.
   - **Focus** — opens a dialog describing a 25-minute focus session; **Start**
-    only shows a "Focus session started" toast **[STUB — no timer and no
+runs a real 25-minute timer with Start and Stop
     silencing is implemented]**.
   - **Workout** — shows a "Workout saved" toast **[STUB — no entry is recorded]**.
 - A centred footer shows the last-sync time, e.g. *"Synced 12 min ago"* or
@@ -212,9 +212,9 @@ hours). Calories are never invented.
 
 - Profile header (a fixed name "Krish" and "Personal health profile").
 - **Band**
-  - **Daily step goal** — slider, 1,000–30,000 steps. Persisted.
-  - **Auto sync** — switch, *"Sync when the band reconnects"*. Persisted.
-    **[STUB — the preference is stored but does not trigger syncing; sync is
+  - **Auto sync** � switch with a periodic pull while connected (interval set in Data management).
+    Persisted.
+
     manual.]**
   - **Heart rate alerts** — switch, *"Notify me outside my usual range"*.
     Persisted. **[STUB — no alert notification is generated.]**
@@ -225,9 +225,6 @@ hours). Calories are never invented.
     **[STUB — no nudges are scheduled.]**
   - **Quiet hours** — switch, *"Pause nudges overnight"*. Persisted.
     **[STUB — no scheduling; DND state is read natively to suppress haptics on
-    Android, see §7.]**
-- **Appearance** — segmented control: System / Light / Dark. Default is Light.
-  (Known quirk: selecting System reverts to Light after a restart — see §16.)
 - **Privacy**
   - **On-device processing** — informational row.
   - **Replay setup** — shows the welcome flow again.
@@ -275,7 +272,7 @@ See §8.
 ### 5.5 Alarms
 
 Add, edit and delete alarms stored **on this phone only** **[STUB — they are
-not written to the band]**.
+written to the band when connected]**
 
 - Tap **Add** (top right) or **Add alarm** to open the editor.
 - Editor: hour picker (0–23), minute picker (0–59), seven day-of-week toggle
@@ -297,7 +294,7 @@ The **Haptics** switch in Settings → Band controls a short `selectionClick`
 vibration on meaningful taps throughout the app. Find band also fires the phone
 haptic.
 
-### 6.2 Band haptics from notifications, calls and SMS **[PARTIAL / STUB]**
+### 6.2 Band haptics from notifications, calls and SMS **[IMPLEMENTED, DELIVERY UNVERIFIED]**
 
 The Android app contains a native capture bridge that is deliberately
 privacy-safe:
@@ -639,7 +636,6 @@ server component for health data.
 | Connect / disconnect | Today (top-right) or Band tab |
 | Sync | Today, Insights, Band, Vitals/Sleep detail, Data & sync |
 | Change step goal, haptics, HR alerts | Settings → Band |
-| Appearance (System/Light/Dark) | Settings → Appearance |
 | Notification access | Settings → Advanced → Notification access |
 | Permission explanations | Settings → Advanced → Permissions guide |
 | Replay welcome flow | Settings → Privacy → Replay setup |

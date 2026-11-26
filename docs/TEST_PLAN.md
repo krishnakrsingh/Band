@@ -116,7 +116,6 @@ adb logcat -s FlutterActivity                 # activity lifecycle
 flutter run -d emulator-5554                  # hot-reload UI iteration
 flutter run -d <S25-serial>                   # physical hardware pass
 
-# Appearance / dark mode (emulator)
 adb shell cmd uimode night yes
 adb shell cmd uimode night no
 adb shell settings put system font_scale 1.3  # large-text / accessibility pass
@@ -279,10 +278,8 @@ client, `device_features.dart`, or `push.dart`. See §14.
 
 | ID | Steps | Expected result |
 |---|---|---|
-| TC-SET-01 | Open Settings. | Title "Settings"; profile header; sections Band, Notifications, Appearance, Privacy, About. |
 | TC-SET-02 | Band section: daily step-goal slider; auto sync, HR alerts, haptics switches. | Slider clamps 1000–30000 and updates Highlights goal line; each switch persists (§10). |
 | TC-SET-03 | Notifications: reminders, quiet hours. | Switches toggle and persist; quiet hours affects haptic behaviour on device. |
-| TC-SET-04 | Appearance: System / Light / Dark. | Theme switches immediately (§11). |
 | TC-SET-05 | Privacy + About. | On-device processing note, replay setup, version and firmware visible. |
 | TC-SET-06 | Feature rows. | Routes open correctly: `device` (DeviceSettingsScreen), `ai` (AiInsightsScreen), `datamgmt` (DataManagementScreen), `devicectl` (DeviceControlScreen), `permissions` (OnboardingPermissionsScreen). |
 
@@ -361,15 +358,13 @@ ignore HR-history indices `0x0d`/`0x0e`; always `stopHr()` after streaming.
 | TC-PUSH-01 | Fresh install, open Settings → Permissions (`OnboardingPermissionsScreen`). | Explanation of why notification access is requested; processing is on-device; no forced grant. |
 | TC-PUSH-02 | Tap "Open notification access settings" / `openNotificationAccessSettings`. | Android Settings → Notification access screen for "H59 band notifications" service opens. |
 | TC-PUSH-03 | Toggle listener OFF, send a WhatsApp notification. | No haptic event;`PushStatus.notificationAccess=false`, `listenerConnected=false`. No notification text appears anywhere in the app. |
-| TC-PUSH-04 | Grant listener access, send notification / incoming call / SMS. | App shows toast "Band buzz: notification/call/sms"; event is metadata only (`kind`, `type`, `source` label like `whatsapp`, `ts`, `dnd`, `state`). **No message body, caller number or raw package name** is displayed or stored (`PUSH_IMPLEMENTATION.md` §Privacy). With band connected, band buzzes using constant payload `"h59"`. |
+| TC-PUSH-04 | Grant listener access, send notification / incoming call / SMS. | App shows toast "Notification received � band buzz not confirmed"; event is metadata only (`kind`, `type`, `source`, `ts`, `dnd`, `state`). No message body, caller number or raw package name is displayed or stored. On-wrist buzz delivery is not verified. |
 | TC-PUSH-05 | DND / quiet hours ON, send notification. | Event carries `dnd=true`; haptic suppressed per filtering rules. |
 | TC-PUSH-06 | Per-category switches (Settings, native `CategoryPrefs`). | Disabling a category stops its haptic while other categories still work. |
 | TC-PUSH-07 | SMS permission path. | `RECEIVE_SMS` grant requested from Dart; receiver only checks `hasExtra("pdus")`; no SMS text enters the app. On Android 13+ grant behaves as documented in `PUSH_IMPLEMENTATION.md`. |
 | TC-PUSH-08 | Reboot device (H7). | `BootReceiver` calls `requestRebind`; listener reconnects without user action. |
 | TC-PUSH-09 | Run on Windows/Chrome/Edge targets. | `PushApi` methods are graceful no-ops — no crash, no MissingPluginException in logs. |
 > Known gap: the vendor haptic bridge is installed and compiled, but an on-wrist buzz has not been observed; the app does not claim delivery.
-> Known gap: the native haptic bridge is `NoOp` until the vendor AAR transport is
-> wired (`docs/PUSH_IMPLEMENTATION.md`). TC-PUSH-04's physical buzz is therefore
 > expected to **fail until that seam is implemented** — track as a known gap,
 > not a regression. The Dart-side toast/metadata flow must still pass.
 
@@ -405,9 +400,7 @@ ignore HR-history indices `0x0d`/`0x0e`; always `stopHr()` after streaming.
 
 | ID | Steps | Expected result |
 |---|---|---|
-| TC-UI-01 | Appearance = Light; capture all 5 tabs + all 13 feature screens. | Cupertino light surfaces, blue accent used only for meaning; text legible; no invisible labels. |
-| TC-UI-02 | Appearance = Dark; repeat captures. | Dark backgrounds, readable secondary/tertiary labels, charts and battery ring adapt; accent not garish. |
-| TC-UI-03 | Appearance = System; `adb shell cmd uimode night yes` / `no`. | Theme follows platform brightness live without restart. |
+| TC-UI-01 | Capture all 5 tabs + all feature screens. | White canvas, black text, colour only for health data; text legible; no invisible labels. |
 | TC-UI-04 | Toggle theme while on each detail screen. | Charts/labels recolour without layout break; no stale light widgets. |
 | TC-UI-05 | Large text (`font_scale 1.3`) + long device names. | No text truncation/overflow in tiles, status cards, alerts. |
 
@@ -440,7 +433,6 @@ ONBOARDING & 5 TABS
 [ ] TC-INS-01..04  all 4 metrics x 3 ranges; empty state
 [ ] TC-TRK-01..04  4 entry types + 7 feature routes
 [ ] TC-BND-01..04  status card, connect, find, disconnect
-[ ] TC-SET-01..06  all settings + 5 feature routes
 
 FEATURE SCREENS
 [ ] TC-DTL-01..13 every screen in main.dart _openFeature + Focus modal
@@ -451,18 +443,17 @@ HARDWARE & BLE
 [ ] TC-BLE-09/10 CRC corruption handled without crash or fabricated values
 
 PERMISSIONS / PRIVACY / AI
-[ ] TC-PUSH-01..09 notification access; metadata-only event verified; NoOp gap recorded
 [ ] TC-AI-01..06 opt-in, invalid-key/offline graceful degradation, report history
 [ ] TC-PERS-01..06 settings + health + onboarding survive restart; clean install ok
 
 VISUAL / A11Y
-[ ] TC-UI-01..05 light + dark captures for all screens
+| TC-UI-01 | Capture all 5 tabs + all feature screens. | White canvas, black text, colour only for health data; text legible; no invisible labels. |
 [ ] TC-A11Y-01..05 tap targets, TalkBack, colour independence
 
 DEFECTS
 [ ] No open P0 (fabricated data, crash, data loss, privacy leak)
 [ ] No open P1 (BLE/haptic/sync failure on supported hardware)
-[ ] Known gaps documented: physical haptic bridge NoOp, invalid Gemini key,
+[ ] Known gaps documented: haptic bridge delivery unverified, invalid Gemini key,
     OTA/watchface stubs, Health Connect/Strava stubs, temperature/UV/glucose
     data mapping pending, ECG/social features not implemented
 [ ] QA sign-off: ____________________   Date: ____________

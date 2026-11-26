@@ -414,7 +414,6 @@ Keys: `h59.settings`, `h59.health`, `h59.schemaVersion`. AI reports use a separa
 | `SmsReceiver.kt` | Detects `SMS_RECEIVED` via `"pdus"` presence only; never decodes message bodies. |
 | `BootReceiver.kt` | `ACTION_BOOT_COMPLETED` → `NotificationListenerService.requestRebind`. |
 | `BandHapticBridge.kt` / `HapticPayload`, `BandHaptics`, `QrBandHapticBridge`, `PushHaptics` | Single haptic funnel with the constant `"h59"` payload invariant. `H59Application` installs the AAR-backed bridge; delivery is unverified on-wrist. |
-| `BandHapticBridge.kt` / `HapticPayload`, `BandHaptics`, `NoOpBandHapticBridge`, `PushHaptics` | Single haptic funnel with the constant `"h59"` payload invariant. Current impl is a no-op. |
 | `PushTypes.kt` / `PushTypes`, `PackageTypeMapper` | Numeric type constants, stable labels, on-device-only package mapping. |
 | `CategoryPrefs.kt` | Per-category haptic switches in `h59_push_prefs`; no event data stored. |
 | `PushPermissions.kt`, `PushState.kt` | Permission checks; volatile master-enable and listener-bound flags. |
@@ -449,7 +448,6 @@ graph LR
     G --> H["Screens read store.vitals / flags"]
     I["Android PushEventBus"] --> J["EventChannel com.h59.h59/push_events"]
     K --> L["AppShell._pushSub -> store.showMessage(Notification received - band buzz not confirmed)"]
-    K --> L["AppShell._pushSub → store.showMessage('Band buzz: …')"]
     L --> D
     M["OtaManager._controller"] --> N["DeviceControlScreen._otaSub → _otaStatus"]
     O["AiReportStore.save"] --> P["DataManagementScreen.history"]
@@ -685,7 +683,6 @@ in `pubspec.yaml` implement the Apple-inspired typography strategy.
 | `ble.dart` | Zero/null means "no new value"; HR gate rejects implausible readings; no synthetic samples are emitted. |
 | `features.dart` / `screens.dart` | `kNoData`/`_kNoData = '—'` for HRV/BP/stress/temperature/UV/glucose, GPS workout fields, incremental cursor, pending changes. Chart fallbacks in `InsightsScreen._values` are demo-shaped but visibly generic. |
 | Push pipeline | Metadata mirroring works; the AAR-backed haptic bridge is installed and verified to compile, but on-wrist delivery is not yet observed. |
-| Push pipeline | Metadata mirroring works; **band haptics are a no-op** until `BandHaptics.impl` is replaced with an AAR-backed bridge. |
 | AI | Opt-in required twice (`AiConfig.enabled`, and `AiSummaryBuilder.enabled`); prompts forbid invented values; every failure yields a user-facing "AI unavailable" message. |
 | Export/import | Versions, markers and per-record validation; bad items are skipped with warnings, never filled in. |
 | Integrations | Health Connect, Strava, DFU and watchface channels report "not connected"/"not yet connected" instead of faking success. |

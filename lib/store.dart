@@ -460,7 +460,10 @@ class AppStore extends ChangeNotifier {
   }
 
   int get retentionDays => _persistence?.retentionDays ?? 0;
-  void setRetentionDays(int days) => _persistence?.saveRetentionDays(days);
+  void setRetentionDays(int days) {
+    _persistence?.saveRetentionDays(days);
+    _emit();
+  }
 
   int get syncIntervalMinutes => _syncIntervalMinutes;
 
