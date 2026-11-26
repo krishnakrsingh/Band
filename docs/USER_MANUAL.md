@@ -306,7 +306,7 @@ Connecting** followed by **Sync / Syncing**.
 
 
 
-  - **Workout** — opens the Sport screen; stopping a session writes a real Track entry.
+  - **Workout** — switches to the Track tab (where the Sport button starts the stopwatch).
 
 - A centred footer shows the last-sync time, e.g. *"Synced 12 min ago"* or
 
@@ -672,7 +672,7 @@ Two entry points:
 
 
 
-- **Today → Quick actions → Workout** — opens the Sport screen; stopping a session writes a real Track entry.
+- **Today → Quick actions → Workout** — switches to the Track tab (where the Sport button starts the stopwatch).
 
 - **Track → Explore → Sport** — the real session screen **[PARTIAL]**.
 
