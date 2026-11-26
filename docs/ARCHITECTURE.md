@@ -413,7 +413,7 @@ Keys: `h59.settings`, `h59.health`, `h59.schemaVersion`. AI reports use a separa
 | `XPhoneStateReceiver.kt` | Runtime `PHONE_STATE` receiver → `CallMonitor.onState`. |
 | `SmsReceiver.kt` | Detects `SMS_RECEIVED` via `"pdus"` presence only; never decodes message bodies. |
 | `BootReceiver.kt` | `ACTION_BOOT_COMPLETED` → `NotificationListenerService.requestRebind`. |
-| `PushEventBus.kt` | Process-local metadata fan-out to the Dart `EventSink`; bounded 128-event buffer, synchronized, flush on `attach`. |
+| `BandHapticBridge.kt` / `HapticPayload`, `BandHaptics`, `QrBandHapticBridge`, `PushHaptics` | Single haptic funnel with the constant `"h59"` payload invariant. `H59Application` installs the AAR-backed bridge; delivery is unverified on-wrist. |
 | `BandHapticBridge.kt` / `HapticPayload`, `BandHaptics`, `NoOpBandHapticBridge`, `PushHaptics` | Single haptic funnel with the constant `"h59"` payload invariant. Current impl is a no-op. |
 | `PushTypes.kt` / `PushTypes`, `PackageTypeMapper` | Numeric type constants, stable labels, on-device-only package mapping. |
 | `CategoryPrefs.kt` | Per-category haptic switches in `h59_push_prefs`; no event data stored. |
@@ -448,7 +448,7 @@ graph LR
     F --> G["CupertinoApp + AppShell rebuild"]
     G --> H["Screens read store.vitals / flags"]
     I["Android PushEventBus"] --> J["EventChannel com.h59.h59/push_events"]
-    J --> K["PushApi.events → PushEvent.fromMap"]
+    K --> L["AppShell._pushSub -> store.showMessage(Notification received - band buzz not confirmed)"]
     K --> L["AppShell._pushSub → store.showMessage('Band buzz: …')"]
     L --> D
     M["OtaManager._controller"] --> N["DeviceControlScreen._otaSub → _otaStatus"]
@@ -457,9 +457,9 @@ graph LR
 
 Important: `notifyListeners()` rebuilds the entire widget subtree under `H59App`;
 there is no selector/fine-grained rebuild. `AppPersistence` writes do not notify —
-the corresponding `AppStore` setter calls `_emit()` itself. `clearToast()` exists
-but is not wired to any timer or widget, so toasts persist until the next toast
-replaces them.
+the corresponding `AppStore` setter calls `_emit()` itself. `showMessage()` starts a 4 s timer that calls `clearToast()`, so toasts auto-clear; the timer is cancelled in `dispose()`.
+
+
 
 ---
 
@@ -684,7 +684,7 @@ in `pubspec.yaml` implement the Apple-inspired typography strategy.
 | `models.dart` | `buildDemoVitals()` is deterministic demo data explicitly documented as such. |
 | `ble.dart` | Zero/null means "no new value"; HR gate rejects implausible readings; no synthetic samples are emitted. |
 | `features.dart` / `screens.dart` | `kNoData`/`_kNoData = '—'` for HRV/BP/stress/temperature/UV/glucose, GPS workout fields, incremental cursor, pending changes. Chart fallbacks in `InsightsScreen._values` are demo-shaped but visibly generic. |
-| `device_features.dart` | Every builder carries `ProtocolConfidence`; `powerOff()` throws rather than guessing; notification text requires `allowNotificationText`. `DeviceControlScreen` reports "not wired to a band" without an `onCommand` callback. |
+| Push pipeline | Metadata mirroring works; the AAR-backed haptic bridge is installed and verified to compile, but on-wrist delivery is not yet observed. |
 | Push pipeline | Metadata mirroring works; **band haptics are a no-op** until `BandHaptics.impl` is replaced with an AAR-backed bridge. |
 | AI | Opt-in required twice (`AiConfig.enabled`, and `AiSummaryBuilder.enabled`); prompts forbid invented values; every failure yields a user-facing "AI unavailable" message. |
 | Export/import | Versions, markers and per-record validation; bad items are skipped with warnings, never filled in. |

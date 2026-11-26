@@ -311,10 +311,11 @@ privacy-safe:
   message text.
 - Only a constant payload (`"h59"`) is defined for the band's haptic bridge.
 
-**Important:** in this build the band-side bridge is a `NoOp` implementation
-because the vendor BLE transport is not ported. What you will actually see when
-an event is captured is a toast in the app such as **"Band buzz: notification"**.
-No vibration is sent to the band. **[STUB]**
+**Important:** the app installs `QrBandHapticBridge`, which calls the vendor
+SDK's `MessPushUtil.pushMsg` with the constant payload. On-wrist delivery has
+not yet been observed in a hardware session, so the app reports
+**"Notification received — band buzz not confirmed"** rather than claiming a
+buzz happened. **[IMPLEMENTED, DELIVERY UNVERIFIED]**
 
 Other honest limitations:
 
@@ -415,12 +416,12 @@ invalid or unauthorised key), *"model not found"*, *"too many requests"*,
 > Google (`API_KEY_INVALID`). The app degrades gracefully and shows the
 > "check API key" message. A valid key must be supplied at build time
 > (`--dart-define=GEMINI_API_KEY=…`) with the Generative Language API enabled
-> and billing active. A runtime key setter also exists in the library but is
-> not exposed in the UI.
+> and billing active. A valid key can be entered in Settings → Advanced → Data
+> management → **Gemini API key**; it is stored on this device only.
 
-**AI report history** (Settings → Advanced → Data management) is currently
-always empty: reports are not saved by either generation path, and the cache is
-in-memory only **[STUB]**.
+**AI report history** (Settings → Advanced → Data management) is populated by
+both generation paths and cached under `h59.aiReports`, so it survives a restart.
+Reports can be opened or cleared there. Generation still needs a valid key.
 
 ---
 
@@ -431,15 +432,15 @@ in-memory only **[STUB]**.
 - **Export → Export JSON** / **Export CSV** — generates a versioned document
   (schema version 1, marker `h59.health-export`, UTC timestamps) and shows an
   *"Export ready"* dialog with the filename and a preview of the first 240
-  characters. CSV contains `steps`, `hr` and `sleep` sections.
-  **No file is written or shared in this build** — there is no file picker or
-  save callback wired.
+  characters. CSV contains `steps`, `hr` and `sleep` sections. The export is
+  copied to the clipboard so it can be pasted into a file or another app.
 - **Import → Import JSON** — opens a dialog where you paste a previously
   exported JSON document. The strict parser checks the marker and schema,
   skips invalid individual records with warnings, and never invents values.
-  It reports e.g. *"Imported 7 days, 60 HR samples, 7 sleep sessions"*.
-  **The imported data is not applied to the visible store in this build.**
-- **AI report history** — list of saved reports; currently always empty (§9).
+  It reports e.g. *"Imported 7 days, 60 HR samples, 7 sleep sessions"*. The
+  imported data replaces the visible vitals immediately and is persisted.
+- **AI report history** — list of saved reports (§9), with a **Clear saved AI
+  reports** button.
 - **Privacy** section repeats: opt-in only, aggregated data only, exports and
   reports stay local unless you share them.
 
@@ -447,21 +448,18 @@ in-memory only **[STUB]**.
 
 - **Sync** section: last sync, **Auto sync** switch, incremental cursor `—`,
   pending changes `—`, **Sync now** button.
-- **History** rows — *Export history* and *Import history*. Tapping shows
-  *"Export needs a storage destination in this build"* / *"Import needs a
-  source file in this build"* **[STUB]**.
-- **Retention** — segmented control Forever / 1 year / 90 days. It is a local
-  selection only **[STUB — no deletion policy is applied]**.
-- **Integrations** — **Health Connect** and **Strava** both permanently show
-  *"Not connected"*; the Connect buttons report *"not available / not
-  configured in this build"* **[STUB]**.
+- **History** rows � *Export history* and *Import history* open Data management (�10.1).
+- **Retention** � Forever / 1 year / 90 days; the choice is persisted and the cache is pruned at startup and on change.
+- **Integrations** � **Health Connect** has a working opt-in Export button (write-only, device-unverified); **Strava** still reports "not configured in this build".
 
 ---
 
 ## 11. Device controls
 
-There are two different screens. Neither actually sends commands to a band in
-this build, for different reasons.
+There are two different screens. Device control writes real frames when a band
+is connected; device settings is mostly a local surface with some verified
+frames (alarm, time format, find band). There is no band-side acknowledgement
+for these opcodes, so a successful toast means "GATT write accepted".
 
 ### 11.1 Settings → Advanced → Device settings **[PARTIAL / STUB]**
 
@@ -487,10 +485,10 @@ written to the band until the device protocol is connected."*
 
 ### 11.2 Settings → Advanced → Device control **[PARTIAL]**
 
-This screen builds real protocol frames from recovered command keys, but the
-app supplies **no transport callback**, so every action ends with a toast such
-as *"Find band is not wired to a band in this build"*. Use it as a catalogue of
-what the protocol layer can express, not as a working remote control.
+This screen builds real protocol frames from recovered command keys. `AppShell`
+supplies an `onCommand` callback that calls `store.sendRaw`, so connected rows
+write to the band; a "Sent:" toast appears only when the GATT write was
+accepted. Rows still labelled "not available in this build" are genuine stubs.
 
 Groups: **Clock & display** (set band time, 24-hour clock, brightness),
 **Locate & media** (find band, camera shutter, music enable/play-pause/next/
@@ -597,12 +595,12 @@ Battery-optimisation exemption is not wired; if capture stops, reopen the app.
   sent. There is no background or automatic analysis.
 - Exports leave the phone **only if you share the generated text yourself**;
   the app does not upload or transmit them.
-- Health Connect, Strava, social, cloud sync and other integrations are stubs
+- Strava, social, cloud sync and other integrations are stubs and transmit nothing; Health Connect export runs only when you tap Export.
   and transmit nothing.
 
 **Permissions declared by the app (Android manifest):** Bluetooth
-scan/connect/advertise, location (fine, legacy only), POST_NOTIFICATIONS (for
-the app's own notifications), READ_PHONE_STATE, RECEIVE_SMS, SEND_SMS,
+scan/connect/advertise, fine and coarse location plus foreground-service location for GPS tracking, POST_NOTIFICATIONS
+(	he app's own notifications), READ_PHONE_STATE, RECEIVE_SMS, SEND_SMS,
 ACCESS_NOTIFICATION_POLICY, VIBRATE, RECEIVE_BOOT_COMPLETED. It deliberately
 does **not** declare READ_SMS, READ_CALL_LOG or CALL_PHONE.
 
@@ -613,49 +611,24 @@ server component for health data.
 
 ## 14. Known limitations and stubs (honest list)
 
-1. **Band haptics from notifications / calls / SMS are not sent** — native
-   bridge is `NoOp`; the app only shows a metadata toast. Answer/reject call
-   from band not implemented. iOS has no equivalent.
-2. **Onboarding "Scanning for H59…"** is visual only; no scan or OS permission
-   request is triggered there.
-3. **Auto sync, Reminders, Quiet hours and HR alerts** are persisted switches
-   only; no scheduling, alert notification or quiet-hours enforcement.
-4. **Sport**: only elapsed time is real. No GPS, distance, calories, steps or
-   route.
-5. **Sleep**: awake time, efficiency, sleep score and nap logging unavailable;
-   light sleep is derived, not measured.
-6. **Vitals**: only HR and SpO₂ have values; BP, stress, HRV, temperature, body
-   battery, UV and glucose show `—`. RRI is shown raw, not as an HRV score.
-7. **Alarms** are local to the phone, never written to the band.
-8. **Device settings controls** (brightness, intervals, display, touch, power,
-   calibration, factory reset) are local/stub; power off has no recovered wire
-   opcode.
-9. **Device control screen** builds frames but has no transport callback, so no
-   command reaches the band; OTA and watchface platforms are stubs; weather and
-   contacts payloads are inferred and unverified on hardware.
-10. **Export** shows a preview but does not write a file; **Import** parses but
-    does not replace on-screen data; **AI report history** is always empty and
-    in-memory only.
-11. **Health Connect and Strava** are explicit "Not connected" stubs.
-    ECG, GPS runs, Strava/Health Connect, OTA/watchface marketplace, meetings,
-    prayer/Quran/social features, and call answer/reject are **not
-    implemented**.
-12. **AI** needs a valid, billable GEMINI_API_KEY; the provided key is rejected.
-    The Insights AI dialog does not save its report to history.
-13. **Firmware** is not read from the band and remains `—`.
-14. **Sync wiring is incomplete**: BLE requests HR history, steps, sleep and
-    SpO₂; HR/battery reach the UI end-to-end, SpO₂ bulk frames are decoded,
-    but sleep nights are only logged during bulk sync and step totals are not
-    yet surfaced into the visible store. Parsers exist in the protocol layer
-    but are not all connected to on-screen values.
-15. **Discovery** has no device list or name filter — it picks the strongest
-    RSSI device advertising the service. There is no auto-reconnect on launch.
-16. **Appearance**: choosing *System* reverts to *Light* after a restart because
-    the store maps a stored value of 0 back to light mode.
-17. Some empty charts use fixed placeholder series (Insights Heart/SpO₂,
-    Battery detail); they are not readings.
-18. A real-device hardware pass for live streaming and full sync is still
-    outstanding; the emulator shows honest empty/dash states.
+1. **Band haptics** from notifications / calls / SMS are wired to the vendor SDK with a constant payload, but on-wrist delivery is not yet verified; the app says "band buzz not confirmed". Answer/reject call from band is not implemented.
+2. **Onboarding "Scanning for H59�"** is an informational step; discovery runs from the Band tab.
+3. **Auto sync** pulls history periodically while connected. Reminders, Quiet hours and HR alerts are persisted switches without notification enforcement.
+4. **Sport** is a local stopwatch that writes a real WorkoutLog entry; it has no band or GPS metrics.
+5. **Sleep** stage bars are the band's recorded sequence. Awake minutes and efficiency appear when reported; sleep score is not. Naps are logged manually in Track.
+6. **Vitals**: HR, SpO2, BP, stress and HRV have real readings; temperature, body battery, UV and glucose show `�`. RRI is shown raw, not an HRV score.
+7. **Alarms** are written to the band when connected; offline alarms are shown on the phone only and are labelled as such.
+8. **Device settings controls** (brightness, intervals, display, touch, power, calibration, factory reset) are local/stub; power off has no recovered wire opcode.
+9. **Device control** writes real frames when connected, but these opcodes have no band-side acknowledgement. OTA/watchface bridges are registered and fail closed until verified; weather and contacts payloads are inferred.
+10. **Export** copies JSON/CSV to the clipboard; **Import** applies and persists the data; **AI report history** is durable.
+11. **Health Connect** export is implemented but device-unverified; **Strava** is a "Not connected" stub. ECG, GPS runs, Strava, OTA/watchface marketplace, meetings, prayer/Quran/social, and call answer/reject are **not implemented**.
+12. **AI** needs a valid, billable GEMINI_API_KEY; the provided key is rejected. Both generation paths save their report to durable history.
+13. **Firmware** is not read from the band and remains `�`.
+14. **Sync** reports how many NUS history families actually arrived instead of claiming blanket success; the bc (SpO2/sleep) families arrive on a separate channel.
+15. **Discovery** matches the band's `H59_*` advertised name or the bound MAC, with auto-reconnect on launch.
+16. The interface is always a white canvas with black text; colour is reserved for health data. There is no appearance setting.
+17. Empty charts show `�` or "No data yet"; no placeholder series are fabricated.
+18. A real-device hardware pass is recorded in `HARDWARE_GATE.md`; live optical HR lock, spot medians, haptics and OTA remain unverified.
 
 ---
 
@@ -680,4 +653,4 @@ server component for health data.
 | AI report | Insights → Intelligence, or Settings → Advanced → AI insights |
 | Device settings (local) | Settings → Advanced → Device settings |
 | Device control / OTA / watchfaces | Settings → Advanced → Device control |
-| Health Connect / Strava (stubs) | Track → Explore → Data & sync |
+| Health Connect (wired, unverified) / Strava (stub) | Track → Explore → Data & sync |

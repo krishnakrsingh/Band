@@ -207,7 +207,7 @@ class AppStore extends ChangeNotifier {
   void _fail(String message) {
     _lastError = message;
     _lastErrorAt = DateTime.now();
-    _toast = message;
+    _setToast(message);
   }
 
   void tap() {
@@ -225,7 +225,7 @@ class AppStore extends ChangeNotifier {
     if (status.detail != null &&
         (status.liveHrPhase == LiveHrPhase.idle ||
             status.state == BandLinkState.error)) {
-      _toast = status.detail;
+      _setToast(status.detail);
       if (status.state == BandLinkState.error) _fail(status.detail!);
     }
     if (status.state == BandLinkState.connected) {
@@ -337,7 +337,7 @@ class AppStore extends ChangeNotifier {
     );
     _activeHrAlert = event;
     _lastHrAlertAt = now;
-    _toast = event.message;
+    _setToast(event.message);
     _hrAlertController.add(event);
     onHrAlert?.call(event);
   }
@@ -354,7 +354,7 @@ class AppStore extends ChangeNotifier {
     await Future<void>.delayed(const Duration(milliseconds: 1100));
     _connecting = false;
     _connected = true;
-    _toast = 'Band connected';
+    _setToast('Band connected');
     _emit();
   }
 
@@ -365,7 +365,7 @@ class AppStore extends ChangeNotifier {
       return;
     }
     _connected = false;
-    _toast = 'Band disconnected';
+    _setToast('Band disconnected');
     _emit();
   }
 
@@ -373,13 +373,13 @@ class AppStore extends ChangeNotifier {
     if (_syncing) return;
     tap();
     _syncing = true;
-    _toast = null;
+    _setToast(null);
     _emit();
     if (_source != null) {
       try {
         await _source!.sync();
         _vitals.lastSyncAt = DateTime.now();
-        _toast = _source!.lastSyncDetail ?? 'Sync finished (no detail reported)';
+        _setToast(_source!.lastSyncDetail ?? 'Sync finished (no detail reported)');
         await persistVitals();
       } catch (e) {
         _fail('Sync failed: $e');
@@ -392,7 +392,7 @@ class AppStore extends ChangeNotifier {
     await Future<void>.delayed(const Duration(milliseconds: 1500));
     _syncing = false;
     _vitals.lastSyncAt = DateTime.now();
-    _toast = 'Demo sync complete — no band was contacted';
+    _setToast('Demo sync complete — no band was contacted');
     await persistVitals();
     _emit();
   }
@@ -534,7 +534,7 @@ class AppStore extends ChangeNotifier {
     _capabilities = null;
     _connected = false;
     _connecting = false;
-    _toast = previous == null ? 'Band unbound' : 'Band unbound ($previous)';
+    _setToast(previous == null ? 'Band unbound' : 'Band unbound ($previous)');
     _emit();
   }
 
@@ -555,7 +555,7 @@ class AppStore extends ChangeNotifier {
       action = 'hr';
     }
     if (action == null || !supports(action)) {
-      _toast = 'Measurement unavailable — band capability not confirmed';
+      _setToast('Measurement unavailable — band capability not confirmed');
       _emit();
       return const BandReading();
     }
@@ -564,14 +564,14 @@ class AppStore extends ChangeNotifier {
           const BandReading();
       _onReading(reading);
       final label = _measurementLabel(reading);
-      _toast = label == null
+      _setToast(label == null
           ? 'No measurement received — showing saved data'
-          : 'Measured $label';
+          : 'Measured $label');
       await persistVitals();
       _emit();
       return reading;
     } catch (_) {
-      _toast = 'Measurement failed';
+      _setToast('Measurement failed');
       _emit();
       return const BandReading();
     }
@@ -644,23 +644,32 @@ class AppStore extends ChangeNotifier {
 
   void clearToast() {
     if (_toast == null) return;
-    _toast = null;
+    _setToast(null);
     _emit();
   }
 
   void addDemoWorkout() {
     tap();
-    _toast = 'Workout saved';
+    _setToast('Workout saved');
     _emit();
   }
 
   Timer? _toastTimer;
 
+  /// Single funnel for every toast write, so status/alert/error messages get
+  /// the same auto-clear behaviour as [showMessage] and cannot leave a stale
+  /// timer that clears a newer toast.
+  void _setToast(String? message) {
+    _toastTimer?.cancel();
+    _toast = message;
+    if (message != null) {
+      _toastTimer = Timer(const Duration(seconds: 4), clearToast);
+    }
+  }
+
   void showMessage(String message) {
     tap();
-    _toast = message;
-    _toastTimer?.cancel();
-    _toastTimer = Timer(const Duration(seconds: 4), clearToast);
+    _setToast(message);
     _emit();
   }
 

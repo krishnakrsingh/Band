@@ -367,7 +367,7 @@ ignore HR-history indices `0x0d`/`0x0e`; always `stopHr()` after streaming.
 | TC-PUSH-07 | SMS permission path. | `RECEIVE_SMS` grant requested from Dart; receiver only checks `hasExtra("pdus")`; no SMS text enters the app. On Android 13+ grant behaves as documented in `PUSH_IMPLEMENTATION.md`. |
 | TC-PUSH-08 | Reboot device (H7). | `BootReceiver` calls `requestRebind`; listener reconnects without user action. |
 | TC-PUSH-09 | Run on Windows/Chrome/Edge targets. | `PushApi` methods are graceful no-ops — no crash, no MissingPluginException in logs. |
-
+> Known gap: the vendor haptic bridge is installed and compiled, but an on-wrist buzz has not been observed; the app does not claim delivery.
 > Known gap: the native haptic bridge is `NoOp` until the vendor AAR transport is
 > wired (`docs/PUSH_IMPLEMENTATION.md`). TC-PUSH-04's physical buzz is therefore
 > expected to **fail until that seam is implemented** — track as a known gap,
