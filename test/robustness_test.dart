@@ -13,6 +13,7 @@ import 'package:h59/data_features.dart';
 import 'package:h59/persistence.dart';
 import 'package:h59/protocol.dart';
 import 'package:h59/features.dart';
+import 'package:h59/models.dart';
 import 'package:h59/screens.dart';
 import 'package:h59/store.dart';
 
@@ -296,6 +297,40 @@ void main() {
 
     expect(exported, isNotNull);
     expect(exported, contains('4321'));
+  });
+
+  testWidgets('sleep detail renders a stage bar graph with time axis',
+      (WidgetTester tester) async {
+    final source = ThrowingSource();
+    final store = AppStore(source: source, demo: false);
+    addTearDown(store.dispose);
+    store.setSyncIntervalMinutes(0);
+    store.vitals.sleep = <SleepSession>[
+      SleepSession(
+        start: DateTime(2026, 11, 25, 23),
+        end: DateTime(2026, 11, 26, 7),
+        totalMinutes: 480,
+        deepMinutes: 90,
+        remMinutes: 100,
+        stages: const <SleepStageSlice>[
+          SleepStageSlice(stage: 'light', startMinute: 0, minutes: 120),
+          SleepStageSlice(stage: 'deep', startMinute: 120, minutes: 90),
+          SleepStageSlice(stage: 'rem', startMinute: 210, minutes: 100),
+          SleepStageSlice(stage: 'awake', startMinute: 310, minutes: 10),
+          SleepStageSlice(stage: 'light', startMinute: 320, minutes: 160),
+        ],
+      ),
+    ];
+
+    await tester.binding.setSurfaceSize(const Size(400, 1800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(CupertinoApp(
+      home: SleepDetailScreen(store: store),
+    ));
+
+    expect(find.text('Sleep stages through the night'), findsOneWidget);
+    expect(find.byType(CustomPaint), findsWidgets);
+    expect(find.text('1h 30m'), findsWidgets); // Deep slice in the legend
   });
 
   testWidgets('detail screen never labels a cached HR as live',

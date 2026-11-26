@@ -740,9 +740,15 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
                         Text(_hm(session.start.hour, session.start.minute),
                             style: IosType.caption.copyWith(
                                 color: IosColor.secondary(context))),
-                        Text('Sleep stages through the night',
+                        Flexible(
+                          child: Text(
+                            'Sleep stages through the night',
+                            textAlign: TextAlign.center,
+                            overflow: TextOverflow.ellipsis,
                             style: IosType.caption.copyWith(
-                                color: IosColor.tertiary(context))),
+                                color: IosColor.tertiary(context)),
+                          ),
+                        ),
                         Text(_hm(session.end.hour, session.end.minute),
                             style: IosType.caption.copyWith(
                                 color: IosColor.secondary(context))),
