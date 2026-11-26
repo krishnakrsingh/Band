@@ -294,7 +294,7 @@ client, `device_features.dart`, or `push.dart`. See §14.
 | TC-DTL-05 | `AlarmsScreen` (`alarms`) | Add, edit, delete an alarm with repeat days. | Alarm appears, edits persist in list, delete removes it; repeat days shown correctly. |
 | TC-DTL-06 | `VitalsDetailScreen` (`vitals`) | Open; cycle on-demand HR / SpO₂ / BP / stress selectors; also temperature, body battery, UV, glucose. | Start/stop measure flows work; real readings appear when band worn; **temperature/body-battery/UV/glucose are UI-only with data mapping pending** (`FEATURE_COVERAGE.md`) — must show muted dash, not a fake number. |
 | TC-DTL-07 | `FindBandScreen` (`find`) | Tap "Find band" connected / disconnected. | Connected: haptic burst on band, label "Locating…" then resets. Disconnected: graceful message/no crash. |
-| TC-DTL-08 | `DataScreen` (`data`) | Open. | Stubs for Health Connect and Strava show "not connected" — no crash, no false connection claim. |
+| TC-DTL-08 | `DataScreen` (`data`) | Open. | Health Connect export button and Strava "not connected" stub show "not connected" — no crash, no false connection claim. |
 | TC-DTL-09 | `DeviceSettingsScreen` (`device`) | Adjust HR interval, reminders, brightness, touch, power controls; apply. | Frames built/sent when band connected; sliders and Apply buttons respond; no crash when disconnected. |
 | TC-DTL-10 | `AiInsightsScreen` (`ai`) | Open with AI off; then opt in with invalid key; then with no network. | Off: prompt blocked / no analysis. Invalid key: "AI unavailable — check API key", app stays live. Offline: "no network connection". Reports list shows saved history. |
 | TC-DTL-11 | `DataManagementScreen` (`datamgmt`) | Export JSON, Export CSV, Import JSON (valid, malformed, wrong version), clear. | Files produced with stamped names; valid import rebuilds data; malformed import shows warning/skips records without crash; report history visible. |
@@ -454,7 +454,7 @@ DEFECTS
 [ ] No open P0 (fabricated data, crash, data loss, privacy leak)
 [ ] No open P1 (BLE/haptic/sync failure on supported hardware)
 [ ] Known gaps documented: haptic bridge delivery unverified, invalid Gemini key,
-    OTA/watchface stubs, Health Connect/Strava stubs, temperature/UV/glucose
+    OTA/watchface unverified, Health Connect wired but unverified, Strava stub, temperature/UV/glucose
     data mapping pending, ECG/social features not implemented
 [ ] QA sign-off: ____________________   Date: ____________
 ```

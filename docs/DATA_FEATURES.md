@@ -105,7 +105,7 @@ final history = store.history; // newest first, capped at maxHistory (20)
 - `SavedAiReport` wraps a `HealthReport` with its own `savedAt` (UTC) and has a
   strict reader that refuses incomplete blobs.
 - `AiReportStorage` is a tiny interface (`load`/`save`/`clear`). The default
-  `MemoryAiReportStorage` is the no-op durable implementation; inject
+  `MemoryAiReportStorage` is the in-memory fallback; the app injects `SharedPreferencesAiReportStorage`; inject
   `SharedPreferencesAiReportStorage` for real survival across restarts. It uses
   a dedicated `h59.aiReports` key so it cannot clash with `AppPersistence`'s
   `h59.settings` / `h59.health`. `AppPersistence` has no generic blob API and

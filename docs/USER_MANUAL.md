@@ -25,8 +25,8 @@ display, so this phone app is where every reading, chart and control lives.
 The app:
 
 - connects to the band over Bluetooth Low Energy (BLE) **[WORKS]**;
-- shows live heart rate and band battery while connected **[WORKS]**;
-- syncs heart-rate history, steps, sleep and SpO₂ from the band **[PARTIAL — see
+- syncs heart-rate history, steps, sleep and SpO2 from the band **[WORKS on hardware]**;
+
   §16]**;
 - charts those metrics on Today and Insights **[WORKS]**;
 - exposes controls for alarms, sport sessions, sleep stages, vitals, device
@@ -122,11 +122,11 @@ Tap **Sync** on Today, Insights, Band or the Vitals/Sleep detail screens, or
 
 ### 3.4 Find the band
 
-**Track → Explore → Find band.** Tap **Find band** for a pulsing-ring animation
-and a phone haptic. The message says *"Locate signal sent to the band"* when
-connected, but in this build no locate frame is actually sent from this screen
-**[PARTIAL]**. The phone vibration is real. A verified locate frame exists in the
-device-control layer but is not wired to the transport in this build.
+**Track ? Explore ? Find band.** Tap **Find band** for a pulsing-ring animation
+and a phone haptic. When connected the app sends a verified locate frame and
+says *"Locate signal sent to the band"* only if the GATT write was accepted;
+when offline it says only the phone haptic fired.
+
 
 ---
 
@@ -149,11 +149,10 @@ Connecting** followed by **Sync / Syncing**.
   sleep"*) plus a 7-day step bar chart with a goal line and day letters.
 - **Quick actions**
   - **Insights** — switches to the Insights tab.
-  - **Reminders** — switches to the Settings tab.
-  - **Focus** — opens a dialog describing a 25-minute focus session; **Start**
-runs a real 25-minute timer with Start and Stop
-    silencing is implemented]**.
-  - **Workout** — shows a "Workout saved" toast **[STUB — no entry is recorded]**.
+  - **Focus** � opens a dialog that starts a real 25-minute local timer with Stop.
+    It does not mute notifications or control the band.
+
+  - **Workout** � opens the Sport screen; stopping a session writes a real Track entry.
 - A centred footer shows the last-sync time, e.g. *"Synced 12 min ago"* or
   *"Never synced"*.
 
@@ -161,10 +160,9 @@ runs a real 25-minute timer with Start and Stop
 
 Top-right nav action: **Sync**.
 
-- **Metric segmented control**: Heart / Steps / Sleep / SpO₂.
-- **Range segmented control**: D / W / M. **[PARTIAL — the control changes the
-  x-axis labels, but the underlying series is the same stored data; there is no
-  separate day/week/month aggregation.]**
+- **Range segmented control**: D / W / M. Each selects a different slice of the same
+  recorded series; labels are generic because HR samples carry no per-point clock.
+
 - A trend chart, a big average figure, and a **Statistics** section with
   Average, Highest, Lowest and Total.
 - An **Insight** card with a generic plain-language sentence.
@@ -177,12 +175,10 @@ Top-right nav action: **Sync**.
 ### 4.3 Track
 
 Three groups:
+- **Add data** � Workout, Sleep, Water, Mindfulness. Each writes a real, persisted manual
+  entry through the Track logging flow; no sample is fabricated.
+- **Recent entries** � real entries you logged; no illustrative rows.
 
-- **Add data** — Workout, Sleep, Water, Mindfulness. All four currently do the
-  same thing: show a "Workout saved" toast **[STUB — no entries are stored]**.
-- **Recent entries** — illustrative rows (Evening walk, Sleep, Resting heart
-  rate). The Sleep and resting-HR values come from the store; the walk row is a
-  fixed example.
 - **Explore** — pushes dedicated screens:
   - **Sleep detail** (§9)
   - **Sport** (§8)

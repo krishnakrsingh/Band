@@ -229,7 +229,7 @@ void setHaptics(bool v) {
   _emit();
 }
 // ...same pattern for saveAutoSync, saveHrAlerts, saveReminders,
-//    saveQuietHours, saveAppearance.
+//    saveQuietHours.
 
 void finishOnboarding() {
   _onboarded = true;
