@@ -1,77 +1,116 @@
-# H59 — Flutter companion app
+# H59 — Flutter companion app (current state)
 
-Apple-inspired, **borderless** companion app for the H59 / Colmi / QWatch Pro
-fitness band. White canvas, black buttons and text, colour reserved for data.
+A Flutter companion for the screenless **H59 / Colmi / QWatch Pro** fitness band.
+It talks to the band over real BLE, decodes the recovered wire protocol, and
+shows health data on a borderless white canvas: **black text and buttons,
+colour reserved for health data** (`lib/main.dart:64-87`, `lib/ui.dart:8-9`,
+`lib/theme.dart:16-60`). The app is Android-only in practice; the native
+plugins are registered in
+`android/app/src/main/kotlin/com/h59/h59/MainActivity.kt:11-39`.
 
-## Start here
+**Size:** 19 Dart files in `lib/`, 11 test files in `test/`.
+`flutter test --no-pub` runs **115 tests, all passing**;
+`flutter analyze --no-pub` reports **no issues** (verified 26 Nov 2026).
 
-- [USER_MANUAL.md](docs/USER_MANUAL.md) — every screen and flow, with honest `[WORKS]` / `[PARTIAL]` / `[STUB]` labels.
-- [ARCHITECTURE.md](docs/ARCHITECTURE.md) — layers, class map, sequence diagrams.
-- [API_REFERENCE.md](docs/API_REFERENCE.md) — every public Dart class.
-- [PRODUCT.md](docs/PRODUCT.md) — flows and original feature inventory.
-- [FEATURE_PARITY.md](docs/FEATURE_PARITY.md) / [FEATURE_COVERAGE.md](docs/FEATURE_COVERAGE.md) — parity target and where each feature lives.
-- [UI_STRATEGY.md](docs/UI_STRATEGY.md) — the design spec (borderless white/black).
-- [TEST_PLAN.md](docs/TEST_PLAN.md) — QA matrix and missing tests.
-- [ROADMAP.md](docs/ROADMAP.md) — M0–M11 remaining work.
-- [HARDWARE_GATE.md](docs/HARDWARE_GATE.md) — **partial pass**: core telemetry verified on the S25; live HR lock, spot measures, haptics and OTA still pending.
+## Honest status (26 Nov 2026)
 
-## Reverse-engineering sources (all local)
+The real hardware evidence lives in **[docs/HARDWARE_GATE.md](docs/HARDWARE_GATE.md)**,
+not in this README. Its captured bytes are golden fixtures in
+`test/hardware_golden_test.dart:15-91`.
 
-`RE_H59_PROTOCOL.md` (old working app's JS bundle), `RE_VENDOR_SDK.md`
-(vendor AAR + sample), `RE_QWATCH_PROTOCOL.md` (QWatch Pro APK via REA/jadx),
-`RE_SDK_PDF.md`, `PORT_OPENH59.md` (OpenH59 `band.py` → Dart).
+- **Hardware-verified on the S25:** connect/GATT, capability response, HR
+  history, steps + calories, stress, HRV, sleep decode, battery, SPP routing,
+  persistence, and cached-vitals UI (`docs/HARDWARE_GATE.md:35-54,56-76,112-114`).
+- **Implemented but unverified on wrist:** optical live-HR lock
+  (`lib/ble.dart:22-45,483-494`), on-demand SpO₂/BP/stress/HRV measurement
+  (`lib/ble.dart:649-698`), notification/call/SMS → band haptics
+  (`lib/push.dart:171-180`, `lib/main.dart:132-135`), OTA/DFU and watchface
+  transfer (`lib/device_features.dart:780-1140`,
+  `android/app/src/main/kotlin/com/h59/h59/ota/DfuPlugin.kt:43`,
+  `android/app/src/main/kotlin/com/h59/h59/watchface/WatchfacePlugin.kt:38`),
+  and 24 h SpO₂ history (`docs/HARDWARE_GATE.md:97-102`).
+- **Gemini health report needs a valid, API-enabled key**; with no key the
+  client fails explicitly instead of inventing a report (`lib/ai.dart:315-327`,
+  `lib/ai.dart:553-562`).
+- **Not implemented in this build:** Strava sign-in (the button says so,
+  `lib/features.dart:2528-2546`), ECG acquisition — only the guide/UI exists
+  and the default control throws `UnsupportedError` (`lib/ecg.dart:54-55,251-284`,
+  reached from `lib/features.dart:521-527`), and social/prayer/community content
+  (no implementation in `lib/`).
 
-Critiques that drove the latest fixes: `CRITIQUE_UI.md`, `CRITIQUE_CODE.md`,
-`CRITIQUE_PROTOCOL.md`, `CRITIQUE_FEATURES.md`, `CRITIQUE_PRIVACY.md`,
-`CRITIQUE_BUILD.md`. Work logs: `WORK_*.md`.
+See [docs/FEATURE_COVERAGE.md](docs/FEATURE_COVERAGE.md) for the full
+feature-by-feature status table and [docs/ROADMAP.md](docs/ROADMAP.md) for
+historical remaining-work planning.
 
-## Layout
+## Build and test
 
-```
-lib/
-  main.dart           app, theme, tab shell, routing
-  theme.dart          design tokens
-  ui.dart             borderless primitives + custom charts
-  models.dart         Vitals / DayRecord / SleepSession
-  store.dart          single state holder
-  screens.dart        Today, Insights, Track, Band, Settings, detail
-  onboarding.dart     first-run flow
-  ble.dart            real BLE transport (NUS + SPP/bc)
-  protocol.dart       exact OpenH59 wire protocol + parsers
-  push.dart           notification/call/SMS metadata bridge
-  persistence.dart    settings + vitals cache
-  ai.dart             opt-in Gemini 3 health report
-  logging.dart        real manual entries
-  ecg.dart            ECG UI + honest risk states
-  gps_tracking.dart   GPS maths + TCX
-  features.dart       10+ feature screens
-  device_features.dart device controls, OTA, watchfaces
-  data_features.dart  export/import, AI report history
-assets/fonts/InterVariable.ttf
-docs/                 all documentation
-```
-
-## Build
-
-Verified toolchain: Flutter **3.35.7**, Dart 3.9.2, Gradle 8.12 (local cache),
-AGP 8.9.1, JDK 17 configured via `flutter config --jdk-dir`.
+Verified toolchain: **Flutter 3.35.7** (Dart 3.9.2) and **JDK 17**
+(`java -version` reports OpenJDK 17.0.21 here). The Android build uses the
+Gradle wrapper (8.12) and the vendored SDK AAR at
+`android/app/libs/qring_sdk_1.0.0.60.aar` — both are required build inputs.
 
 ```powershell
-$env:Path = 'C:\src\flutter\bin;' + $env:Path
 flutter pub get
-flutter analyze
-flutter test
+flutter analyze --no-pub
+flutter test --no-pub
 flutter build apk --debug
+```
+
+Install on a connected device (use the serial from `adb devices`; the hardware
+gate used `RZGL325K28P`):
+
+```powershell
+adb devices
 adb -s <device> install -r build\app\outputs\flutter-apk\app-debug.apk
 ```
 
-## Honest status
+Force-stop the vendor app before testing — it holds the band's GATT
+connection. The exact session commands are in `docs/HARDWARE_GATE.md:20-31`.
 
-The UI direction is met and verified on-screen. The protocol layer is a tested
-port of a working client. Core telemetry was verified on the S25 on 26 Nov (steps, HR history, sleep,
-stress, HRV, battery). Live optical HR lock, spot measurements, on-wrist haptics
-and OTA/watchface remain unverified; see `HARDWARE_GATE.md`. Several features remain stubs — see `CRITIQUE_FEATURES.md` and
-`FEATURE_COVERAGE.md` — including ECG acquisition, native OTA/watchface
-transfer, Health Connect, Strava, call answer/reject, GPS foreground service,
-and social/prayer content. Do not describe the app as "working with the band"
-until `HARDWARE_GATE.md` passes.
+## Configure GEMINI_API_KEY
+
+Two supported paths (both feed `AiConfig`, `lib/ai.dart:129-152`):
+
+1. **Build-time dart-define:**
+   `flutter run --dart-define=GEMINI_API_KEY=<key>` or
+   `flutter build apk --debug --dart-define=GEMINI_API_KEY=<key>`
+   (`lib/ai.dart:149`).
+2. **On the device:** Settings/Data → "Gemini API key" (`lib/features.dart:2550-2555`);
+   the dialog stores it through `AppPersistence.saveApiKey`
+   (`lib/features.dart:2286-2325`, `lib/persistence.dart:290,315`) and startup
+   copies it into `AiConfig` (`lib/main.dart:61-62`).
+
+Nothing is sent until the user switches **Enable AI insights** on
+(`lib/features.dart:2725-2735`, `lib/ai.dart:315-320`). The default model is
+`gemini-3-flash` (`lib/ai.dart:130`); the key travels in the
+`x-goog-api-key` header, never in a URL (`lib/ai.dart:339-347`), and the app
+declares `INTERNET` permission for this opt-in path
+(`android/app/src/main/AndroidManifest.xml:2-3`). See
+[docs/AI_INTEGRATION.md](docs/AI_INTEGRATION.md) for the full contract.
+
+## Charts and visual language
+
+Charts are **bar graphs**, not smooth interpolations: sleep stages are drawn as
+coloured horizontal/level bars from real stage slices
+(`lib/features.dart:719,880-929`); HR, SpO₂, stress and HRV trends use
+`BarChart`, one bar per real sample with an honest empty state
+(`lib/ui.dart:384-479`, `lib/features.dart:440-459`, `lib/screens.dart:531-537,1449`).
+Steps use rounded bars with a dashed goal line (`lib/ui.dart:549-610`); metric
+tiles have small `SparkBars` (`lib/ui.dart:265-292`). A line-chart primitive
+still exists (`lib/ui.dart:333`) and is used only for the activity-rings step
+trend (`lib/features.dart:2973-2985`).
+
+## Current-state documentation
+
+- [USER_MANUAL.md](docs/USER_MANUAL.md) — every shipped screen and flow.
+- [ARCHITECTURE.md](docs/ARCHITECTURE.md) — layers, class map, data flow, native bridges.
+- [API_REFERENCE.md](docs/API_REFERENCE.md) — public Dart API index.
+- [TEST_PLAN.md](docs/TEST_PLAN.md) — what the 115 tests cover and what still needs hardware.
+- [PERSISTENCE.md](docs/PERSISTENCE.md) — on-disk keys, schema, cache, retention.
+- [DATA_FEATURES.md](docs/DATA_FEATURES.md) — export/import, Health Connect, report cache.
+- [AI_INTEGRATION.md](docs/AI_INTEGRATION.md) — opt-in Gemini contract and failures.
+- [FEATURE_COVERAGE.md](docs/FEATURE_COVERAGE.md) — status of every feature family.
+
+The reverse-engineering notes (`docs/RE_*.md`), critiques, reviews, work logs,
+`docs/HARDWARE_GATE.md`, and `docs/ROADMAP.md` are **historical records** and
+may describe older states; they are kept as evidence and are not rewritten here.
