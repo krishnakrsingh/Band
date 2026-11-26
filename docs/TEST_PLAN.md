@@ -37,6 +37,8 @@ Release sign-off requires **all** of the following:
 
 1. `flutter test` → 114 passing across 11 files (current baseline, §4).
 
+2. `flutter analyze` — no issues found.
+
 3. §6 manual scripts executed on the emulator **and** §7 hardware matrix on the
 
    physical Galaxy S25 with a worn band.
@@ -283,7 +285,7 @@ adb shell svc bluetooth enable
 
 Verified with `flutter test` on 2026-11-23: **All tests passed! (114 across 11 files)**.
 
-Distribution: `11 test files (114 tests total), `data_features_test.dart = 16,
+Distribution: 11 test files, 114 tests total — `protocol_test.dart` = 24, `data_features_test.dart` = 16, plus 9 other suites.
 
 `widget_test.dart` = 1.
 
@@ -359,13 +361,14 @@ Distribution: `11 test files (114 tests total), `data_features_test.dart = 16,
 
 
 
-### 4.3 `test/data_features_test.dart` — 15 tests
+### 4.3 `test/data_features_test.dart` — 16 tests
 
 
 
 | Group | Test | What it covers |
 
 |---|---|---|
+| AiSummaryBuilder | `samplesFromVitals includes every family the AI prompt claims to send` | SpO₂/stress/HRV/BP maps and prompt contents |
 
 | HealthExporter | `JSON carries schema, marker and UTC timestamps` | `schemaVersion`, `kind`, ISO-8601 `Z` stamps for days/sleep. |
 
@@ -724,7 +727,6 @@ ignore HR-history indices `0x0d`/`0x0e`; always `stopHr()` after streaming.
 > Known gap: the vendor haptic bridge is installed and compiled, but an on-wrist buzz has not been observed; the app does not claim delivery.
 
 
-> not a regression. The Dart-side toast/metadata flow must still pass.
 
 
 
@@ -792,11 +794,12 @@ ignore HR-history indices `0x0d`/`0x0e`; always `stopHr()` after streaming.
 
 |---|---|---|
 
-[ ] TC-UI-01..05 white-canvas checks
 
 | TC-UI-04 | Toggle theme while on each detail screen. | Charts/labels recolour without layout break; no stale light widgets. |
 
 | TC-UI-05 | Large text (`font_scale 1.3`) + long device names. | No text truncation/overflow in tiles, status cards, alerts. |
+
+[ ] TC-UI-01..05 white-canvas checks
 
 
 
@@ -886,7 +889,6 @@ PERMISSIONS / PRIVACY / AI
 
 VISUAL / A11Y
 
-[ ] TC-UI-01..05 white-canvas checks
 
 [ ] TC-A11Y-01..05 tap targets, TalkBack, colour independence
 
