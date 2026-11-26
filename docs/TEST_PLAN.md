@@ -171,7 +171,7 @@ emulator-5554          device product:sdk_gphone64_x86_64 model:sdk_gphone64_x86
 
 > on-wrist haptics and OTA/watchface remain unverified; reattach the phone
 
-> before ↗2/↗8 can be fully signed off.
+> before §7/§8 can be fully signed off.
 
 
 ### 3.2 Exact commands (PowerShell)
