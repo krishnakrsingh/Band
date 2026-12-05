@@ -1,3 +1,25 @@
+/// One real reading with its real timestamp. `value==0` means "no reading"
+/// when used as a gap placeholder; never fabricated. Per-point timing.
+class TimedReading {
+  const TimedReading({required this.value, required this.time});
+  final int value;
+  final DateTime time;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'value': value,
+        'time': time.toIso8601String(),
+      };
+
+  static TimedReading? fromJson(Map<String, dynamic> json) {
+    final v = json['value'];
+    final t = json['time'];
+    if (v is! num) return null;
+    final parsed = t is String ? DateTime.tryParse(t) : null;
+    if (parsed == null) return null;
+    return TimedReading(value: v.round(), time: parsed);
+  }
+}
+
 class DayRecord {
   final DateTime date;
   final int steps;
@@ -64,6 +86,40 @@ class SleepSession {
     }
     return (totalMinutes - deepMinutes - remMinutes).clamp(0, totalMinutes);
   }
+
+  /// Awake minutes reported inside [totalMinutes]. Summed from the real
+  /// `awake` stage slices when the firmware supplied them; 0 otherwise —
+  /// never fabricated. The band's stage-5 awake time is NOT discarded.
+  int get awakeMinutes {
+    if (stages.isEmpty) return 0;
+    return stages
+        .where((s) => s.stage == 'awake')
+        .fold<int>(0, (sum, s) => sum + s.minutes);
+  }
+
+  /// Time actually asleep (total minus awake), clamped. Matches the sleep
+  /// efficiency numerator; `totalMinutes` alone counts awake time as sleep.
+  int get asleepMinutes => (totalMinutes - awakeMinutes).clamp(0, totalMinutes);
+
+  /// CLEARLY-LABELED DERIVED sleep score (0..100), NOT band-reported. The band
+  /// sends no score; this is computed only from real recorded data and is null
+  /// when there is no session. Always shown with [sleepScoreIsDerived]=true.
+  /// No invented values: missing stages just don't contribute.
+  int? get sleepScore {
+    if (totalMinutes <= 0) return null;
+    final t = totalMinutes.toDouble();
+    // duration vs 8h (max 50) + efficiency (max 30) + deep/rem share (max 20)
+    final durationScore = (t / 480.0 * 50.0).clamp(0.0, 50.0);
+    final efficiencyScore =
+        (asleepMinutes.toDouble() / t * 30.0).clamp(0.0, 30.0);
+    final stageScore =
+        (((deepMinutes + remMinutes).toDouble() / t) * 40.0).clamp(0.0, 20.0);
+    return (durationScore + efficiencyScore + stageScore).round().clamp(0, 100);
+  }
+
+  /// This score is derived in-app, never a band-reported metric.
+  bool get sleepScoreIsDerived => true;
+
   String get durationLabel =>
       '${totalMinutes ~/ 60}h ${totalMinutes % 60}m';
 }
@@ -108,6 +164,23 @@ class Vitals {
   /// Hourly SpO2 maxima decoded from the bc 0x2A history. Empty until the band
   /// actually sends the series — never filled with spot values or estimates.
   List<int> spo2Series;
+
+  /// Hourly SpO2 minima (real bc-0x2A second byte; previously dropped).
+  List<int> spo2MinSeries;
+
+  /// Real hour 0..23 per [spo2Series]/[spo2MinSeries] entry; nothing invented.
+  List<int> spo2HourKeys;
+
+  /// No-compaction full-day hourly arrays (24 incl. empty `0`); honest;
+  /// persisted; parallel. Existing `spo2Series`/`spo2MinSeries` preserved.
+  List<int> spo2SeriesWithGaps;
+  List<int> spo2MinSeriesWithGaps;
+
+  /// Real 30-min slot index per [stressSamples] entry (cmd 55), if known.
+  List<int> stressSlots;
+
+  /// Real 30-min slot index per [hrvSamples] entry (cmd 57), if known.
+  List<int> hrvSlots;
   int? latestRriMs;
 
   /// 30-minute HRV history from cmd 57 (values in ms).
@@ -115,6 +188,27 @@ class Vitals {
 
   /// 30-minute stress history from cmd 55.
   List<int> stressSamples;
+
+  /// Real timestamped heart-rate samples (5-min history + live), per-point
+  /// time preserved; no reconstructed spacing; no invented samples. Today
+  /// history + live; see [dayHr] for past days. `hrHistory` retained for
+  /// back-compat; `hrSamples` is the truth for time-correct graphs.
+  List<TimedReading> hrSamples;
+
+  /// Best-effort staged sleep from raw cmd-13 (`parseCmd13Sleep`), separate
+  /// from bc-0x27 [sleep]; clearly-labeled + hardware-unverified; no recovered
+  /// `ReadSleepDetailsReq`/`SleepNewProtoResp`; nothing invented.
+  List<SleepSession> cmd13Sleep;
+
+  /// Real live cmd-105 samples (separate from [hrSamples] history + [hrHistory]);
+  /// real `DateTime.now()` at arrival; no fabricated spacing; never merged into
+  /// history without honesty. Empty when no live stream.
+  List<TimedReading> liveHr;
+
+  /// Past-day heart-rate history keyed by local midnight of that day.
+  /// Real cmd-21 `day` pulls; empty when never requested. Today lives in
+  /// [hrHistory]; this keeps yesterday/weeks-ago WITHOUT inventing samples.
+  Map<DateTime, List<int>> dayHr;
 
   /// On-demand spot results. 0 means "no reading" — never a fabricated value.
   int stress;
@@ -130,6 +224,9 @@ class Vitals {
     this.charging = false,
     this.lastSyncAt,
     List<int>? hrHistory,
+    List<TimedReading>? hrSamples,
+    List<TimedReading>? liveHr,
+    List<SleepSession>? cmd13Sleep,
     List<DayRecord>? days,
     List<SleepSession>? sleep,
     this.deviceName = 'Unknown band',
@@ -137,19 +234,36 @@ class Vitals {
     this.restingHr = 0,
     this.spo2 = 0,
     List<int>? spo2Series,
+    List<int>? spo2MinSeries,
+    List<int>? spo2HourKeys,
+    List<int>? spo2SeriesWithGaps,
+    List<int>? spo2MinSeriesWithGaps,
     List<int>? hrvSamples,
     List<int>? stressSamples,
+    List<int>? stressSlots,
+    List<int>? hrvSlots,
+    Map<DateTime, List<int>>? dayHr,
     this.stress = 0,
     this.hrvSpot = 0,
     this.bpSystolic = 0,
     this.bpDiastolic = 0,
     this.bpHeartRate = 0,
   })  : hrHistory = hrHistory ?? <int>[],
+        hrSamples = hrSamples ?? <TimedReading>[],
+        liveHr = liveHr ?? <TimedReading>[],
+        cmd13Sleep = cmd13Sleep ?? <SleepSession>[],
         days = days ?? <DayRecord>[],
         sleep = sleep ?? <SleepSession>[],
         spo2Series = spo2Series ?? <int>[],
+        spo2MinSeries = spo2MinSeries ?? <int>[],
+        spo2HourKeys = spo2HourKeys ?? <int>[],
+        spo2SeriesWithGaps = spo2SeriesWithGaps ?? <int>[],
+        spo2MinSeriesWithGaps = spo2MinSeriesWithGaps ?? <int>[],
         hrvSamples = hrvSamples ?? <int>[],
-        stressSamples = stressSamples ?? <int>[];
+        stressSamples = stressSamples ?? <int>[],
+        stressSlots = stressSlots ?? <int>[],
+        hrvSlots = hrvSlots ?? <int>[],
+        dayHr = dayHr ?? <DateTime, List<int>>{};
 
   SleepSession? get lastSleep => sleep.isEmpty ? null : sleep.last;
 

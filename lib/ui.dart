@@ -390,12 +390,28 @@ class BarChart extends StatelessWidget {
     required this.color,
     this.height = 150,
     this.labels,
+    this.times,
+    this.showValueTime = false,
+    this.fixedMin,
+    this.fixedMax,
   });
 
   final List<double> values;
   final Color color;
   final double height;
   final List<String>? labels;
+
+  /// Real per-point timestamps parallel to [values]; when [showValueTime] is
+  /// true each bar renders its value + time. Nothing invented; null-safe.
+  final List<DateTime>? times;
+
+  /// Render per-bar value + time labels. Real data only; honest empty.
+  final bool showValueTime;
+
+  /// Optional fixed axis. When provided, bar HEIGHT encodes the absolute value
+  /// (not per-slice min/max scaling); flat series render correctly; honest.
+  final double? fixedMin;
+  final double? fixedMax;
 
   @override
   Widget build(BuildContext context) {
@@ -409,7 +425,13 @@ class BarChart extends StatelessWidget {
             children: <Widget>[
               CustomPaint(
                 size: Size.fromHeight(height),
-                painter: _SeriesBarPainter(values: values, color: color),
+                painter: _SeriesBarPainter(
+                    values: values,
+                    color: color,
+                    times: times,
+                    showValueTime: showValueTime,
+                    fixedMin: fixedMin,
+                    fixedMax: fixedMax),
               ),
               if (values.isEmpty)
                 Text('No data yet',
@@ -436,9 +458,19 @@ class BarChart extends StatelessWidget {
 }
 
 class _SeriesBarPainter extends CustomPainter {
-  _SeriesBarPainter({required this.values, required this.color});
+  _SeriesBarPainter(
+      {required this.values,
+      required this.color,
+      this.times,
+      this.showValueTime = false,
+      this.fixedMin,
+      this.fixedMax});
   final List<double> values;
   final Color color;
+  final List<DateTime>? times;
+  final bool showValueTime;
+  final double? fixedMin;
+  final double? fixedMax;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -451,8 +483,8 @@ class _SeriesBarPainter extends CustomPainter {
     }
     if (values.isEmpty) return;
 
-    final hi = values.reduce(math.max);
-    final lo = values.reduce(math.min);
+    final hi = fixedMax ?? values.reduce(math.max);
+    final lo = fixedMin ?? values.reduce(math.min);
     final range = (hi - lo).abs() < 0.001 ? 1.0 : hi - lo;
     const topPad = 14.0;
     final plot = size.height - topPad * 2;
@@ -470,12 +502,31 @@ class _SeriesBarPainter extends CustomPainter {
         ),
         Paint()..color = color,
       );
+      // Per-bar real value + real time (when supplied). Nothing invented.
+      if (showValueTime && slot >= 24.0) {
+        final vText = values[i] == values[i].roundToDouble()
+            ? values[i].toInt().toString()
+            : values[i].toStringAsFixed(1);
+        final t = (times != null && i < times!.length) ? times![i] : null;
+        final hh = t?.hour.toString().padLeft(2, '0');
+        final mm = t?.minute.toString().padLeft(2, '0');
+        final label = t == null ? vText : '$vText\n$hh:$mm';
+        final tp = TextPainter(
+          text: TextSpan(
+            text: label,
+            style: const TextStyle(fontSize: 8, color: CupertinoColors.black),
+          ),
+          textAlign: TextAlign.center,
+          textDirection: TextDirection.ltr,
+        )..layout(maxWidth: slot);
+        tp.paint(canvas, Offset(i * slot, 0));
+      }
     }
   }
 
   @override
   bool shouldRepaint(covariant _SeriesBarPainter old) =>
-      old.values != values || old.color != color;
+      old.values != values || old.color != color || old.times != times;
 }
 
 class _LinePainter extends CustomPainter {

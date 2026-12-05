@@ -50,12 +50,19 @@ per-day aggregates — steps/calories/distance, sleep stage totals, HR values,
 hourly SpO₂ maxima, 30-minute stress/HRV slots and any real BP spot.
 Timestamps for slot families are a stable ordering device anchored at
 `lastSyncAt`, explicitly not a claim about measurement time
-(`data_features.dart:527-540`); a note records that awake sleep minutes are not
-reported by this band (`:519-524`). No raw BLE bytes, device identifiers or
-profile data are read or sent (`data_features.dart:422-428`, `ai.dart:231-235`).
+(`data_features.dart:527-540`); a note distinguishes real `awake` sleep-stage
+minutes from missing stage data (`:519-524`, `lib/models.dart`
+`SleepSession.awakeMinutes`, `docs/REALNESS.md`). No raw BLE bytes, device
+identifiers or profile data are read or sent (`data_features.dart:422-428`,
+`ai.dart:231-235`).
 
-`GeminiHealthAi.buildHealthPrompt` wraps that summary in an Italian instruction
-(`ai.dart:273-305`) asking for a structured JSON object; `analyze` sets
+`GeminiHealthAi.buildHealthPrompt` wraps that summary in an **English**
+instruction (`ai.dart:273-305`) asking for a structured JSON object. The summary
+itself begins with a hardcoded Italian `_aiHeader` from `protocol.dart`
+`buildAiSummary`; `_aiHeader` no longer issues a competing output contract
+(`_systemInstruction`, `_responseSchema`, `buildHealthPrompt` are the single
+source; `_aiHeader` no longer claims "SEI UN MEDICO", no `Rispondi in italiano`,
+no `FORMATO`/`analisi_*`/HTML block). `analyze` sets
 `system_instruction`, `temperature: 0.2`, `maxOutputTokens: 2048`,
 `responseMimeType: application/json` and a response schema for
 `quick_summary`, `full_analysis` and `recommendations`

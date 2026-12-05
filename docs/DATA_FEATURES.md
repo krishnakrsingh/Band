@@ -50,8 +50,8 @@ accepts pasted JSON (`data_features.dart:1053-1100`).
   stage totals, HR/SpO₂/stress/HRV slots, BP). No BLE bytes, device id or
   profile fields are included (`:422-428`).
 - Timestamps for slot families are an **ordering device** anchored at
-  `lastSyncAt`, not a claim about measurement time (`:527-540`); a note warns
-  that awake-sleep minutes are not reported by this band (`:519-524`).
+  `lastSyncAt`, not a claim about measurement time (`:527-540`); a note distinguishes real `awake` minutes from missing stage data; `SleepSession.awakeMinutes` is summed from stage-5 slices when present
+  (`:519-524`, `lib/models.dart`, `docs/REALNESS.md`).
 - `buildAiSummary` in `protocol.dart:1313` produces the 7-day detail + older
   rollup string; the prompt is passed to `GeminiHealthAi.analyze` as `summary`
   (`data_features.dart:409-410`, `ai.dart:300-304,312`).

@@ -266,7 +266,7 @@ class TodayScreen extends StatelessWidget {
               IosRow(
                 icon: CupertinoIcons.bell,
                 title: 'Reminders',
-                subtitle: store.reminders ? 'Gentle nudges are on' : 'Currently off',
+                subtitle: store.reminders ? 'Reminders on' : 'Currently off',
                 onTap: onReminders,
                 showChevron: true,
               ),
@@ -596,7 +596,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
               IosRow(
                 icon: CupertinoIcons.sparkles,
                 title: _aiBusy ? 'Analysing…' : 'AI health report',
-                subtitle: 'Opt-in · Gemini 3 · aggregated data only',
+                subtitle: 'Opt-in — Gemini 3 — aggregated data only',
                 showChevron: true,
                 isLast: true,
                 onTap: _aiBusy ? null : () => _openAiReport(context),
@@ -929,7 +929,7 @@ class _TrackScreenState extends State<TrackScreen> {
                   icon: CupertinoIcons.moon_fill,
                   iconColor: monochrome,
                   title: 'Sleep detail',
-                  subtitle: 'Stages, timeline and score',
+                  subtitle: 'Stages, timeline, awake and totals',
                   showChevron: true,
                   onTap: () => widget.onFeature?.call('sleep')),
               IosRow(
@@ -1167,12 +1167,15 @@ class SettingsScreen extends StatelessWidget {
                   const Icon(CupertinoIcons.person_fill,
                       size: 30, color: CupertinoColors.black),
                   const SizedBox(width: IosSpace.sm),
-                  const Column(
+                  Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      Text('Krish', style: IosType.title3),
-                      SizedBox(height: 2),
-                      Text('Personal health profile',
+                      Text(store.vitals.deviceName, style: IosType.title3),
+                      const SizedBox(height: 2),
+                      Text(
+                          store.connected
+                              ? 'Connected band'
+                              : 'No profile on device',
                           style: IosType.footnote),
                     ],
                   ),
@@ -1226,9 +1229,9 @@ class SettingsScreen extends StatelessWidget {
           child: IosSection(
             title: 'Notifications',
             children: <Widget>[
-              _switchRow(context, 'Reminders', 'Gentle movement nudges',
+              _switchRow(context, 'Reminders', 'Band sedentary + drink reminders (inferred, unverified)',
                   store.reminders, store.setReminders),
-              _switchRow(context, 'Quiet hours', 'Pause nudges overnight',
+              _switchRow(context, 'Quiet hours', 'Suppress app haptics + reminders',
                   store.quietHours, store.setQuietHours, isLast: true),
             ],
           ),
@@ -1378,10 +1381,18 @@ class DetailScreen extends StatelessWidget {
     late final Color color;
     late final String value;
     late final String unit;
+    List<DateTime>? hrTimes;
 
     switch (metric) {
       case 'Heart rate':
-        values = v.hrHistory.map((e) => e.toDouble()).toList();
+        // Real timestamped samples preferred; no reconstructed spacing.
+        if (v.hrSamples.isNotEmpty) {
+          final pts = v.hrSamples.where((s) => s.value > 0).toList();
+          values = pts.map((s) => s.value.toDouble()).toList();
+          hrTimes = pts.map((s) => s.time).toList();
+        } else {
+          values = v.hrHistory.map((e) => e.toDouble()).toList();
+        }
         color = IosColor.red;
         final live = store.liveHrPhase == LiveHrPhase.locked && v.heartRate > 0;
         value = live
@@ -1446,7 +1457,15 @@ class DetailScreen extends StatelessWidget {
                           color: IosColor.secondary(context), height: 1.35),
                     )
                   else
-                    BarChart(values: values, color: color, height: 170),
+                    BarChart(
+                        values: values,
+                        color: color,
+                        height: 170,
+                        times: hrTimes,
+                        showValueTime: metric == 'Heart rate',
+                        // absolute bpm scale for HR, not per-slice scaling
+                        fixedMin: metric == 'Heart rate' ? 0 : null,
+                        fixedMax: metric == 'Heart rate' ? 220 : null),
                 ],
               ),
             ),

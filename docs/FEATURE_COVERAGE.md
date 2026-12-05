@@ -14,6 +14,14 @@ older states and are not rewritten.
 | Steps + calories (cmd 67) | Present | **Pass** (2252 steps in capture) | `lib/protocol.dart:464-472,1024`, `lib/ble.dart:606-624`; `docs/HARDWARE_GATE.md:44,90-91` |
 | Stress + HRV history (cmd 55/57) | Present | **Pass** | `lib/ble.dart:625-636`; `docs/HARDWARE_GATE.md:47` |
 | Sleep stages (bc 0x27) + bar graph | Present | **Pass (decode + UI wiring)** | `lib/protocol.dart:494-525,1039`, `lib/features.dart:719,880-929`; `docs/HARDWARE_GATE.md:45,69-71` |
+| Sleep `awakeMinutes` + stage persistence/export | Present | real stage-5; no false claim | `lib/models.dart`, `lib/data_features.dart`, `lib/persistence.dart`; `docs/REALNESS.md` |
+| `readSleepDetails` (cmd-13) | Present (recoverable-only, flagged) | NOT `ReadSleepDetailsReq`; unverified | `lib/ble.dart`, `lib/protocol.dart parseCmd13Sleep`; `docs/REALNESS.md` |
+| Sleep score | **Derived in-app**, not band-reported | `SleepSession.sleepScore`, `sleepScoreIsDerived` | `lib/models.dart`, `docs/REALNESS.md` |
+| App-side sleep goal | Present | **local, NOT `TargetSettingReq`-synced** | `lib/store.dart sleepGoalMinutes`, `lib/persistence.dart`, Sleep `_SliderRow`; `docs/REALNESS.md` |
+| Nap ingestion | **Manual only** | no recovered band-nap `sleep_lunch_protocol` | `lib/logging.dart`, Sleep; `docs/REALNESS.md` |
+| Vendor second sleep protocol | **Absent** | `SleepNewProtoResp`/`action_newSleepProtocol` not recovered; bc-0x27 + cmd-13 only | `docs/FEATURE_PARITY.md` (historical); `docs/REALNESS.md` |
+| Past-day HR + timestamped HR + no-compaction | Present | `hrSamples`, `dayHr`, `includeGaps`, `stressSlots`/`hrvSlots`, `spo2*WithGaps`; `hrHistory` back-compat | `lib/protocol.dart`, `lib/ble.dart`, `lib/models.dart`, `lib/persistence.dart`, `lib/ui.dart`; `docs/REALNESS.md` |
+| Real HR scan interval (cmd 0x16/22) | Present | persisted minutes; verified key; on-wrist unverified | `lib/store.dart`, `lib/ble.dart`, `lib/features.dart`; `docs/REALNESS.md` |
 | SpO₂ hourly history (bc 0x2A) | Present | **Partial** (parses; no 24 h capture) | `lib/ble.dart:61-69,781-786`; `docs/HARDWARE_GATE.md:46,102` |
 | Battery + charging (cmd 3) | Present | **Pass** | `lib/ble.dart:751-757`, `lib/screens.dart:990-1106`; `docs/HARDWARE_GATE.md:54,59-67` |
 | Settings + cached vitals across restart | Present | **Pass** | `lib/persistence.dart:234-438`, `lib/store.dart:29-99`; `docs/HARDWARE_GATE.md:54` |

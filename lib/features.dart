@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/cupertino.dart';
 
@@ -810,9 +811,26 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
               ),
               IosRow(
                 title: 'Sleep score',
-                value: kNoData,
-                subtitle: 'Derived score is not yet available',
-                isLast: true,
+                value:
+                    session?.sleepScore == null ? kNoData : '${session!.sleepScore}',
+                // Clearly-labeled DERIVED; the band reports no score.
+                subtitle: session?.sleepScore == null
+                    ? 'No session to score'
+                    : 'Derived in-app from real stages — not band-reported',
+              ),
+              // App-side sleep goal; local, NOT band-synced TargetSettingReq.
+              _SliderRow(
+                title: 'Sleep goal',
+                valueLabel:
+                    '${widget.store.sleepGoalMinutes ~/ 60}h ${widget.store.sleepGoalMinutes % 60}m',
+                value: widget.store.sleepGoalMinutes.toDouble(),
+                min: 60,
+                max: 1440,
+                divisions: 138,
+                subtitle:
+                    'App-side goal; not band-synced (no recovered sleep TargetSettingReq)',
+                onChanged: (v) =>
+                    widget.store.setSleepGoalMinutes(v.round()),
               ),
             ],
           ),
@@ -852,8 +870,10 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
         const SliverToBoxAdapter(
           child: _Footnote(
             'Stage bars are the band\'s recorded sequence. Awake minutes are '
-            'shown when the firmware reports them; sleep score is not reported '
-            'by this band.',
+            'shown when the firmware reports them. Sleep score is a '
+            'clearly-labeled DERIVED in-app value, not band-reported. '
+            'Naps are MANUAL only — no recovered band-nap protocol '
+            '(`sleep_lunch_protocol`) is ingested; nothing invented.',
           ),
         ),
       ],
@@ -1919,7 +1939,8 @@ class DeviceSettingsScreen extends StatefulWidget {
 }
 
 class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
-  double _hrInterval = 10;
+  // Real device-control frame builder; every wired control sends a real frame.
+  static final _control = DeviceControl();
   double _sedentaryInterval = 60;
   bool _sedentary = true;
   bool _drink = true;
@@ -1943,6 +1964,14 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
     widget.store.showMessage('$label is not available in this build');
   }
 
+  /// Send a real device-control frame; honest send-only; no silent no-op.
+  void _sendControl(Uint8List frame, String label) {
+    widget.store.tap();
+    unawaited(widget.store.sendRaw(frame).then((ok) {
+      if (ok) widget.store.showMessage('Sent: $label');
+    }));
+  }
+
   void _showTouchPicker() {
     showCupertinoModalPopup<void>(
       context: context,
@@ -1952,7 +1981,13 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
         child: _StringPickerSheet(
           options: _touchActions,
           initialIndex: _touchAction,
-          onChanged: (i) => setState(() => _touchAction = i),
+          onChanged: (i) {
+            setState(() => _touchAction = i);
+            // real cmd 0x3B inferred; appType codes are verified 0..10 but
+            // these labels are app-chosen, not vendor-readback. hardware-unverified.
+            _sendControl(
+                _control.setTouchConfig(appType: i), 'Touch configuration');
+          },
         ),
       ),
     );
@@ -1970,16 +2005,27 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
               children: <Widget>[
                 _SliderRow(
                   title: 'Measurement interval',
-                  valueLabel: '${_hrInterval.round()} s',
-                  value: _hrInterval,
+                  // MINUTES, matching cmd 0x16/22; not seconds.
+                  valueLabel: '${widget.store.hrIntervalMin} min',
+                  value: widget.store.hrIntervalMin.toDouble(),
                   min: 1,
                   max: 60,
                   divisions: 59,
-                  onChanged: (v) => setState(() => _hrInterval = v),
-                  subtitle: 'How often the band samples heart rate',
+                  // Real, persisted, applied to the band (cmd 22). Not local-only.
+                  onChanged: (v) => widget.store.setHrIntervalMin(v.round()),
+                  subtitle:
+                      'How often the band samples heart rate (written to band; on-wrist effect not hardware-verified)',
                 ),
-                IosRow(title: 'High alert', value: kNoData),
-                IosRow(title: 'Low alert', value: kNoData),
+                IosRow(
+                    title: 'High alert',
+                    value: widget.store.hrAlerts
+                        ? '${widget.store.hrHigh} bpm'
+                        : 'off'),
+                IosRow(
+                    title: 'Low alert',
+                    value: widget.store.hrAlerts
+                        ? '${widget.store.hrLow} bpm'
+                        : 'off'),
                 _SwitchRow(
                   title: 'Heart rate alerts',
                   subtitle: 'Notify me outside my usual range',
@@ -1998,7 +2044,14 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
               _SwitchRow(
                 title: 'Sedentary reminder',
                 value: _sedentary,
-                onChanged: (v) => setState(() => _sedentary = v),
+                onChanged: (v) {
+                  setState(() => _sedentary = v);
+                  _sendControl(
+                      _control.setSedentaryReminder(
+                          enabled: v,
+                          intervalMinutes: _sedentaryInterval.round()),
+                      'Sedentary reminder');
+                },
               ),
               _SliderRow(
                 title: 'Sit interval',
@@ -2013,7 +2066,11 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
                 title: 'Drink reminder',
                 subtitle: 'Gentle hydration nudges',
                 value: _drink,
-                onChanged: (v) => setState(() => _drink = v),
+                onChanged: (v) {
+                  setState(() => _drink = v);
+                  _sendControl(_control.setDrinkReminder(enabled: v),
+                      'Drink reminder');
+                },
               ),
               IosRow(
                 title: 'Drink times',
@@ -2036,7 +2093,11 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
                   min: 0,
                   max: 100,
                   divisions: 20,
-                  onChanged: (v) => setState(() => _brightness = v),
+                  onChanged: (v) {
+                    setState(() => _brightness = v);
+                    // real cmd 0x1B inferred payload; hardware-unverified
+                    _sendControl(_control.setBrightness(v.round()), 'Brightness');
+                  },
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(
@@ -2071,9 +2132,12 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
                 ),
                 _SwitchRow(
                   title: '24-hour clock on band',
-                  subtitle: 'Mirrors ${_time24h ? '24-hour' : '12-hour'} phone format',
+                  // Independent band setting; NOT mirrored from phone. real cmd 0x0A inferred.
                   value: _band24h,
-                  onChanged: (v) => setState(() => _band24h = v),
+                  onChanged: (v) {
+                    setState(() => _band24h = v);
+                    _sendControl(_control.set24Hour(v), '24-hour clock');
+                  },
                   isLast: true,
                 ),
               ],
@@ -2130,7 +2194,10 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
                 title: 'Battery saver',
                 subtitle: 'Reduces sampling and brightness',
                 value: _batterySaver,
-                onChanged: (v) => setState(() => _batterySaver = v),
+                onChanged: (v) {
+                  setState(() => _batterySaver = v);
+                  _sendControl(_control.setBatterySaver(v), 'Battery saver');
+                },
               ),
               IosRow(
                 title: 'Reboot band',
@@ -2207,8 +2274,10 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
         ),
         const SliverToBoxAdapter(
           child: _Footnote(
-            'Controls are local in this build. Values are not written to the '
-            'band until the device protocol is connected.',
+            'Heart-rate interval is written to the band (cmd 22, minutes; '
+            'verified key, on-wrist effect not hardware-verified). Other '
+            'controls on this screen are local-only; for verified/inferred '
+            'wire commands use Device control.',
           ),
         ),
       ],

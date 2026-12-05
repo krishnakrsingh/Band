@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'models.dart';
+
 /// Version of the on-disk JSON shape. Bump this when a key is removed or
 /// changes type, or when old values cannot be read with a safe fallback.
 /// Purely additive keys (read via [readInt]/[readIntList] with defaults) are
@@ -132,6 +134,7 @@ class HealthSnapshot {
     this.charging = false,
     this.lastSyncAt,
     List<int>? hrHistory,
+    List<TimedReading>? hrSamples,
     List<PersistedDay>? days,
     List<PersistedSleep>? sleep,
     this.spo2 = 0,
@@ -142,16 +145,31 @@ class HealthSnapshot {
     List<int>? hrvSamples,
     List<int>? stressSamples,
     List<int>? spo2Series,
+    List<int>? spo2MinSeries,
+    List<int>? spo2HourKeys,
+    List<int>? spo2SeriesWithGaps,
+    List<int>? spo2MinSeriesWithGaps,
+    List<int>? stressSlots,
+    List<int>? hrvSlots,
+    Map<String, List<int>>? dayHr,
     this.hrvSpot = 0,
     this.bpSystolic = 0,
     this.bpDiastolic = 0,
     this.bpHeartRate = 0,
   })  : hrHistory = hrHistory ?? const <int>[],
+        hrSamples = hrSamples ?? const <TimedReading>[],
         days = days ?? const <PersistedDay>[],
         sleep = sleep ?? const <PersistedSleep>[],
         hrvSamples = hrvSamples ?? const <int>[],
         stressSamples = stressSamples ?? const <int>[],
-        spo2Series = spo2Series ?? const <int>[];
+        spo2Series = spo2Series ?? const <int>[],
+        spo2MinSeries = spo2MinSeries ?? const <int>[],
+        spo2HourKeys = spo2HourKeys ?? const <int>[],
+        spo2SeriesWithGaps = spo2SeriesWithGaps ?? const <int>[],
+        spo2MinSeriesWithGaps = spo2MinSeriesWithGaps ?? const <int>[],
+        stressSlots = stressSlots ?? const <int>[],
+        hrvSlots = hrvSlots ?? const <int>[],
+        dayHr = dayHr ?? const <String, List<int>>{};
 
   double heartRate;
   int steps;
@@ -159,6 +177,7 @@ class HealthSnapshot {
   bool charging;
   DateTime? lastSyncAt;
   List<int> hrHistory;
+  List<TimedReading> hrSamples;
   List<PersistedDay> days;
   List<PersistedSleep> sleep;
   int spo2;
@@ -171,6 +190,16 @@ class HealthSnapshot {
 
   /// Hourly SpO2 maxima decoded from bc 0x2A. Empty means no capture yet.
   List<int> spo2Series;
+  List<int> spo2MinSeries;
+  List<int> spo2HourKeys;
+  List<int> spo2SeriesWithGaps;
+  List<int> spo2MinSeriesWithGaps;
+  List<int> stressSlots;
+  List<int> hrvSlots;
+
+  /// Past-day heart-rate history keyed by ISO-8601 local-midnight string.
+  /// Additive; empty when never pulled. Real cmd-21 `day` data only.
+  Map<String, List<int>> dayHr;
   int hrvSpot;
   int bpSystolic;
   int bpDiastolic;
@@ -184,6 +213,7 @@ class HealthSnapshot {
         'charging': charging,
         'lastSyncAt': lastSyncAt?.toIso8601String(),
         'hrHistory': hrHistory,
+        'hrSamples': hrSamples.map((e) => e.toJson()).toList(),
         'days': days.map((PersistedDay d) => d.toJson()).toList(),
         'sleep': sleep.map((PersistedSleep s) => s.toJson()).toList(),
         'spo2': spo2,
@@ -194,6 +224,13 @@ class HealthSnapshot {
         'hrvSamples': hrvSamples,
         'stressSamples': stressSamples,
         'spo2Series': spo2Series,
+        'spo2MinSeries': spo2MinSeries,
+        'spo2HourKeys': spo2HourKeys,
+        'spo2SeriesWithGaps': spo2SeriesWithGaps,
+        'spo2MinSeriesWithGaps': spo2MinSeriesWithGaps,
+        'stressSlots': stressSlots,
+        'hrvSlots': hrvSlots,
+        'dayHr': dayHr,
         'hrvSpot': hrvSpot,
         'bpSystolic': bpSystolic,
         'bpDiastolic': bpDiastolic,
@@ -207,6 +244,7 @@ class HealthSnapshot {
         charging: readBool(json, 'charging', false),
         lastSyncAt: readDate(json, 'lastSyncAt'),
         hrHistory: readIntList(json, 'hrHistory'),
+        hrSamples: readTimedReadings(json, 'hrSamples'),
         days: readDays(json, 'days'),
         sleep: readSleep(json, 'sleep'),
         spo2: readInt(json, 'spo2', 0),
@@ -217,6 +255,13 @@ class HealthSnapshot {
         hrvSamples: readIntList(json, 'hrvSamples'),
         stressSamples: readIntList(json, 'stressSamples'),
         spo2Series: readIntList(json, 'spo2Series'),
+        spo2MinSeries: readIntList(json, 'spo2MinSeries'),
+        spo2HourKeys: readIntList(json, 'spo2HourKeys'),
+        spo2SeriesWithGaps: readIntList(json, 'spo2SeriesWithGaps'),
+        spo2MinSeriesWithGaps: readIntList(json, 'spo2MinSeriesWithGaps'),
+        stressSlots: readIntList(json, 'stressSlots'),
+        hrvSlots: readIntList(json, 'hrvSlots'),
+        dayHr: readDayHr(json, 'dayHr'),
         hrvSpot: readInt(json, 'hrvSpot', 0),
         bpSystolic: readInt(json, 'bpSystolic', 0),
         bpDiastolic: readInt(json, 'bpDiastolic', 0),
@@ -274,11 +319,18 @@ class AppPersistence {
   // ---- Settings getters (synchronous; hydrated by init) -------------------
 
   int get stepGoal => readInt(_settings, 'stepGoal', 10000);
+
+  /// App-side sleep goal minutes (local; NOT band-synced `TargetSettingReq`).
+  int get sleepGoalMinutes => readInt(_settings, 'sleepGoalMinutes', 480);
   bool get haptics => readBool(_settings, 'haptics', true);
   bool get autoSync => readBool(_settings, 'autoSync', true);
   /// Minutes between automatic health syncs while connected. 0 = manual only.
   int get syncIntervalMinutes =>
       readInt(_settings, 'syncIntervalMinutes', 15);
+
+  /// Band-side heart-rate sampling interval in MINUTES (cmd 0x16/22).
+  /// Default 5; persisted and re-applied on connect. Clamped by the store.
+  int get hrIntervalMin => readInt(_settings, 'hrIntervalMin', 5);
   /// 0 = forever, otherwise days of history to keep.
   int get retentionDays => readInt(_settings, 'retentionDays', 0);
   bool get hrAlerts => readBool(_settings, 'hrAlerts', false);
@@ -300,10 +352,14 @@ class AppPersistence {
   // ---- Settings setters (best-effort disk write) --------------------------
 
   Future<void> saveStepGoal(int value) => _saveSetting('stepGoal', value);
+  Future<void> saveSleepGoalMinutes(int value) =>
+      _saveSetting('sleepGoalMinutes', value);
   Future<void> saveHaptics(bool value) => _saveSetting('haptics', value);
   Future<void> saveAutoSync(bool value) => _saveSetting('autoSync', value);
   Future<void> saveSyncIntervalMinutes(int value) =>
       _saveSetting('syncIntervalMinutes', value);
+  Future<void> saveHrIntervalMin(int value) =>
+      _saveSetting('hrIntervalMin', value);
   Future<void> saveRetentionDays(int value) =>
       _saveSetting('retentionDays', value);
   Future<void> saveHrAlerts(bool value) => _saveSetting('hrAlerts', value);
@@ -478,6 +534,31 @@ DateTime? readDate(Map<String, dynamic> json, String key) {
   final value = json[key];
   if (value is String) return DateTime.tryParse(value);
   return null;
+}
+
+/// Reads `List<TimedReading>`; malformed rows skipped, never fabricated.
+List<TimedReading> readTimedReadings(Map<String, dynamic> json, String key) {
+  final value = json[key];
+  if (value is! List) return const <TimedReading>[];
+  return value
+      .whereType<Map<String, dynamic>>()
+      .map(TimedReading.fromJson)
+      .whereType<TimedReading>()
+      .toList(growable: false);
+}
+
+/// Reads a `Map<String, List<int>>` blob (e.g. per-day HR keyed by ISO date).
+/// Tolerant: bad keys/values are skipped, never fabricated.
+Map<String, List<int>> readDayHr(Map<String, dynamic> json, String key) {
+  final value = json[key];
+  if (value is! Map) return const <String, List<int>>{};
+  final out = <String, List<int>>{};
+  value.forEach((k, v) {
+    if (k is! String) return;
+    if (v is! List) return;
+    out[k] = v.map((e) => e is num ? e.round() : 0).toList(growable: false);
+  });
+  return out;
 }
 
 List<int> readIntList(Map<String, dynamic> json, String key) {

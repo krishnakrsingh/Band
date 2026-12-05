@@ -654,7 +654,12 @@ Uint8List buildHrHistoryPacket(int day, {DateTime? now}) =>
         uint32Le(h59BandTimestampForDay(day, now: now)));
 
 /// band.py `heart_rate_history` packet assembly (lines 299-316).
-List<HrSample> parseHrHistory(Iterable<Uint8List> packets, DateTime base) {
+///
+/// [includeGaps] default false preserves OpenH59 (only nonzero slots). Set
+/// true to keep every 5-min slot; empty slots have `bpm=0` + real `time`, no
+/// reading synthesized. Real per-point `time` (`base + 5*i min`) always set.
+List<HrSample> parseHrHistory(Iterable<Uint8List> packets, DateTime base,
+    {bool includeGaps = false}) {
   var size = 0;
   final raw = <int>[];
   var index = 0;
@@ -693,6 +698,8 @@ List<HrSample> parseHrHistory(Iterable<Uint8List> packets, DateTime base) {
   for (var i = 0; i < limit; i++) {
     if (raw[i] != 0) {
       out.add(HrSample(base.add(Duration(minutes: 5 * i)), raw[i]));
+    } else if (includeGaps) {
+      out.add(HrSample(base.add(Duration(minutes: 5 * i)), 0));
     }
   }
   return out;
@@ -707,9 +714,11 @@ List<SlotSample> parseSlotHistory(
   Iterable<Uint8List> packets,
   DateTime base, {
   int defaultInterval = 30,
+  bool includeGaps = false,
 }) {
   var interval = defaultInterval;
   final values = <int, int>{};
+  var maxSlot = -1;
   for (final p in packets) {
     if (p.length < 4) continue;
     final sub = p[1];
@@ -719,15 +728,24 @@ List<SlotSample> parseSlotHistory(
     } else {
       if (p.length < 15) continue;
       for (var i = 0; i < 13; i++) {
+        final slot = (sub - 1) * 13 + i;
+        if (slot > maxSlot) maxSlot = slot;
         final v = p[2 + i];
-        if (v != 0) values[(sub - 1) * 13 + i] = v;
+        if (v != 0) values[slot] = v;
       }
     }
   }
-  final slots = values.keys.toList()..sort();
+  // Real slot indices are always preserved; nothing is fabricated. [includeGaps]
+  // emits empty slots (value 0) so position == real slot, never shifted left.
+  final slots = <int>[
+    if (includeGaps) ...List<int>.generate(maxSlot + 1, (i) => i)
+    else
+      ...values.keys,
+  ]..sort();
   return <SlotSample>[
     for (final slot in slots)
-      SlotSample(base.add(Duration(minutes: interval * slot)), values[slot]!, slot),
+      SlotSample(base.add(Duration(minutes: interval * slot)),
+          values[slot] ?? 0, slot),
   ];
 }
 
@@ -767,6 +785,43 @@ List<StepSample> parseStepsHistory(Iterable<Uint8List> packets) {
 
 /// cmd 13 request (no payload).
 Uint8List buildSleepHistoryPacket() => makeH59Packet(cmdSleepHistoryH59);
+
+/// Parse a raw cmd-13 sleep day into staged segments using the repo's
+/// recovered vendor stage map in `docs/RE_H59_PROTOCOL.md` (NOT the bc-0x27
+/// numbering): **1=deep, 2=light, 3=awake, 4=REM, 5=mapping fallback**;
+/// consecutive equal stages merged; per-stage minutes capped at 600.
+///
+/// HONESTY: `protocol.dart` treats the authoritative OpenH59 Python client as
+/// source-of-truth and that client does NOT parse cmd-13 segments (kept raw in
+/// [SleepDayRaw], "segment byte semantics unconfirmed"). This is a SEPARATE,
+/// clearly-labeled best-effort port of the vendor map; it does not override
+/// bc-0x27 (`parseSleepBlob`) and is NOT hardware-verified. Returns empty when
+/// nothing parseable; never fabricates.
+SleepDetail? parseCmd13Sleep(SleepDayRaw day) {
+  const stageMap = <int, String>{1: 'deep', 2: 'light', 3: 'awake', 4: 'rem'};
+  final segs = day.segments;
+  final out = <SleepSegment>[];
+  var i = 0;
+  String? last;
+  while (i + 1 < segs.length) {
+    final stageType = segs[i];
+    var minutes = segs[i + 1];
+    i += 2;
+    final name = stageMap[stageType];
+    if (name == null) continue; // 5=mapping fallback / unknown -> skip
+    if (minutes > 600) minutes = 600; // vendor cap
+    if (minutes <= 0) continue;
+    if (name == last && out.isNotEmpty) {
+      final prev = out.removeLast();
+      out.add(SleepSegment(name, (prev.minutes + minutes).clamp(0, 600)));
+    } else {
+      out.add(SleepSegment(name, minutes));
+    }
+    last = name;
+  }
+  if (out.isEmpty) return null;
+  return SleepDetail(day.date, day.header, out, null);
+}
 
 /// band.py `sleep_history` (lines 347-376): raw segment bytes per day.
 List<SleepDayRaw> parseSleepHistory(Iterable<Uint8List> packets) {
@@ -823,7 +878,13 @@ Uint8List buildSpo2Packet(int day) =>
     bcFrame(bcSpo2, <int>[(-day) & 0xFF]);
 
 /// band.py `spo2_history` (lines 447-466): `[day] + 24 (min,max) pairs`.
-List<Spo2Hour> parseSpo2History(Uint8List body, DateTime base) {
+///
+/// [includeGaps] default false preserves the OpenH59 behavior (hours with no
+/// reading `hi==0` omitted). Set true to keep every hour slot so positional
+/// index == real hour; no reading is synthesized — `min`/`max` stay 0 and
+/// callers can tell empty from measured. Real `hour` is always set.
+List<Spo2Hour> parseSpo2History(Uint8List body, DateTime base,
+    {bool includeGaps = false}) {
   if (body.length < 3) return const <Spo2Hour>[];
   final pairs = body.sublist(1);
   final out = <Spo2Hour>[];
@@ -833,6 +894,8 @@ List<Spo2Hour> parseSpo2History(Uint8List body, DateTime base) {
     final hi = pairs[2 * h + 1];
     if (hi != 0) {
       out.add(Spo2Hour(base.add(Duration(hours: h)), h, lo, hi));
+    } else if (includeGaps) {
+      out.add(Spo2Hour(base.add(Duration(hours: h)), h, 0, 0));
     }
   }
   return out;
@@ -1006,19 +1069,23 @@ class OpenH59Protocol {
     Iterable<Uint8List> packets, {
     int day = 0,
     DateTime? base,
+    bool includeGaps = false,
   }) =>
-      parseHrHistory(packets, base ?? h59MidnightForOffset(day, now: now));
+      parseHrHistory(packets, base ?? h59MidnightForOffset(day, now: now),
+          includeGaps: includeGaps);
 
   List<SlotSample> parseSlotResponse(
     Iterable<Uint8List> packets, {
     int day = 0,
     DateTime? base,
     int defaultInterval = 30,
+    bool includeGaps = false,
   }) =>
       parseSlotHistory(
         packets,
         base ?? h59MidnightForOffset(day, now: now),
         defaultInterval: defaultInterval,
+        includeGaps: includeGaps,
       );
 
   List<StepSample> parseStepsResponse(Iterable<Uint8List> packets) =>
@@ -1033,8 +1100,10 @@ class OpenH59Protocol {
     Uint8List body, {
     int day = 0,
     DateTime? base,
+    bool includeGaps = false,
   }) =>
-      parseSpo2History(body, base ?? h59MidnightForOffset(day, now: now));
+      parseSpo2History(body, base ?? h59MidnightForOffset(day, now: now),
+          includeGaps: includeGaps);
 
   List<SleepDetail> parseSleepBlobResponse(
     Uint8List body, {
@@ -1183,7 +1252,7 @@ class AiSummary {
 
 // Static prompt blocks copied verbatim from index.php lines 307-341.
 const String _aiHeader = '''
-SEI UN MEDICO E ANALISTA DI DATI SANITARI.
+Sei un assistente prudente per insight di benessere; NON sei un medico.
 
 Analizza i dati di salute raccolti da un braccialetto fitness (modello H59) relativi a un singolo utente negli ultimi 6 mesi. Valuta i dati esclusivamente dal punto di vista sanitario.
 
@@ -1195,19 +1264,7 @@ Analizza i dati di salute raccolti da un braccialetto fitness (modello H59) rela
 5. Fornisci consigli pratici e personalizzati per migliorare i parametri.
 6. Indica chiaramente quando sarebbe opportuno consultare un medico.
 7. Tieni conto delle NOTE PERSONALI scritte dall'utente (sezione dedicata più sotto): usale per interpretare i valori osservati (es. attività fisica, viaggi, alimentazione, stress, malesseri) e per rendere analisi e consigli più pertinenti alla sua vita reale. Distingui ciò che è spiegato da una nota (atteso) da ciò che resta inspiegato (da approfondire).
-Rispondi in italiano, in modo chiaro e comprensibile anche a un non esperto.
 IMPORTANTE: questa è un'analisi informativa e NON sostituisce il parere di un medico.
-
-== FORMATO DELLA RISPOSTA ==
-Rispondi ESCLUSIVAMENTE con un oggetto JSON valido (nessun testo fuori dal JSON, nessun fence ```), con esattamente queste tre chiavi:
-{"analisi_veloce": "...", "analisi_completa": "...", "consigli_alimentari": "..."}
-- "analisi_veloce": riassunto SINTETICO (massimo ~120 parole) con i 2-4 punti più importanti ed eventuali campanelli d'allarme.
-- "analisi_completa": analisi dettagliata che copre tutti i 6 punti delle istruzioni qui sopra.
-- "consigli_alimentari": consigli pratici di alimentazione ed eventuali integratori, basati SPECIFICAMENTE sui dati di questo utente (es. HRV, stress, sonno, battito, attività fisica). Per ogni alimento/integratore spiega brevemente a cosa serve in relazione ai dati osservati. Ricorda che gli integratori vanno assunti solo dopo aver consultato un medico e non sostituiscono una dieta equilibrata.
-Il valore di TUTTE e tre le chiavi deve essere HTML vanilla (niente Markdown), usando solo i tag: <h3>, <h4>, <p>, <ul>, <ol>, <li>, <strong>, <em>, <br>, <table>, <thead>, <tbody>, <tr>, <th>, <td>.
-Nella completa usa <h3> per ciascuna sezione e <table> per i confronti numerici.
-NON includere CSS inline, attributi style, i tag <html>/<head>/<body>/<style>/<script>, immagini o link esterni.
-Fai l'escape delle virgolette interne all'HTML come richiesto dal formato JSON. Tutto il testo in italiano.
 
 == METRICHE E UNITÀ ==
 - Battito (HR): battiti al minuto (bpm). A riposo tipico 60-100.

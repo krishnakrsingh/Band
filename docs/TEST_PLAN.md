@@ -4,7 +4,7 @@
 
 ```powershell
 flutter analyze --no-pub     # No issues found!
-flutter test --no-pub        # 115 tests, All tests passed!
+flutter test --no-pub        # 122 tests, All tests passed!
 ```
 
 Both commands were run at HEAD before this document was written. The test
@@ -28,7 +28,7 @@ count is **115 tests across 11 files**; the exact count is emitted by
 | `test/hardware_golden_test.dart` | 6 | Real captured cmd 67 steps (2252), no-data marker, cmd 21 HR history, cmd 55/57 stress/HRV, day aggregation, and live-frame HR gate — decoded from real bytes in `test/hardware_golden_test.dart:15-91`. |
 | `test/logging_test.dart` | 5 | Manual log: honest empty state, newest-first ordering/removal, title fallback, versioned JSON round-trip, corrupt blob/future schema degrade to empty. |
 | `test/widget_test.dart` | 1 | App smoke test. |
-| **Total** | **115** | |
+| **Total** | **122** | |
 
 ## What the tests deliberately do *not* claim
 

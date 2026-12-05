@@ -59,12 +59,26 @@ class BandStatus {
 /// existing single-value (max) behaviour for callers that only need a spot.
 /// Nothing is returned when the band sent no usable hour.
 BandReading? spo2ReadingFromBcBody(Uint8List body, OpenH59Protocol protocol) {
+  // Existing contract preserved: hourly MAXIMA of measured hours (nonzero).
   final hours = protocol.parseSpo2Response(body);
   if (hours.isEmpty) return null;
   final series = hours.map((h) => h.max).toList(growable: false);
+  // NEW: real hourly MINIMA + real hour keys parallel to `spo2Series`;
+  // nothing invented. No-compaction variant available via
+  // `protocol.parseSpo2Response(body, includeGaps: true)`.
+  final mins = hours.map((h) => h.min).toList(growable: false);
+  final keys = hours.map((h) => h.hour).toList(growable: false);
+  // No-compaction full-day arrays (empty hours `0`, nothing invented).
+  final full = protocol.parseSpo2Response(body, includeGaps: true);
+  final fullMax = full.map((h) => h.max).toList(growable: false);
+  final fullMin = full.map((h) => h.min).toList(growable: false);
   return BandReading(
     spo2: series.reduce((a, b) => a > b ? a : b),
     spo2Series: series,
+    spo2MinSeries: mins,
+    spo2HourKeys: keys,
+    spo2SeriesWithGaps: fullMax,
+    spo2MinSeriesWithGaps: fullMin,
   );
 }
 
@@ -81,10 +95,17 @@ class BandReading {
     this.hrv,
     this.spo2,
     this.spo2Series,
+    this.spo2MinSeries,
+    this.spo2HourKeys,
+    this.spo2SeriesWithGaps,
+    this.spo2MinSeriesWithGaps,
     this.capabilities,
     this.deviceId,
     this.deviceName,
     this.stressSamples,
+    this.stressSlots,
+    this.hrvSlots,
+    this.hrSamples,
     this.stress,
     this.hrvSpot,
     this.bpSystolic,
@@ -92,12 +113,19 @@ class BandReading {
     this.bpHeartRate,
     this.days,
     this.sleep,
+    this.hrDay,
+    this.hrDaySamples,
+    this.cmd13Sleep,
   });
   final int? heartRate;
   final int? rriMs;
   final int? battery;
   final bool? charging;
   final List<int>? hrBatch;
+
+  /// Real timestamped HR samples (5-min history + real time); per-point time
+  /// preserved, no reconstruction. See `Vitals.hrSamples`.
+  final List<TimedReading>? hrSamples;
   final int? steps;
   final String? firmware;
   final List<int>? hrv;
@@ -106,6 +134,19 @@ class BandReading {
   /// Hourly SpO2 maxima from the bc 0x2A history (one value per hour).
   /// Distinct from [spo2], which is a single spot/max value.
   final List<int>? spo2Series;
+
+  /// Hourly SpO2 MINIMA from bc 0x2A (real second byte; previously dropped).
+  final List<int>? spo2MinSeries;
+
+  /// Real `hour` for each [spo2Series]/[spo2MinSeries] entry (0..23), so
+  /// position == real hour even when empty hours are kept. Nothing invented.
+  final List<int>? spo2HourKeys;
+
+  /// No-compaction full-day hourly arrays (24 incl. empty `0`); honest no
+  /// reading; parallel to `spo2HourKeys` when full. Existing `spo2Series`
+  /// (nonzero hours) contract preserved.
+  final List<int>? spo2SeriesWithGaps;
+  final List<int>? spo2MinSeriesWithGaps;
 
   /// Parsed from the cmd 1 (set_time) response on connect.
   final DeviceCapabilities? capabilities;
@@ -120,6 +161,12 @@ class BandReading {
   /// 30-minute stress history from cmd 55.
   final List<int>? stressSamples;
 
+  /// Real 30-min slot index per [stressSamples] (cmd 55); nothing invented.
+  final List<int>? stressSlots;
+
+  /// Real 30-min slot index per [hrv] entry (cmd 57); nothing invented.
+  final List<int>? hrvSlots;
+
   /// On-demand spot results; null means "no reading".
   final int? stress;
   final int? hrvSpot;
@@ -132,6 +179,17 @@ class BandReading {
 
   /// Sleep nights decoded from the bc channel (type 0x27).
   final List<SleepSession>? sleep;
+
+  /// Past-day heart-rate history (cmd 21 `day` != 0). [hrDay] is the requested
+  /// day offset (0=today,1=yesterday,…); [hrDaySamples] are real 5-minute bpm
+  /// values from that day (gaps not compacted-claimed; only what the band sent).
+  final int? hrDay;
+  final List<int>? hrDaySamples;
+
+  /// Best-effort staged sleep parsed from raw cmd-13 (`parseCmd13Sleep`),
+  /// clearly-labeled + hardware-unverified; SEPARATE, does NOT override
+  /// bc-0x27 `sleep`. No recovered `ReadSleepDetailsReq`/`SleepNewProtoResp`.
+  final List<SleepSession>? cmd13Sleep;
 }
 
 abstract class BandSource {
@@ -211,9 +269,20 @@ class BleBandSource implements BandSource {
   final Map<int, List<Uint8List>> _historyFrames =
       <int, List<Uint8List>>{};
 
+  /// Separate capture for on-demand past-day HR (cmd 21 day!=0) so those
+  /// frames never collide with today's `_historyFrames[cmdHrHistoryH59]`.
+  int? _capturingDay;
+  final Map<int, List<Uint8List>> _dayHrFrames = <int, List<Uint8List>>{};
+
   BandLinkState _state = BandLinkState.idle;
   bool _liveHr = false;
   bool _stopping = false;
+
+  /// Band-side heart-rate sampling interval in MINUTES (cmd 0x16/22).
+  /// NOT overridden to a hardcoded 5 anymore; applied on every live-HR start.
+  int _hrIntervalMin = 5;
+  int get hrIntervalMin => _hrIntervalMin;
+  set hrIntervalMin(int value) => _hrIntervalMin = value.clamp(1, 60);
 
   /// Capability bitmap from the verified set_time response. Null until the
   /// band answers; callers must not present unsupported features as available.
@@ -485,7 +554,8 @@ class BleBandSource implements BandSource {
     _liveHr = true;
     // No value has arrived yet: say so explicitly instead of showing a bpm.
     _reportLiveHrPhase(false);
-    await _send(_protocol.setHrLogging(true));
+    // Apply the user's persisted interval; do NOT hardcode 5-min.
+    await _send(_protocol.setHrLogging(true, intervalMin: _hrIntervalMin));
     await _send(_protocol.startMeasure(OpenH59Rt.heartRate));
     _hrPoll?.cancel();
     _hrPoll = Timer.periodic(const Duration(seconds: 5), (_) {
@@ -565,6 +635,47 @@ class BleBandSource implements BandSource {
     await Future<void>.delayed(const Duration(milliseconds: 1800));
   }
 
+  /// On-demand past-day heart-rate history (cmd 21 `day`). `day`=0 today,
+  /// 1=yesterday, etc. Real data only; emits a `BandReading(hrDay…)`; nothing
+  /// fabricated; honest no-op shape if the band sends nothing. Past-day frames
+  /// are captured separately and do NOT pollute today's history.
+  Future<void> requestHrDay(int day,
+      {Duration settle = const Duration(milliseconds: 2500)}) async {
+    _capturingDay = day;
+    _dayHrFrames[day] = <Uint8List>[];
+    try {
+      await _send(_protocol.requestHrHistory(day));
+      await Future<void>.delayed(settle);
+      final samples = _protocol
+          .parseHrHistoryResponse(_dayHrFrames[day] ?? const <Uint8List>[],
+              day: day)
+          .map((s) => s.bpm)
+          .toList(growable: false);
+      _readings.add(BandReading(hrDay: day, hrDaySamples: samples));
+    } finally {
+      _capturingDay = null;
+    }
+  }
+
+  /// `readSleepDetails` (recoverable-only): send verified cmd-13 (no payload),
+  /// collect raw sleep frames, parse `SleepDayRaw` + `parseCmd13Sleep`
+  /// (vendor map, flagged, unverified) + `toSleepSession`. Emits
+  /// `BandReading.cmd13Sleep`, SEPARATE from bc-0x27 `sleep`. Nothing invented;
+  /// does NOT claim recovered `ReadSleepDetailsReq` or `SleepNewProtoResp`.
+  Future<void> readSleepDetails(
+      {Duration settle = const Duration(milliseconds: 2500)}) async {
+    await _send(_protocol.requestSleepHistory());
+    await Future<void>.delayed(settle);
+    final raw = _protocol
+        .parseSleepHistoryResponse(_historyFrames[cmdSleepHistoryH59] ?? const <Uint8List>[]);
+    final nights = <SleepSession>[];
+    for (final d in raw) {
+      final s = parseCmd13Sleep(d);
+      if (s != null) nights.add(toSleepSession(s));
+    }
+    _readings.add(BandReading(cmd13Sleep: nights));
+  }
+
   @override
   Future<void> sync() async {
     final wasLiveHr = _liveHr;
@@ -598,10 +709,23 @@ class BleBandSource implements BandSource {
   }
 
   void _decodePublishedHistory() {
+    // No compaction: `hrSamples` keeps every real 5-min slot + real time,
+    // empty slots `bpm=0` (no reading, nothing invented). `hrBatch` stays
+    // nonzero-only for back-compat; live kept separate (`Vitals.liveHr`).
     final hr = _protocol.parseHrHistoryResponse(
-        _historyFrames[cmdHrHistoryH59] ?? const <Uint8List>[]);
+        _historyFrames[cmdHrHistoryH59] ?? const <Uint8List>[],
+        includeGaps: true);
     if (hr.isNotEmpty) {
-      _readings.add(BandReading(hrBatch: hr.map((s) => s.bpm).toList()));
+      _readings.add(BandReading(
+        hrBatch: hr
+            .where((s) => s.bpm > 0)
+            .map((s) => s.bpm)
+            .toList(growable: false),
+        // real per-point timestamps preserved; no reconstruction
+        hrSamples: hr
+            .map((s) => TimedReading(value: s.bpm, time: s.time))
+            .toList(growable: false),
+      ));
     }
     final steps = _protocol.parseStepsResponse(
         _historyFrames[cmdStepsH59] ?? const <Uint8List>[]);
@@ -623,16 +747,22 @@ class BleBandSource implements BandSource {
       ));
     }
     final hrv = _protocol.parseSlotResponse(
-        _historyFrames[cmdHrvHistoryH59] ?? const <Uint8List>[]);
+        _historyFrames[cmdHrvHistoryH59] ?? const <Uint8List>[],
+        includeGaps: true);
     if (hrv.isNotEmpty) {
-      _readings.add(
-          BandReading(hrv: hrv.map((s) => s.value).toList()));
+      _readings.add(BandReading(
+        hrv: hrv.map((s) => s.value).toList(),
+        hrvSlots: hrv.map((s) => s.slot).toList(),
+      ));
     }
     final stress = _protocol.parseSlotResponse(
-        _historyFrames[cmdStressHistoryH59] ?? const <Uint8List>[]);
+        _historyFrames[cmdStressHistoryH59] ?? const <Uint8List>[],
+        includeGaps: true);
     if (stress.isNotEmpty) {
       _readings.add(BandReading(
-          stressSamples: stress.map((s) => s.value).toList()));
+        stressSamples: stress.map((s) => s.value).toList(),
+        stressSlots: stress.map((s) => s.slot).toList(),
+      ));
     }
   }
 
@@ -724,7 +854,13 @@ class BleBandSource implements BandSource {
 
   void _onFrame(Uint8List f) {
     final cmd = f[0] & 0x7F;
-    _historyFrames.putIfAbsent(cmd, () => <Uint8List>[]).add(f);
+    // Past-day HR capture (cmd 21 day!=0) is routed separately, never into
+    // today's `_historyFrames`, so it can't corrupt the day-0 parse.
+    if (cmd == cmdHrHistoryH59 && _capturingDay != null) {
+      _dayHrFrames.putIfAbsent(_capturingDay!, () => <Uint8List>[]).add(f);
+    } else {
+      _historyFrames.putIfAbsent(cmd, () => <Uint8List>[]).add(f);
+    }
 
     // set_time (cmd 1) reply: this is the capability bitmap on this band.
     if (cmd == cmdSetTimeH59) {

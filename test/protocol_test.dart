@@ -486,7 +486,15 @@ void main() {
       expect(p, contains('2026-10-01,80'));
       expect(p, contains('2026-11-20: corsa 10 km'));
       expect(p, contains('== FINE DATI =='));
-      expect(p, contains('"analisi_veloce"'));
+      // AI output contract is single-sourced in ai.dart GeminiHealthAi
+      // (quick_summary / full_analysis / recommendations, plain text). The
+      // hardcoded `_aiHeader` no longer issues a competing Italian + HTML
+      // output contract or claims to be a doctor.
+      expect(p, isNot(contains('analisi_veloce')));
+      expect(p, isNot(contains('consigli_alimentari')));
+      expect(p, isNot(contains('FORMATO DELLA RISPOSTA')));
+      expect(p, isNot(contains('SEI UN MEDICO')));
+      expect(p, isNot(contains('Rispondi in italiano')));
     });
 
     test('robust 5th/95th percentile with >=12 samples', () {

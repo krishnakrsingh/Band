@@ -256,7 +256,13 @@ void main() {
       expect(ready.summary.recentDays, 7);
       expect(ready.summary.olderDays, 2);
       expect(ready.prompt, ready.summary.prompt);
-      expect(ready.prompt, contains('SEI UN MEDICO'));
+      // AI output contract is single-sourced in ai.dart GeminiHealthAi; the
+      // hardcoded `_aiHeader` no longer claims to be a doctor or adds a
+      // competing output-format/language contract.
+      expect(ready.prompt, isNot(contains('SEI UN MEDICO')));
+      expect(ready.prompt, isNot(contains('analisi_veloce')));
+      expect(ready.prompt, isNot(contains('FORMATO DELLA RISPOSTA')));
+      expect(ready.prompt, isNot(contains('Rispondi in italiano')));
       expect(ready.prompt, contains('== RIEPILOGO PERIODO =='));
       expect(
         ready.prompt,
@@ -275,7 +281,10 @@ void main() {
       expect(ready.prompt, contains('data,hr_med,hr_min,hr_max,spo2_med,'
           'spo2_min,stress_med,hrv_med,passi,sonno_tot_min'));
       expect(ready.prompt, contains('2026-11-23'));
-      expect(ready.prompt, contains('not reported by this band'));
+      // Honest data-quality note; no false "awake not reported" claim
+      // (the band does report stage-5 awake; app no longer drops it).
+      expect(ready.prompt, contains('not provided'));
+      expect(ready.prompt.contains('not reported by this band'), isFalse);
       expect(ready.prompt, contains('== FINE DATI =='));
     });
 

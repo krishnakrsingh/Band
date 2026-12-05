@@ -84,6 +84,15 @@ class HealthExporter {
                 'totalMinutes': s.totalMinutes,
                 'deepMinutes': s.deepMinutes,
                 'remMinutes': s.remMinutes,
+                'awakeMinutes': s.awakeMinutes,
+                // Stage-level data is real band output; don't drop it on export.
+                'stages': s.stages
+                    .map((x) => <String, dynamic>{
+                          'stage': x.stage,
+                          'startMinute': x.startMinute,
+                          'minutes': x.minutes,
+                        })
+                    .toList(growable: false),
               })
           .toList(growable: false),
       'spo2': vitals.spo2,
@@ -137,6 +146,7 @@ class HealthExporter {
         '${s.deepMinutes}',
         '${s.remMinutes}',
         '${s.lightMinutes}',
+        '${s.awakeMinutes}',
       ].map(_csvCell).join(','));
     }
     return buf.toString();
@@ -315,12 +325,33 @@ class HealthImporter {
         warn('Skipped sleep #$i: inconsistent stage durations.');
         continue;
       }
+      // Real stage-level slices survive round-trips; malformed rows are
+      // skipped, never fabricated. `awakeMinutes` is recomputed from stages.
+      final stages = <SleepStageSlice>[];
+      final rawStages = item['stages'];
+      if (rawStages is List) {
+        for (final raw in rawStages) {
+          if (raw is! Map<String, dynamic>) continue;
+          final stage = raw['stage'];
+          final startMinute = raw['startMinute'];
+          final minutes = raw['minutes'];
+          if (stage is! String || stage.isEmpty) continue;
+          if (startMinute is! num || minutes is! num) continue;
+          if (startMinute < 0 || minutes < 0) continue;
+          stages.add(SleepStageSlice(
+            stage: stage,
+            startMinute: startMinute.round(),
+            minutes: minutes.round(),
+          ));
+        }
+      }
       sleep.add(SleepSession(
         start: start,
         end: end,
         totalMinutes: total,
         deepMinutes: deep,
         remMinutes: rem,
+        stages: stages,
       ));
     }
 
@@ -463,8 +494,9 @@ class AiSummaryBuilder {
   /// `hrHistory` has no per-sample clock in [Vitals]; samples are treated as
   /// consecutive five-minute slots ending at `lastSyncAt` (or [now]) so the
   /// existing daily aggregation code can compute robust edges without inventing
-  /// new readings. Calories come straight from cmd 67; awake sleep time is not
-  /// reported by this band and is deliberately left out with a note.
+  /// new readings. Calories come straight from cmd 67. Real `awake` sleep-stage
+  /// minutes are passed through when the band supplied them; nothing is added
+  /// when stage data is absent.
   static AiSamples samplesFromVitals(
     Vitals vitals, {
     DateTime? now,
@@ -472,14 +504,29 @@ class AiSummaryBuilder {
   }) {
     final anchor = vitals.lastSyncAt ?? now ?? DateTime.now();
     final hrBpm = <DateTime, List<int>>{};
-    for (var i = 0; i < vitals.hrHistory.length; i++) {
-      final bpm = vitals.hrHistory[i];
-      if (bpm <= 0) continue;
-      final time = anchor.subtract(
-        Duration(minutes: 5 * (vitals.hrHistory.length - 1 - i)),
-      );
-      final key = DateTime(time.year, time.month, time.day);
-      (hrBpm[key] ??= <int>[]).add(bpm);
+    // History + live kept separate in Vitals; combine ONLY real timestamped
+    // samples (value>0). History replaced per sync; live appended separately.
+    final timed = <TimedReading>[...vitals.hrSamples, ...vitals.liveHr];
+    if (timed.isNotEmpty) {
+      // REAL per-point timestamps; NO reconstruction/invented spacing.
+      for (final s in timed) {
+        if (s.value <= 0) continue;
+        final key = DateTime(s.time.year, s.time.month, s.time.day);
+        (hrBpm[key] ??= <int>[]).add(s.value);
+      }
+    } else {
+      // Fallback ONLY when no timestamped samples exist (e.g. older cache):
+      // treat consecutive slots as ordering, ending at lastSyncAt. NOT a
+      // claim about measurement time. Real data otherwise.
+      for (var i = 0; i < vitals.hrHistory.length; i++) {
+        final bpm = vitals.hrHistory[i];
+        if (bpm <= 0) continue;
+        final time = anchor.subtract(
+          Duration(minutes: 5 * (vitals.hrHistory.length - 1 - i)),
+        );
+        final key = DateTime(time.year, time.month, time.day);
+        (hrBpm[key] ??= <int>[]).add(bpm);
+      }
     }
 
     final steps = <DateTime, List<StepSample>>{};
@@ -506,6 +553,9 @@ class AiSummaryBuilder {
           SleepSegment('light', session.lightMinutes),
         if (session.deepMinutes > 0) SleepSegment('deep', session.deepMinutes),
         if (session.remMinutes > 0) SleepSegment('rem', session.remMinutes),
+        // The band DOES report stage-5 awake; don't drop it or claim otherwise.
+        if (session.awakeMinutes > 0)
+          SleepSegment('awake', session.awakeMinutes),
       ];
       sleep[key] = segments;
     }
@@ -517,31 +567,50 @@ class AiSummaryBuilder {
           ? DateTime(anchor.year, anchor.month, anchor.day)
           : DateTime(latest.year, latest.month, latest.day);
       const caveat =
-          'Awake-sleep minutes are not reported by this band; '
-          'zero/blank values mean not provided.';
+          'Sleep stage fields left at zero/blank mean not provided; '
+          'awake minutes are included when the band reports stage-5 awake.';
       final existing = mergedNotes[key];
       mergedNotes[key] =
           existing == null || existing.isEmpty ? caveat : '$existing; $caveat';
     }
 
-    // Remaining families use the same "consecutive slots ending at lastSyncAt"
-    // convention as hrHistory. The band gives no per-sample clock, so these
-    // timestamps are an ordering device, not a claim about measurement time.
-    Map<DateTime, List<int>> slots(List<int> values, Duration slot) {
+    // Real keys when available; reconstruction is FALLBACK only (clearly not a
+    // claim of measurement time). No compaction when slot keys are present.
+    Map<DateTime, List<int>> slots(List<int> values, Duration slot,
+        {List<int>? keys, DateTime? base}) {
       final out = <DateTime, List<int>>{};
+      final hasKeys = keys != null && keys.length == values.length;
+      final baseMidnight = base ?? anchor;
       for (var i = 0; i < values.length; i++) {
         if (values[i] <= 0) continue;
-        final t = anchor.subtract(
-            Duration(milliseconds: slot.inMilliseconds * (values.length - 1 - i)));
+        final DateTime t;
+        if (hasKeys) {
+          t = baseMidnight.add(
+              Duration(milliseconds: slot.inMilliseconds * keys[i]));
+        } else {
+          t = anchor.subtract(Duration(
+              milliseconds: slot.inMilliseconds * (values.length - 1 - i)));
+        }
         final key = DateTime(t.year, t.month, t.day);
         (out[key] ??= <int>[]).add(values[i]);
       }
       return out;
     }
 
-    final spo2 = slots(vitals.spo2Series, const Duration(hours: 1));
-    final stress = slots(vitals.stressSamples, const Duration(minutes: 30));
-    final hrvMs = slots(vitals.hrvSamples, const Duration(minutes: 30));
+    final day0 = h59MidnightForOffset(0, now: anchor);
+    // Prefer no-compaction full-day arrays when available; else nonzero+keys.
+    final spo2Values = vitals.spo2SeriesWithGaps.isNotEmpty
+        ? vitals.spo2SeriesWithGaps
+        : vitals.spo2Series;
+    final spo2 = slots(spo2Values, const Duration(hours: 1),
+        keys: spo2Values == vitals.spo2SeriesWithGaps
+            ? null // contiguous 24 slots; position==hour; base day0
+            : vitals.spo2HourKeys,
+        base: day0);
+    final stress = slots(vitals.stressSamples, const Duration(minutes: 30),
+        keys: vitals.stressSlots, base: day0);
+    final hrvMs = slots(vitals.hrvSamples, const Duration(minutes: 30),
+        keys: vitals.hrvSlots, base: day0);
     final bp = <DateTime, List<AiBpSample>>{};
     if (vitals.bpSystolic > 0 && vitals.bpDiastolic > 0) {
       final key = DateTime(anchor.year, anchor.month, anchor.day);
