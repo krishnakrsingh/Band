@@ -57,3 +57,26 @@ $tmp/
 
 # Widget Preview related
 .widget_preview/
+
+# --- organized: never commit secrets ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+*.keystore
+*.keypair
+id_rsa
+id_rsa.*
+id_ed25519
+id_ed25519.*
+*.secret
+secrets/
+**/secrets/
+rzp*key*
+*.kdbx
+.aws/credentials
