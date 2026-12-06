@@ -4,7 +4,7 @@ import 'dart:io' show Platform;
 import 'package:flutter/services.dart';
 
 /// Numeric push type bytes understood by the band protocol (mirrors Kotlin PushTypes).
-/// Only the byte and the constant payload "h59" are ever sent to the band.
+/// Only the category byte is ever sent to the band (see [BandPushBridge]).
 class PushType {
   static const int call = 0x00;
   static const int sms = 0x01;
@@ -27,7 +27,7 @@ class PushType {
 
 /// One band-notification category rule. [label] is a stable display name —
 /// never a package name; no notification text is ever sent to the band, only
-/// this category's type byte (see `DeviceControl.pushNotification`'s gate).
+/// this category's type byte (see [BandPushBridge]).
 class PushCategory {
   const PushCategory(this.type, this.label);
   final int type;

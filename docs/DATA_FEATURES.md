@@ -1,5 +1,12 @@
 # Data features — current state (26 Nov 2026)
 
+> **07 Dec 2026:** the slop audit removed watch-only and generic-phone features
+> (watchfaces/OTA, brightness/camera/music/weather/contacts, ECG, phone-GPS runs,
+> Health Connect, band file transfer) and merged Data management into the Data
+> screen. Entries below that describe them are historical; see HANDOVER.md and
+> REALNESS.md for the current state.
+
+
 Everything in this file is local and explicit: no background upload, no account,
 no automatic Strava/Health Connect sync. Implementation: `lib/data_features.dart`,
 `lib/features.dart:2223-2574`, `lib/main.dart:171-199`.

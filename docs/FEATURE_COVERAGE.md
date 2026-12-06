@@ -1,5 +1,12 @@
 # Feature coverage — current state (26 Nov 2026)
 
+> **07 Dec 2026:** the slop audit removed watch-only and generic-phone features
+> (watchfaces/OTA, brightness/camera/music/weather/contacts, ECG, phone-GPS runs,
+> Health Connect, band file transfer) and merged Data management into the Data
+> screen. Entries below that describe them are historical; see HANDOVER.md and
+> REALNESS.md for the current state.
+
+
 Legend: **Present** = implemented in shipped Dart/native code; **Hardware** =
 result from the real-band sessions in [HARDWARE_GATE.md](HARDWARE_GATE.md);
 **Unverified** = code exists but no on-wrist capture; **Absent** = deliberately

@@ -5,8 +5,37 @@ Full vendor decompile + gap analysis: [DECOMPILE_QWATCH_APP.md](DECOMPILE_QWATCH
 
 This documents the tested "everything absolutely real" pass. It does **not**
 claim hardware verification; on-wrist behavior is not verifiable in this
-environment. `flutter test --no-pub` → **227 passed**; `flutter analyze
---no-pub` → **no issues**. Additive, no schema destructive changes.
+environment. `flutter test --no-pub` → **180 passed**; `flutter analyze
+--no-pub` → **no issues** (7 Dec 2026). Additive, no schema destructive changes.
+
+## 07 Dec 2026 — slop audit removals (supersedes later claims)
+
+The H59 is a screenless ring, so watch-only and generic-phone features were
+removed rather than kept as dead UI. Sections below that describe them are
+historical. Removed, each phase green (analyze / tests / APK build):
+
+- **Watch/display stack**: brightness, 24-hour clock, camera page, music
+  control, weather + contacts sync, watchface manager and OTA/DFU manager
+  (Dart and native `DfuPlugin`/`WatchfacePlugin`).
+- **ECG** (`lib/ecg.dart`, Vitals entry), **phone-GPS run tracking**
+  (`lib/gps_tracking.dart`, `GpsForegroundService`), **Health Connect export**
+  (Dart API + native plugin + dependency), **band file transfer**
+  (bc 49/50/51, LZO, SAF `FilePickPlugin`).
+- **Duplicate `DeviceSettingsScreen`**: the second "Device" page with local-only
+  toggles; `DeviceControlScreen` sends the real frames.
+- **Vendor AAR and haptic bridge**: the push category byte is now written by
+  `BandPushBridge` over our own BLE link (`DeviceControl.notifyCategory`,
+  cmd 0x72, category byte only). The vendor SDK init, `H59Application`, the
+  `qring_sdk_1.0.0.60.aar` dependency and the AAR file itself are gone.
+- **Data management screen** merged into the single Data screen.
+
+Still kept on purpose: Gemini AI (opt-in), 176-sport catalog, alarms, call
+answer/reject, sport-plus history, naps, push rules.
+
+The Vitals selector now follows the band's capability bitmap
+(`AppStore.supports`): metrics the band does not report are hidden and named,
+and placeholder metrics with no decoder (temperature, body battery, UV,
+glucose) were removed.
 
 ## Real (implemented + tested)
 
@@ -309,29 +338,18 @@ old data; unknown/newer schema on disk → clear (not crash).
 ## Still honestly NOT real (irreducible here)
 
 - **No connected band/Android device** → verified code + unit/golden tests,
-  NOT on-wrist. Inferred payloads (`ProtocolConfidence.inferred`) + unverified
-  (live-HR lock, spot, `setHrInterval`, band alerts, sedentary/drink,
-  brightness, 24h, touch, battery-saver, OTA, watchface, haptics, 24h SpO₂)
-  remain labeled. `sendRaw`=GATT acceptance, `sent≠done`.
+  NOT on-wrist. Inferred payloads + unverified (live-HR lock, spot,
+  `setHrInterval`, band alerts, sedentary/drink, touch, battery-saver, haptics,
+  24h SpO₂, push 0x72 buzz) remain labeled. `sendRaw`=GATT acceptance,
+  `sent≠done`.
 - **Band sends only what it sends**: no temperature/glucose/UV/body-battery/
   firmware/sleep-score/resting-HR; `restingHr=0`, `firmware='—'`,
   `kNoData`; no invented samples. **Gaps mean no data.**
 - **No unrecovered opcodes invented / hardware verification blocked**:
-  `powerOff` throw; `readSleepDetails` uses recovered cmd-13 (not a recovered
-  `ReadSleepDetailsReq`); `SleepNewProtoResp`/`action_newSleepProtocol`
-  unrecovered; sleep goal `TargetSettingReq` NOT recovered/synced; band-nap
-  not ingested; sleep score derived-not-band; **no connected band/Android
-  device → not on-wrist verified**; no invented opcodes. ECG acquisition
-  `UnsupportedError` (QTc null; no clinical); `readSleepDetails` uses recovered
-  cmd-13 + `parseCmd13Sleep`, NOT a recovered `ReadSleepDetailsReq`; vendor
-  `SleepNewProtoResp` / `action_newSleepProtocol` second sleep protocol NOT
-  recovered/ported (bc-0x27 + cmd-13 only); band-nap protocol not ingested
-  (manual); app sleep goal NOT `TargetSettingReq`-synced; no native
-  notification scheduling; no sleep-score
-  *band* source. **No Strava.** OTA/watchface native ordered but unverified +
-  honest stubs. Health Connect opt-in write-only (no hardware capture).
-  GPS native + real math (not hardware-verified here). AI opt-in aggregate-only
-  (no live network test; can't fabricate output).
+  `powerOff` throw; sleep goal NOT band-synced; band-nap protocol not ingested;
+  sleep score derived-not-band; **no connected band/Android device → not
+  on-wrist verified**; no invented opcodes. AI opt-in aggregate-only (no live
+  network test; can't fabricate output).
 - `docs/` historical critiques/roadmaps may describe older states; current
   truth = code + this + `FEATURE_COVERAGE.md` + `HARDWARE_GATE.md`. Older
   `docs/CRITIQUE_*` referencing `addDemoWorkout`/hardcoded `Krish` are stale.

@@ -1,5 +1,12 @@
 # API reference — current state (26 Nov 2026)
 
+> **07 Dec 2026:** the slop audit removed watch-only and generic-phone features
+> (watchfaces/OTA, brightness/camera/music/weather/contacts, ECG, phone-GPS runs,
+> Health Connect, band file transfer) and merged Data management into the Data
+> screen. Entries below that describe them are historical; see HANDOVER.md and
+> REALNESS.md for the current state.
+
+
 Index of the **public** Dart API in `lib/`. Private widgets/helpers are omitted.
 Line numbers refer to the committed source; this is a map, not a tutorial —
 see [ARCHITECTURE.md](ARCHITECTURE.md) for data flow and
