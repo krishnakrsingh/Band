@@ -189,7 +189,14 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       case 'data':
         screen = DataScreen(
           store: widget.store,
-          onManageData: () => _openFeature('datamgmt'),
+          reportStore: _reportStore,
+          onExport: (filename, content) async {
+            await Clipboard.setData(ClipboardData(text: content));
+            widget.store.showMessage('Copied $filename to clipboard');
+          },
+          onImported: (vitals) {
+            widget.store.replaceVitals(vitals);
+          },
           onApiKeyChanged: (value) => widget.aiConfig.apiKey = value,
         );
       case 'ai':
@@ -201,19 +208,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         screen = OnboardingPermissionsScreen(
             store: widget.store,
             onContinue: () => Navigator.pop(context));
-      case 'datamgmt':
-        screen = DataManagementScreen(
-          store: widget.store,
-          reportStore: _reportStore,
-          onExport: (filename, content) async {
-            await Clipboard.setData(ClipboardData(text: content));
-            widget.store.showMessage('Copied $filename to clipboard');
-          },
-          onImported: (vitals) {
-            widget.store.replaceVitals(vitals);
-          },
-          onMessage: (message) => widget.store.showMessage(message),
-        );
       case 'devicectl':
         screen = DeviceControlScreen(
             store: widget.store,

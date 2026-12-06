@@ -1849,12 +1849,20 @@ class DataScreen extends StatefulWidget {
   const DataScreen({
     super.key,
     required this.store,
-    this.onManageData,
+    this.reportStore,
+    this.exporter = const HealthExporter(),
+    this.importer = const HealthImporter(),
+    this.onImported,
+    this.onExport,
     this.onApiKeyChanged,
   });
 
   final AppStore store;
-  final VoidCallback? onManageData;
+  final AiReportStore? reportStore;
+  final HealthExporter exporter;
+  final HealthImporter importer;
+  final ValueChanged<Vitals>? onImported;
+  final Future<void> Function(String filename, String content)? onExport;
   final ValueChanged<String>? onApiKeyChanged;
 
   @override
@@ -1863,6 +1871,112 @@ class DataScreen extends StatefulWidget {
 
 class _DataScreenState extends State<DataScreen> {
   late int _retention = widget.store.retentionDays;
+  String? _message;
+
+  void _say(String message) {
+    if (!mounted) return;
+    setState(() => _message = message);
+  }
+
+  Future<void> _export(String extension) async {
+    final content = extension == 'csv'
+        ? widget.exporter.exportCsv(widget.store.vitals)
+        : widget.exporter.exportJson(widget.store.vitals);
+    final filename = buildExportFilename(extension: extension);
+    // Await the host before claiming the export was prepared.
+    await widget.onExport?.call(filename, content);
+    _say('Prepared $filename (${content.length} chars)');
+    if (!mounted) return;
+    await showCupertinoDialog<void>(
+      context: context,
+      builder: (ctx) => CupertinoAlertDialog(
+        title: const Text('Export ready'),
+        content: Padding(
+          padding: const EdgeInsets.only(top: IosSpace.xs),
+          child: Column(
+            children: <Widget>[
+              Text(filename,
+                  style: IosType.footnote
+                      .copyWith(color: IosColor.secondary(ctx))),
+              const SizedBox(height: IosSpace.xs),
+              Text(
+                content.length > 240
+                    ? '${content.substring(0, 240)}…'
+                    : content,
+                textAlign: TextAlign.left,
+                style: IosType.caption.copyWith(color: IosColor.label(ctx)),
+              ),
+            ],
+          ),
+        ),
+        actions: <Widget>[
+          CupertinoDialogAction(
+            isDefaultAction: true,
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Done'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _import() async {
+    final imported = await showCupertinoDialog<ImportResult>(
+      context: context,
+      builder: (ctx) => _ImportDialog(importer: widget.importer),
+    );
+    if (imported == null || !mounted) return;
+    switch (imported) {
+      case ImportSuccess(:final vitals, :final warnings):
+        widget.onImported?.call(vitals);
+        _say('Imported ${vitals.days.length} days, '
+            '${vitals.hrHistory.length} HR samples, '
+            '${vitals.sleep.length} sleep sessions'
+            '${warnings.isEmpty ? '' : ' (${warnings.length} skipped)'}');
+      case ImportFailure(:final message):
+        _say('Import failed: $message');
+    }
+  }
+
+  Future<void> _clearReports() async {
+    await widget.reportStore?.clear();
+    if (!mounted) return;
+    setState(() {});
+    _say('Saved AI reports cleared');
+  }
+
+  Future<void> _showReport(SavedAiReport entry) async {
+    await showCupertinoDialog<void>(
+      context: context,
+      builder: (ctx) => CupertinoAlertDialog(
+        title: const Text('AI report'),
+        content: SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.only(top: IosSpace.xs),
+            child: Text(
+              '${entry.report.quickSummary}\n\n${entry.report.fullAnalysis}',
+              textAlign: TextAlign.left,
+              style: IosType.subhead.copyWith(color: IosColor.label(ctx)),
+            ),
+          ),
+        ),
+        actions: <Widget>[
+          CupertinoDialogAction(
+            isDefaultAction: true,
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Done'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _stamp(DateTime value) {
+    final d = value.toLocal();
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${d.year}-${two(d.month)}-${two(d.day)} '
+        '${two(d.hour)}:${two(d.minute)}';
+  }
 
   int get _syncIntervalIndex {
     final m = widget.store.syncIntervalMinutes;
@@ -1921,15 +2035,6 @@ class _DataScreenState extends State<DataScreen> {
     '1 year',
     '90 days'
   ];
-
-  void _run(VoidCallback? callback, String message) {
-    widget.store.tap();
-    if (callback != null) {
-      callback();
-      return;
-    }
-    widget.store.showMessage(message);
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -2050,23 +2155,105 @@ class _DataScreenState extends State<DataScreen> {
             title: 'History',
             children: <Widget>[
               IosRow(
-                title: 'Export history',
-                subtitle: 'JSON or CSV, copied to the clipboard',
-                showChevron: true,
-                onTap: () => _run(widget.onManageData,
-                    'Data management is not available in this build'),
+                title: 'JSON',
+                subtitle: 'Full export with schema version and UTC timestamps',
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                    IosSpace.md, IosSpace.xs, IosSpace.md, IosSpace.sm),
+                child: IosButton(
+                  expanded: true,
+                  label: 'Export JSON',
+                  onPressed: () => _export('json'),
+                ),
               ),
               IosRow(
-                title: 'Import history',
-                subtitle: 'Paste a saved JSON export',
-                showChevron: true,
-                onTap: () => _run(widget.onManageData,
-                    'Data management is not available in this build'),
+                title: 'CSV',
+                subtitle: 'Steps, HR history and sleep as plain rows',
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                    IosSpace.md, IosSpace.xs, IosSpace.md, IosSpace.sm),
+                child: IosButton(
+                  expanded: true,
+                  label: 'Export CSV',
+                  onPressed: () => _export('csv'),
+                ),
+              ),
+              IosRow(
+                title: 'Restore from JSON',
+                subtitle: 'Invalid records are skipped, never invented',
                 isLast: true,
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                    IosSpace.md, IosSpace.sm, IosSpace.md, IosSpace.md),
+                child: IosButton(
+                  expanded: true,
+                  label: 'Import JSON',
+                  onPressed: _import,
+                ),
               ),
             ],
           ),
         ),
+        if (_message != null)
+          SliverToBoxAdapter(
+            child: IosSection(
+              child: Padding(
+                padding: const EdgeInsets.all(IosSpace.md),
+                child: Text(_message!,
+                    style: IosType.subhead
+                        .copyWith(color: IosColor.secondary(context))),
+              ),
+            ),
+          ),
+        if (widget.reportStore != null)
+          SliverToBoxAdapter(
+            child: ListenableBuilder(
+              listenable: widget.reportStore!,
+              builder: (BuildContext context, Widget? _) {
+                final history = widget.reportStore!.history;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    IosSection(
+                      title: 'AI report history',
+                      children: history.isEmpty
+                          ? const <Widget>[
+                              IosRow(
+                                title: 'No saved reports',
+                                subtitle: 'Generate an insight to see it here',
+                                isLast: true,
+                              ),
+                            ]
+                          : List<Widget>.generate(history.length, (i) {
+                              final entry = history[i];
+                              return IosRow(
+                                title: _stamp(entry.savedAt),
+                                subtitle: entry.report.quickSummary,
+                                value: i == 0 ? 'Latest' : null,
+                                showChevron: true,
+                                isLast: i == history.length - 1,
+                                onTap: () => _showReport(entry),
+                              );
+                            }),
+                    ),
+                    if (history.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: IosSpace.md, vertical: IosSpace.sm),
+                        child: IosButton(
+                          expanded: true,
+                          label: 'Clear saved AI reports',
+                          onPressed: _clearReports,
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ),
         SliverToBoxAdapter(
           child: IosSection(
             title: 'Retention',
@@ -2119,10 +2306,9 @@ class _DataScreenState extends State<DataScreen> {
           child: _Footnote(
             'Sync always pulls everything the band reports — per-metric incremental '
             'cursors are not tracked yet, and nothing is ever queued for upload: '
-            'this app does not send health data anywhere. Health Connect export is '
-            'opt-in and write-only — it runs only when you tap Export. Strava is '
-            'not connected in this build. Health data stays on this device by '
-            'default.',
+            'this app does not send health data anywhere. Exports and saved AI '
+            'reports stay on this device unless you share them. Health data '
+            'stays on this device by default.',
           ),
         ),
       ],
@@ -2666,6 +2852,79 @@ class _PushRulesScreenState extends State<PushRulesScreen> {
             'text, titles, senders and app package names never leave this '
             'phone. Rules are stored on this device only.',
           ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ImportDialog extends StatefulWidget {
+  const _ImportDialog({required this.importer});
+
+  final HealthImporter importer;
+
+  @override
+  State<_ImportDialog> createState() => _ImportDialogState();
+}
+
+class _ImportDialogState extends State<_ImportDialog> {
+  final TextEditingController _controller = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final result = widget.importer.importJson(_controller.text);
+    switch (result) {
+      case ImportSuccess():
+        Navigator.pop(context, result);
+      case ImportFailure(:final message):
+        setState(() => _error = message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return CupertinoAlertDialog(
+      title: const Text('Import health data'),
+      content: Padding(
+        padding: const EdgeInsets.only(top: IosSpace.xs),
+        child: Column(
+          children: <Widget>[
+            const Text('Paste a previously exported JSON document.',
+                style: IosType.subhead),
+            const SizedBox(height: IosSpace.xs),
+            CupertinoTextField(
+              controller: _controller,
+              maxLines: 6,
+              minLines: 4,
+              expands: false,
+              placeholder: '{"schemaVersion": 1, ...}',
+              style: IosType.caption.copyWith(color: IosColor.label(context)),
+            ),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: IosSpace.xs),
+                child: Text(_error!,
+                    style: IosType.caption
+                        .copyWith(color: CupertinoColors.systemRed)),
+              ),
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        CupertinoDialogAction(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        CupertinoDialogAction(
+          isDefaultAction: true,
+          onPressed: _submit,
+          child: const Text('Import'),
         ),
       ],
     );

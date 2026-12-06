@@ -266,7 +266,7 @@ void main() {
     ));
 
     await tester.pumpWidget(CupertinoApp(
-      home: DataManagementScreen(store: store, reportStore: reports),
+      home: DataScreen(store: store, reportStore: reports),
     ));
 
     // IosPage is a lazy CustomScrollView: give it a tall surface so all
@@ -292,7 +292,7 @@ void main() {
 
     String? exported;
     await tester.pumpWidget(CupertinoApp(
-      home: DataManagementScreen(
+      home: DataScreen(
         store: store,
         reportStore: AiReportStore(),
         onExport: (filename, content) async => exported = content,

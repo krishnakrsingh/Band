@@ -1296,15 +1296,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   showChevron: true,
                   onTap: () => widget.onFeature?.call('ai')),
               IosRow(
-                  icon: CupertinoIcons.square_arrow_down,
-                  title: 'Data management',
-                  subtitle: 'Export, import, AI report history',
-                  showChevron: true,
-                  onTap: () => widget.onFeature?.call('datamgmt')),
-              IosRow(
                   icon: CupertinoIcons.power,
                   title: 'Device control',
-                  subtitle: 'OTA, watchfaces, music, camera, power',
+                  subtitle: 'Alarms, reminders, gestures, power',
                   showChevron: true,
                   onTap: () => widget.onFeature?.call('devicectl')),
               IosRow(
