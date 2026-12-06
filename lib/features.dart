@@ -7,7 +7,6 @@ import 'ai.dart';
 import 'ble.dart';
 import 'data_features.dart';
 import 'device_features.dart';
-import 'health_connect.dart';
 import 'models.dart';
 import 'protocol.dart';
 import 'push.dart';
@@ -1864,8 +1863,6 @@ class DataScreen extends StatefulWidget {
 
 class _DataScreenState extends State<DataScreen> {
   late int _retention = widget.store.retentionDays;
-  bool _hcBusy = false;
-  String _hcStatus = 'Not connected';
 
   int get _syncIntervalIndex {
     final m = widget.store.syncIntervalMinutes;
@@ -1875,38 +1872,6 @@ class _DataScreenState extends State<DataScreen> {
     return 3;
   }
 
-  /// Explicit user action only. Never called automatically on startup/sync.
-  Future<void> _exportToHealthConnect() async {
-    widget.store.tap();
-    if (_hcBusy) return;
-    setState(() => _hcBusy = true);
-    try {
-      if (!await HealthConnectApi.isAvailable()) {
-        widget.store
-            .showMessage('Health Connect is not available on this device');
-        return;
-      }
-      if (!await HealthConnectApi.hasPermissions()) {
-        final granted = await HealthConnectApi.requestPermissions();
-        if (!granted) {
-          widget.store.showMessage(
-              'Health Connect permission not granted — nothing was written');
-          return;
-        }
-      }
-      final result = await HealthConnectApi.writeVitals(widget.store.vitals);
-      setState(() => _hcStatus = 'Exported ${result.written} rows');
-      widget.store.showMessage(
-        result.isEmpty
-            ? 'No new readings to export — nothing was written'
-            : 'Exported ${result.written} rows to Health Connect',
-      );
-    } on HealthConnectException catch (e) {
-      widget.store.showMessage(e.message);
-    } finally {
-      if (mounted) setState(() => _hcBusy = false);
-    }
-  }
 
   /// Opt-in key entry. The key is never displayed after entry, logged, or
   /// sent anywhere except Gemini from the explicit AI action.
@@ -2138,52 +2103,6 @@ class _DataScreenState extends State<DataScreen> {
           child: IosSection(
             title: 'Integrations',
             children: <Widget>[
-              IosRow(
-                icon: CupertinoIcons.heart_circle,
-                iconColor: CupertinoColors.black,
-                title: 'Health Connect',
-                subtitle: 'Write steps, heart rate and sleep (opt-in)',
-                value: _hcStatus,
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: IosSpace.md, vertical: IosSpace.xs),
-                child: CupertinoButton(
-                  padding: EdgeInsets.zero,
-                  minSize: 0,
-                  onPressed: _exportToHealthConnect,
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                        _hcBusy ? 'Exporting…' : 'Export to Health Connect',
-                        style: IosType.body
-                            .copyWith(color: IosColor.label(context))),
-                  ),
-                ),
-              ),
-              IosRow(
-                icon: CupertinoIcons.arrow_up_arrow_down_circle,
-                iconColor: CupertinoColors.black,
-                title: 'Strava',
-                subtitle: 'Upload GPS activities',
-                value: 'Not connected',
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: IosSpace.md, vertical: IosSpace.xs),
-                child: CupertinoButton(
-                  padding: EdgeInsets.zero,
-                  minSize: 0,
-                  onPressed: () => widget.store.showMessage(
-                      'Strava sign-in is not configured in this build'),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text('Connect Strava',
-                        style: IosType.body
-                            .copyWith(color: IosColor.label(context))),
-                  ),
-                ),
-              ),
               IosRow(
                 icon: CupertinoIcons.keyboard,
                 title: 'Gemini API key',

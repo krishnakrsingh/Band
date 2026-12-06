@@ -24,8 +24,7 @@ android {
         applicationId = "com.h59.h59"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        // Health Connect client requires API 26+.
-        minSdk = maxOf(flutter.minSdkVersion, 26)
+        minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
@@ -48,8 +47,5 @@ flutter {
 // the OTA and watchface plugins that also needed it were removed.
 dependencies {
     implementation(files("libs/qring_sdk_1.0.0.60.aar"))
-    // Opt-in Health Connect export (write-only). Requires compileSdk 36, which
-    // this Flutter 3.35.7 project already uses.
-    implementation("androidx.health.connect:connect-client:1.1.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1")
 }
