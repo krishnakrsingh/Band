@@ -75,28 +75,6 @@ class DeviceCmd {
   static const int actionLongSit = 0x5B;
 }
 
-/// How much of a builder's byte layout is actually known.
-enum ProtocolConfidence {
-  /// Exact frame recovered from bytecode/disassembly.
-  verified,
-
-  /// Command key recovered; payload byte offsets inferred from SDK docs.
-  inferred,
-
-  /// No wire command recovered; the method refuses to guess.
-  stub,
-}
-
-/// Compact description used by the docs and the UI footer.
-class DeviceFeatureSpec {
-  const DeviceFeatureSpec(this.label, this.key, this.confidence, this.note);
-
-  final String label;
-  final int? key;
-  final ProtocolConfidence confidence;
-  final String note;
-}
-
 // ---------------------------------------------------------------------------
 // 1. DeviceControl
 // ---------------------------------------------------------------------------
@@ -159,74 +137,9 @@ class DeviceControl {
   /// Explicit opt-in required before any notification/SMS text is encoded.
   final bool allowNotificationText;
 
-  /// Human-readable audit table for this feature family.
-  static const List<DeviceFeatureSpec> specs = <DeviceFeatureSpec>[
-    DeviceFeatureSpec(
-        'Set time',
-        DeviceCmd.setTime,
-        ProtocolConfidence.verified,
-        'BCD date + weekday, protocol.dart buildSetTimePacket.'),
-    DeviceFeatureSpec('Find band', DeviceCmd.findBand,
-        ProtocolConfidence.verified, 'Exact app frame 50 55 AA … 4F.'),
-    DeviceFeatureSpec(
-        'Alarm set/clear',
-        DeviceCmd.alarmClock,
-        ProtocolConfidence.verified,
-        'Exact app payload [slot,on,bcd h,m,days…].'),
-    DeviceFeatureSpec('Reboot', DeviceCmd.reboot, ProtocolConfidence.verified,
-        'SimpleKeyReq(CMD_RE_BOOT), empty payload.'),
-    DeviceFeatureSpec(
-        'Factory reset',
-        DeviceCmd.factoryReset,
-        ProtocolConfidence.verified,
-        'SimpleKeyReq(CMD_RE_STORE), empty payload.'),
-    DeviceFeatureSpec('HR interval', 0x16, ProtocolConfidence.verified,
-        'band.py set_hr_logging payload [2,flag,interval].'),
-    DeviceFeatureSpec(
-        'Camera',
-        DeviceCmd.takingPicture,
-        ProtocolConfidence.verified,
-        'Key and CameraReq action bytes 4/5/6 from javap.'),
-    DeviceFeatureSpec(
-        '12/24 h',
-        DeviceCmd.timeFormat,
-        ProtocolConfidence.inferred,
-        'Key verified; MixtureReq write sub-byte inferred.'),
-    DeviceFeatureSpec('Brightness', DeviceCmd.brightness,
-        ProtocolConfidence.inferred, 'Key verified; write payload inferred.'),
-    DeviceFeatureSpec('Battery saver', DeviceCmd.batterySaving,
-        ProtocolConfidence.inferred, 'Key verified; payload inferred.'),
-    DeviceFeatureSpec(
-        'Sedentary',
-        DeviceCmd.sitLong,
-        ProtocolConfidence.inferred,
-        'Key verified; schedule payload inferred.'),
-    DeviceFeatureSpec(
-        'Drink reminder',
-        DeviceCmd.drinkTime,
-        ProtocolConfidence.inferred,
-        'Key verified; schedule payload inferred.'),
-    DeviceFeatureSpec(
-        'Touch config',
-        DeviceCmd.deviceTouch,
-        ProtocolConfidence.inferred,
-        'Key and appType table verified; layout inferred.'),
-    DeviceFeatureSpec('Music control', DeviceCmd.musicCommand,
-        ProtocolConfidence.inferred, 'Key verified; action byte inferred.'),
-    DeviceFeatureSpec(
-        'Notification push',
-        DeviceCmd.pushMsg,
-        ProtocolConfidence.inferred,
-        'PushMsgUintReq key verified; text layout inferred.'),
-    DeviceFeatureSpec(
-        'Weather',
-        DeviceCmd.weatherForecast,
-        ProtocolConfidence.inferred,
-        'Key verified; forecast payload inferred.'),
-    DeviceFeatureSpec('Power off', null, ProtocolConfidence.stub,
-        'Vendor uses SDK shutdown(); no wire opcode recovered.'),
-  ];
-
+  /// Human-readable audit table for this feature family lives in
+  /// `docs/REALNESS.md`; it used to be duplicated here as a const list that
+  /// nothing read.
   DateTime get now => _now();
 
   /// Reboot the band. `SimpleKeyReq(CMD_RE_BOOT)` — exact empty payload.

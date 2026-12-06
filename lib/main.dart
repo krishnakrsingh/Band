@@ -174,8 +174,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         screen = SleepDetailScreen(store: widget.store);
       case 'sport':
         screen = SportScreen(store: widget.store);
-      case 'rings':
-        screen = ActivityRingsScreen(store: widget.store);
       case 'alarms':
         screen = AlarmsScreen(store: widget.store);
       case 'vitals':

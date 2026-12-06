@@ -907,13 +907,6 @@ class TrackScreen extends StatelessWidget {
                   showChevron: true,
                   onTap: () => onFeature?.call('sport')),
               IosRow(
-                  icon: CupertinoIcons.circle,
-                  iconColor: monochrome,
-                  title: 'Activity rings',
-                  subtitle: 'Move, exercise, stand',
-                  showChevron: true,
-                  onTap: () => onFeature?.call('rings')),
-              IosRow(
                   icon: CupertinoIcons.alarm,
                   iconColor: monochrome,
                   title: 'Alarms',

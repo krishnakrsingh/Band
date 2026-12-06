@@ -8,7 +8,6 @@ import 'ai.dart';
 import 'ble.dart';
 import 'data_features.dart';
 import 'device_features.dart';
-import 'ecg.dart';
 import 'gps_tracking.dart';
 import 'health_connect.dart';
 import 'models.dart';
@@ -340,14 +339,10 @@ class VitalsDetailScreen extends StatefulWidget {
     super.key,
     required this.store,
     this.initialIndex = 0,
-    this.onOpenEcg,
   });
 
   final AppStore store;
   final int initialIndex;
-
-  /// Optional host callback. When absent the ECG guide is pushed directly.
-  final VoidCallback? onOpenEcg;
 
   @override
   State<VitalsDetailScreen> createState() => _VitalsDetailScreenState();
@@ -566,17 +561,6 @@ class _VitalsDetailScreenState extends State<VitalsDetailScreen> {
                   value: '${v.latestRriMs} ms',
                   subtitle: 'Raw beat-to-beat interval, not an HRV score',
                 ),
-              IosRow(
-                icon: CupertinoIcons.waveform_path,
-                title: 'ECG',
-                subtitle: 'Waveform + estimated metrics · not a medical device',
-                value: 'Open',
-                showChevron: true,
-                onTap: widget.onOpenEcg ??
-                    () => Navigator.of(context).push(CupertinoPageRoute<void>(
-                          builder: (_) => const EcgGuideScreen(),
-                        )),
-              ),
               IosRow(
                 title: 'Measurement',
                 value: hasChart || _value(_selected, v) != kNoData
@@ -2979,212 +2963,6 @@ class _AiInsightsScreenState extends State<AiInsightsScreen> {
   }
 }
 
-// ---------------------------------------------------------------------------
-// 9. Activity rings — Apple-style move / exercise / stand with CustomPainter.
-// ---------------------------------------------------------------------------
-
-class ActivityRingsScreen extends StatelessWidget {
-  const ActivityRingsScreen({super.key, required this.store});
-
-  final AppStore store;
-
-  @override
-  Widget build(BuildContext context) {
-    final v = store.vitals;
-    final today = v.days.isEmpty ? null : v.days.last;
-    final steps = v.steps > 0 ? v.steps : (today?.steps ?? 0);
-    final active = today?.activeMinutes ?? 0;
-    final moveGoal = store.stepGoal;
-    const exerciseGoal = 30;
-
-    final moveProgress =
-        (steps > 0 && moveGoal > 0) ? (steps / moveGoal).clamp(0.0, 1.0) : 0.0;
-    final exerciseProgress =
-        active > 0 ? (active / exerciseGoal).clamp(0.0, 1.0) : 0.0;
-
-    return IosPage(
-      title: 'Activity',
-      slivers: <Widget>[
-        SliverToBoxAdapter(
-          child: IosSection(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: IosSpace.md),
-              child: Column(
-                children: <Widget>[
-                  SizedBox(
-                    width: 220,
-                    height: 220,
-                    child: CustomPaint(
-                      painter: _ActivityRingsPainter(
-                        move: moveProgress,
-                        exercise: exerciseProgress,
-                        stand: 0,
-                      ),
-                      child: Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            Text(_num(steps),
-                                style: IosType.metricSmall
-                                    .copyWith(color: IosColor.label(context))),
-                            Text('steps today',
-                                style: IosType.caption.copyWith(
-                                    color: IosColor.secondary(context))),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: IosSpace.sm),
-                  Text('Today’s rings',
-                      style: IosType.headline
-                          .copyWith(color: IosColor.label(context))),
-                ],
-              ),
-            ),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: IosSection(
-            title: 'Rings',
-            children: <Widget>[
-              IosRow(
-                icon: CupertinoIcons.circle,
-                iconColor: IosColor.red,
-                title: 'Move',
-                subtitle: 'Steps against your daily goal',
-                value: '${_num(steps)} / $moveGoal',
-              ),
-              IosRow(
-                icon: CupertinoIcons.circle,
-                iconColor: IosColor.green,
-                title: 'Exercise',
-                subtitle: 'Active minutes against a 30-minute target',
-                value: active > 0 ? '$active / $exerciseGoal min' : kNoData,
-              ),
-              IosRow(
-                icon: CupertinoIcons.circle,
-                iconColor: IosColor.blue,
-                title: 'Stand',
-                subtitle: 'Hours not reported by this band',
-                value: kNoData,
-                isLast: true,
-              ),
-            ],
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: IosSection(
-            title: 'This week',
-            child: Padding(
-              padding: const EdgeInsets.all(IosSpace.md),
-              child: Row(
-                children: <Widget>[
-                  Expanded(
-                    child: MetricCard(
-                      icon: CupertinoIcons.speedometer,
-                      label: 'Steps today',
-                      value: _num(steps),
-                      unit: 'of $moveGoal goal',
-                      color: IosColor.red,
-                      spark: v.days.map((d) => d.steps.toDouble()).toList(),
-                    ),
-                  ),
-                  const SizedBox(width: IosSpace.sm),
-                  Expanded(
-                    child: MetricCard(
-                      icon: CupertinoIcons.clock,
-                      label: 'Active minutes',
-                      value: active > 0 ? '$active' : kNoData,
-                      unit: 'today',
-                      color: IosColor.green,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        if (v.days.length >= 2)
-          SliverToBoxAdapter(
-            child: IosSection(
-              title: 'Step trend',
-              child: Padding(
-                padding: const EdgeInsets.all(IosSpace.md),
-                child: TrendChart(
-                  values: v.days.map((d) => d.steps.toDouble()).toList(),
-                  color: IosColor.red,
-                  height: 130,
-                ),
-              ),
-            ),
-          ),
-        const SliverToBoxAdapter(
-          child: _Footnote(
-            'Move shows steps, Exercise shows active minutes, and Stand stays '
-            'blank because this band does not report stand hours. Calories '
-            'are not invented.',
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _ActivityRingsPainter extends CustomPainter {
-  _ActivityRingsPainter({
-    required this.move,
-    required this.exercise,
-    required this.stand,
-  });
-
-  final double move;
-  final double exercise;
-  final double stand;
-
-  static const List<Color> _colors = <Color>[
-    IosColor.red,
-    IosColor.green,
-    IosColor.blue,
-  ];
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final outer = math.min(size.width, size.height) / 2 - 6;
-    final values = <double>[move, exercise, stand];
-    for (var i = 0; i < 3; i++) {
-      final radius = outer - i * 20;
-      if (radius <= 8) continue;
-      final rect = Rect.fromCircle(center: center, radius: radius);
-      canvas.drawCircle(
-        center,
-        radius,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 11
-          ..color = IosColor.gray.withOpacity(0.14),
-      );
-      final fraction = values[i].clamp(0.0, 1.0);
-      if (fraction <= 0) continue;
-      canvas.drawArc(
-        rect,
-        -math.pi / 2,
-        2 * math.pi * fraction,
-        false,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 11
-          ..strokeCap = StrokeCap.round
-          ..color = _colors[i],
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _ActivityRingsPainter old) =>
-      old.move != move || old.exercise != exercise || old.stand != stand;
-}
 
 // ---------------------------------------------------------------------------
 // 10. Onboarding permissions — extra explainer rows.
@@ -3245,20 +3023,7 @@ class OnboardingPermissionsScreen extends StatelessWidget {
     _PermissionExplainer(
       CupertinoIcons.location,
       'Location',
-      'Optional. Needed only for phone GPS runs. '
-          'Bluetooth scanning also requires location on Android.',
-      false,
-    ),
-    _PermissionExplainer(
-      CupertinoIcons.person_2,
-      'Contacts',
-      'Not implemented in this build. No contacts are read or synced.',
-      false,
-    ),
-    _PermissionExplainer(
-      CupertinoIcons.wifi,
-      'Nearby devices',
-      'Not implemented in this build. No Wi-Fi recording import.',
+      'Optional. Bluetooth scanning also requires location on Android.',
       false,
     ),
   ];
@@ -3290,7 +3055,7 @@ class OnboardingPermissionsScreen extends StatelessWidget {
             'Bluetooth is the only requirement. Nothing is shared with '
             'third parties. Android asks for each permission separately at '
             'the moment it is needed; notification access is granted in '
-            'system Settings. Contacts / Wi-Fi rows are not implemented.',
+            'system Settings.',
           ),
         ),
         SliverToBoxAdapter(
