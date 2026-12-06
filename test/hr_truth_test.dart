@@ -24,7 +24,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:h59/ai.dart';
 import 'package:h59/ble.dart';
 import 'package:h59/data_features.dart';
-import 'package:h59/features.dart';
+import 'package:h59/device_features.dart';
 import 'package:h59/models.dart';
 import 'package:h59/protocol.dart';
 import 'package:h59/screens.dart';
@@ -396,14 +396,18 @@ void main() {
       await tester.pumpWidget(CupertinoApp(
         home: AnimatedBuilder(
           animation: store,
-          builder: (context, _) => DeviceSettingsScreen(store: store),
+          builder: (context, _) => DeviceControlScreen(store: store),
         ),
       ));
       await tester.pumpAndSettle();
 
       // Before any history sync the band has not told us its interval.
+      final scrollable = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(find.text('Band reports'), 200,
+          scrollable: scrollable);
+      await tester.pumpAndSettle();
+      expect(find.text('Band sampling interval'), findsWidgets);
       expect(find.text('unknown'), findsOneWidget);
-      expect(find.text('Band sampling interval'), findsOneWidget);
 
       source.pushReading(const BandReading(hrIntervalMin: 5));
       await tester.pumpAndSettle();

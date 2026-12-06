@@ -1290,12 +1290,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             title: 'Advanced',
             children: <Widget>[
               IosRow(
-                  icon: CupertinoIcons.slider_horizontal_below_rectangle,
-                  title: 'Device settings',
-                  subtitle: 'Intervals, reminders, power, calibration',
-                  showChevron: true,
-                  onTap: () => widget.onFeature?.call('device')),
-              IosRow(
                   icon: CupertinoIcons.sparkles,
                   title: 'AI insights',
                   subtitle: 'Opt-in Gemini 3 health report',

@@ -188,38 +188,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           onManageData: () => _openFeature('datamgmt'),
           onApiKeyChanged: (value) => widget.aiConfig.apiKey = value,
         );
-      case 'device':
-        screen = DeviceSettingsScreen(
-          store: widget.store,
-          // Real wire commands, honest send-only; no silent no-ops. Inferred
-          // payloads are labeled; power-off is a verified-stub throw, not a lie.
-          onPowerCommand: (label) async {
-            final control = DeviceControl();
-            Uint8List? frame;
-            switch (label) {
-              case 'Reboot':
-                frame = control.reboot();
-              case 'Close Bluetooth':
-                frame = control.closeBluetooth();
-              case 'Shut down':
-                try {
-                  frame = control.powerOff(); // throws: no recovered opcode
-                } on UnsupportedError catch (e) {
-                  widget.store.showMessage('Shut down not sent — ${e.message}');
-                  return;
-                }
-            }
-            if (frame != null) {
-              final ok = await widget.store.sendRaw(frame);
-              if (ok) widget.store.showMessage('Sent: $label');
-            }
-          },
-          onFactoryReset: () async {
-            final control = DeviceControl();
-            final ok = await widget.store.sendRaw(control.factoryReset());
-            if (ok) widget.store.showMessage('Sent: factory reset');
-          },
-        );
       case 'ai':
         screen = AiInsightsScreen(
             store: widget.store,
