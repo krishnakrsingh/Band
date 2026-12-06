@@ -31,8 +31,14 @@ real optical lock from the transport may say "live"
 advertised name or bound MAC (`lib/ble.dart:253-374`); Sync pulls all history
 families and restarts live HR afterwards (`lib/ble.dart:542-575`). The toast
 reports how many NUS families actually arrived (`lib/ble.dart:582-598`).
-Connection, history decode, steps, sleep and battery are hardware-verified;
-the optical live-HR lock is not (`docs/HARDWARE_GATE.md:35-54,97-102`).
+Connection, history decode, steps, sleep, battery and live HR are
+hardware-verified (`docs/HARDWARE_GATE.md`). If the link drops after a real
+session with the bound band, the app auto-reconnects with exponential backoff
+(5 s → 10 s → 20 s → 40 s → 60 s cap, `ReconnectBackoff` in `lib/ble.dart`)
+and toasts "Band disconnected — retrying in N s"; a manual Disconnect or
+Unbind disables it. Auto-reconnect is policy-tested
+(`test/reconnect_backoff_test.dart`) but the on-air retry loop itself has not
+been watched on hardware (phone dropped off USB mid-session).
 
 **[WORKS] Focus timer** — a local 25-minute countdown with Start/Stop; it
 explicitly says it does not mute notifications or control the band
@@ -60,11 +66,12 @@ a made-up report (`lib/ai.dart:98-121`).
 
 ## Track tab
 
-**[WORKS] Manual logging** — add workout/water/sleep/mindfulness entries with
-title, value, unit, note and timestamp; values must be > 0; entries are newest
-first and swipe-to-delete (`lib/screens.dart:628-750`). Logs are versioned JSON
-and survive restart via the persistence sink (`lib/logging.dart:95-110,156-189`,
-`lib/main.dart:28-42`).
+**[REMOVED 06 Dec 2026] Manual logging** — the old add-workout/water/sleep/
+mindfulness dialogs and "Recent entries" list are deleted together with
+`lib/logging.dart`. The tab is now read-only and band-derived: today's
+steps/distance/calories/active minutes, heart rate (latest + today's real
+range + resting) and last night's sleep, plus Explore shortcuts. There is
+deliberately no way to type a health value into the app.
 
 **[PARTIAL] Sport screen** — all 176 vendor sport types and start/stop UI exist
 (`lib/features.dart:932-1128`), but the GPS hook is labelled "GPS placeholder"

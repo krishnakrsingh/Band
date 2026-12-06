@@ -8,7 +8,6 @@ import 'ble.dart';
 import 'data_features.dart';
 import 'device_features.dart';
 import 'features.dart';
-import 'logging.dart';
 import 'onboarding.dart';
 import 'persistence.dart';
 import 'push.dart';
@@ -25,21 +24,8 @@ void main() async {
   ));
   final persistence = AppPersistence();
   await persistence.init();
-  if (persistence.manualLog.isNotEmpty) {
-    final saved = WorkoutLog.decode(persistence.manualLog);
-    WorkoutLog.shared.clear();
-    for (final e in saved.entries) {
-      WorkoutLog.shared.add(
-        kind: e.kind,
-        title: e.title,
-        value: e.value,
-        unit: e.unit,
-        note: e.note,
-        at: e.at,
-      );
-    }
-  }
-  WorkoutLog.persistenceSink = persistence.saveManualLog;
+  // Manual logging was removed with the Track-page rebuild: everything shown
+  // is band-derived. clearAll() still wipes the legacy `manualLog` blob.
   runApp(H59App(persistence: persistence));
 }
 
@@ -58,8 +44,9 @@ class _H59AppState extends State<H59App> {
       ? AppStore(persistence: widget.persistence)
       : AppStore(
           source: BleBandSource(), persistence: widget.persistence);
-  late final AiConfig _aiConfig =
-      AiConfig(apiKey: widget.persistence?.apiKey ?? '');
+  late final AiConfig _aiConfig = AiConfig(
+      apiKey: widget.persistence?.apiKey ?? '',
+      enabled: widget.persistence?.aiOptedIn ?? false);
 
   /// The brief fixes a white canvas with black text, so the theme must stay
   /// light regardless of the OS setting or any stale stored preference.
@@ -112,7 +99,7 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends State<AppShell> {
+class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   int _index = 0;
   StreamSubscription<PushEvent>? _pushSub;
   late final AiReportStore _reportStore = AiReportStore(
@@ -128,7 +115,10 @@ class _AppShellState extends State<AppShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _reportStore.init();
+    // Revoking AI consent must delete saved health-derived reports too.
+    widget.store.onAiConsentRevoked = () => unawaited(_reportStore.clear());
     PushApi.start();
     _pushSub = PushApi.events.listen((event) {
       widget.store.showMessage('Notification received — band buzz not confirmed');
@@ -137,14 +127,39 @@ class _AppShellState extends State<AppShell> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _focusTimer?.cancel();
     _otaManager.dispose();
     _pushSub?.cancel();
+    widget.store.onAiConsentRevoked = null;
     PushApi.stop();
     super.dispose();
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    // Fresh data when the user comes back — but only when auto-sync is on;
+    // in manual mode the user asked to pull only via the Sync button.
+    // On pause we deliberately keep live HR streaming so HR alerts keep
+    // firing in the background; the band logs history at its own interval
+    // regardless of what this app is doing.
+    if (widget.store.autoSync && widget.store.connected) {
+      unawaited(widget.store.sync());
+    }
+  }
+
   void _openMetric(String metric) {
+    // Sleep has a richer destination than the generic bar chart: staged
+    // sleep graph + category breakdown. Everything else uses DetailScreen.
+    if (metric == 'Sleep') {
+      Navigator.of(context).push(
+        CupertinoPageRoute<void>(
+          builder: (_) => SleepDetailScreen(store: widget.store),
+        ),
+      );
+      return;
+    }
     Navigator.of(context).push(
       CupertinoPageRoute<void>(
         builder: (_) => DetailScreen(metric: metric, store: widget.store),
@@ -167,6 +182,8 @@ class _AppShellState extends State<AppShell> {
         screen = VitalsDetailScreen(store: widget.store);
       case 'find':
         screen = FindBandScreen(store: widget.store);
+      case 'push':
+        screen = PushRulesScreen(onMessage: widget.store.showMessage);
       case 'data':
         screen = DataScreen(
           store: widget.store,

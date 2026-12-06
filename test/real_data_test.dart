@@ -170,13 +170,27 @@ void main() {
 
   group('no fake leftovers', () {
     test('no addDemoWorkout on AppStore', () {
-      // compile-time: method removed. Real manual logs use WorkoutLog.
+      // compile-time: method removed. Manual logging was removed with the
+      // Track-page rebuild; all shown data is band-derived.
       expect(AppStore, isNotNull);
     });
   });
 }
 
 class _CapturingSource implements BandSource {
+
+  @override
+  Future<List<SportSession>> syncSportPlus({
+    Duration timeout = const Duration(seconds: 45),
+  }) async =>
+      const <SportSession>[];
+
+  @override
+  Future<FileTransferResult> sendFile(String name, Uint8List bytes,
+      {void Function(int sent, int total)? onProgress}) async {
+    onProgress?.call(0, bytes.length);
+    return FileTransferResult(0, bytes.length, false, 'no file transport');
+  }
   final List<List<int>> sent = <List<int>>[];
   final _status = const Stream<BandStatus>.empty();
   // ignore: close_sinks

@@ -2,8 +2,9 @@
 
 All durable app state is local Android SharedPreferences. There is no server,
 no account, and no automatic cloud sync. The code is in `lib/persistence.dart`
-with integration in `lib/main.dart`, `lib/store.dart`, `lib/logging.dart` and
-`lib/data_features.dart`.
+with integration in `lib/main.dart`, `lib/store.dart` and
+`lib/data_features.dart`. (`lib/logging.dart` was deleted on 06 Dec 2026 with
+the manual-logging strip.)
 
 ## Keys and schema
 
@@ -37,7 +38,7 @@ changes (`:417-438`). Purely additive fields are read with safe defaults
 | `onboarded` | false | First-run gate (`main.dart:88-93`). |
 | `apiKey` | '' | Gemini key; never displayed after entry (`features.dart:2284-2325`). |
 | `selectedDeviceId`, `deviceName` | '', '' | Bound MAC and advertised name for auto-reconnect (`store.dart:85-96`). |
-| `manualLog` | '' | Versioned `WorkoutLog` JSON (`logging.dart:156-189`). |
+| `manualLog` | *(legacy, unread)* | Old `WorkoutLog` JSON from before 06 Dec 2026; never read or written anymore, removed by `clearAll()` with the settings blob. |
 
 Every setter writes the in-memory map first and then best-effort persists the
 whole settings blob (`:369-390`). `clearAll()` removes only the three keys owned
@@ -51,8 +52,8 @@ by `AppPersistence` (`:350-365`).
 `spo2Series`. Enums, lists and dates are written as explicit JSON; readers
 skip malformed records instead of crashing (`:491-515`).
 
-- On startup `main()` awaits `AppPersistence.init()` before restoring the
-  manual log (`main.dart:26-42`).
+- On startup `main()` awaits `AppPersistence.init()` before launching
+  (`main.dart:20-31`); the legacy `manualLog` blob is no longer restored.
 - `AppStore` hydrates cached data into `Vitals`, including sleep stage slices
   (`store.dart:29-74`), and applies retention on launch (`:98-99`).
 - Incoming history bursts are batched with an 800 ms debounce before disk write
@@ -75,13 +76,11 @@ sets `_prefs = null` and keeps defaults in memory, marking `usingFallback = true
 (`:254-272`). Writes then no-op on disk but keep the session correct
 (`:382-390`). This is why unit tests can construct the store without a plugin.
 
-## Manual log and AI reports
+## Manual log (removed) and AI reports
 
-- `WorkoutLog` is a separate versioned schema (`logSchemaVersion = 1`,
-  `logging.dart:3-4`). `main()` decodes it at startup and installs
-  `WorkoutLog.persistenceSink = persistence.saveManualLog`
-  (`main.dart:28-42`); corrupt rows and future versions degrade to an empty log
-  (`logging.dart:163-189`).
+- The manual log (`WorkoutLog`, `lib/logging.dart`) was **removed on
+  06 Dec 2026** with the Track-page rebuild; nothing reads or writes the
+  `manualLog` key anymore and `clearAll()` still deletes it.
 - `AiReportStore` keeps up to 20 newest-first reports in memory, backed by the
   `h59.aiReports` SharedPreferences string when initialized with
   `SharedPreferencesAiReportStorage` (`data_features.dart:644-757`). The app

@@ -19,6 +19,8 @@ import 'dart:convert';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 
+import 'call_control.dart';
+import 'file_picker.dart';
 import 'protocol.dart';
 import 'store.dart';
 import 'theme.dart';
@@ -51,6 +53,12 @@ class DeviceCmd {
   static const int pushMsg = 0x72;
   static const int dialIndex = 0x75;
   static const int batterySaving = 0x76;
+  /// Band-side sport session control. Recovered from QWatch Pro: MMI key
+  /// `AU_MMI_RWS_POWER_OFF` = 119 (0x77), payload `[sub, sportType]` sent via
+  /// `V6.a(sub, sportType)` in `SportRunningActivity` (sub 1=start, 2=pause,
+  /// 3=resume, 4=stop). Framing: same 16-byte CRC8 packet as every other cmd.
+  /// Hardware ACK/response semantics NOT yet observed on air.
+  static const int sportSession = 0x77;
   static const int closeBluetooth = 0x54;
   static const int factoryReset = 0xFF; // CMD_RE_STORE
   static const int toOta = 0x0F;
@@ -153,38 +161,68 @@ class DeviceControl {
 
   /// Human-readable audit table for this feature family.
   static const List<DeviceFeatureSpec> specs = <DeviceFeatureSpec>[
-    DeviceFeatureSpec('Set time', DeviceCmd.setTime, ProtocolConfidence.verified,
+    DeviceFeatureSpec(
+        'Set time',
+        DeviceCmd.setTime,
+        ProtocolConfidence.verified,
         'BCD date + weekday, protocol.dart buildSetTimePacket.'),
-    DeviceFeatureSpec('Find band', DeviceCmd.findBand, ProtocolConfidence.verified,
-        'Exact app frame 50 55 AA … 4F.'),
-    DeviceFeatureSpec('Alarm set/clear', DeviceCmd.alarmClock,
-        ProtocolConfidence.verified, 'Exact app payload [slot,on,bcd h,m,days…].'),
+    DeviceFeatureSpec('Find band', DeviceCmd.findBand,
+        ProtocolConfidence.verified, 'Exact app frame 50 55 AA … 4F.'),
+    DeviceFeatureSpec(
+        'Alarm set/clear',
+        DeviceCmd.alarmClock,
+        ProtocolConfidence.verified,
+        'Exact app payload [slot,on,bcd h,m,days…].'),
     DeviceFeatureSpec('Reboot', DeviceCmd.reboot, ProtocolConfidence.verified,
         'SimpleKeyReq(CMD_RE_BOOT), empty payload.'),
-    DeviceFeatureSpec('Factory reset', DeviceCmd.factoryReset,
-        ProtocolConfidence.verified, 'SimpleKeyReq(CMD_RE_STORE), empty payload.'),
+    DeviceFeatureSpec(
+        'Factory reset',
+        DeviceCmd.factoryReset,
+        ProtocolConfidence.verified,
+        'SimpleKeyReq(CMD_RE_STORE), empty payload.'),
     DeviceFeatureSpec('HR interval', 0x16, ProtocolConfidence.verified,
         'band.py set_hr_logging payload [2,flag,interval].'),
-    DeviceFeatureSpec('Camera', DeviceCmd.takingPicture, ProtocolConfidence.verified,
+    DeviceFeatureSpec(
+        'Camera',
+        DeviceCmd.takingPicture,
+        ProtocolConfidence.verified,
         'Key and CameraReq action bytes 4/5/6 from javap.'),
-    DeviceFeatureSpec('12/24 h', DeviceCmd.timeFormat, ProtocolConfidence.inferred,
+    DeviceFeatureSpec(
+        '12/24 h',
+        DeviceCmd.timeFormat,
+        ProtocolConfidence.inferred,
         'Key verified; MixtureReq write sub-byte inferred.'),
-    DeviceFeatureSpec('Brightness', DeviceCmd.brightness, ProtocolConfidence.inferred,
-        'Key verified; write payload inferred.'),
+    DeviceFeatureSpec('Brightness', DeviceCmd.brightness,
+        ProtocolConfidence.inferred, 'Key verified; write payload inferred.'),
     DeviceFeatureSpec('Battery saver', DeviceCmd.batterySaving,
         ProtocolConfidence.inferred, 'Key verified; payload inferred.'),
-    DeviceFeatureSpec('Sedentary', DeviceCmd.sitLong, ProtocolConfidence.inferred,
+    DeviceFeatureSpec(
+        'Sedentary',
+        DeviceCmd.sitLong,
+        ProtocolConfidence.inferred,
         'Key verified; schedule payload inferred.'),
-    DeviceFeatureSpec('Drink reminder', DeviceCmd.drinkTime,
-        ProtocolConfidence.inferred, 'Key verified; schedule payload inferred.'),
-    DeviceFeatureSpec('Touch config', DeviceCmd.deviceTouch,
-        ProtocolConfidence.inferred, 'Key and appType table verified; layout inferred.'),
+    DeviceFeatureSpec(
+        'Drink reminder',
+        DeviceCmd.drinkTime,
+        ProtocolConfidence.inferred,
+        'Key verified; schedule payload inferred.'),
+    DeviceFeatureSpec(
+        'Touch config',
+        DeviceCmd.deviceTouch,
+        ProtocolConfidence.inferred,
+        'Key and appType table verified; layout inferred.'),
     DeviceFeatureSpec('Music control', DeviceCmd.musicCommand,
         ProtocolConfidence.inferred, 'Key verified; action byte inferred.'),
-    DeviceFeatureSpec('Notification push', DeviceCmd.pushMsg,
-        ProtocolConfidence.inferred, 'PushMsgUintReq key verified; text layout inferred.'),
-    DeviceFeatureSpec('Weather', DeviceCmd.weatherForecast,
-        ProtocolConfidence.inferred, 'Key verified; forecast payload inferred.'),
+    DeviceFeatureSpec(
+        'Notification push',
+        DeviceCmd.pushMsg,
+        ProtocolConfidence.inferred,
+        'PushMsgUintReq key verified; text layout inferred.'),
+    DeviceFeatureSpec(
+        'Weather',
+        DeviceCmd.weatherForecast,
+        ProtocolConfidence.inferred,
+        'Key verified; forecast payload inferred.'),
     DeviceFeatureSpec('Power off', null, ProtocolConfidence.stub,
         'Vendor uses SDK shutdown(); no wire opcode recovered.'),
   ];
@@ -201,7 +239,8 @@ class DeviceControl {
   Uint8List setTime([DateTime? dt]) => buildSetTimePacket(dt ?? now);
 
   /// Request the 50+ capability flags (`DeviceSupportReq`) — verified key.
-  Uint8List readCapabilities() => makeH59Packet(DeviceCmd.deviceFunctionSupport);
+  Uint8List readCapabilities() =>
+      makeH59Packet(DeviceCmd.deviceFunctionSupport);
 
   /// 12/24-hour clock. Key 0x0A is verified; `MixtureReq` write sub-byte 2 is
   /// inferred from the read/write pattern in `req_keys.txt`.
@@ -220,8 +259,7 @@ class DeviceControl {
 
   /// Find-band haptic burst. Exact frame from the shipped app:
   /// `50 55 AA 00 … 00 4F`. VERIFIED.
-  Uint8List findBand() =>
-      makeH59Packet(DeviceCmd.findBand, <int>[0x55, 0xAA]);
+  Uint8List findBand() => makeH59Packet(DeviceCmd.findBand, <int>[0x55, 0xAA]);
 
   /// Enter the band's camera page (`CameraReq.ACTION_INTO_CAMARA_UI = 4`).
   /// The band then sends `CMD_TAKING_PICTURE` notifications when its button is
@@ -272,6 +310,25 @@ class DeviceControl {
     return makeH59Packet(DeviceCmd.pushMsg, payload);
   }
 
+  /// Start a sport session ON THE BAND. Frame: `77 01 <sportType> …` —
+  /// recovered from the vendor decompile (`V6.a(1, type)` in
+  /// `SportRunningActivity`), so the bytes match the vendor app; whether the
+  /// H59 firmware ACKs or acts on it is unverified until tested on air.
+  Uint8List startSport(int sportType) =>
+      makeH59Packet(DeviceCmd.sportSession, <int>[1, sportType & 0xFF]);
+
+  /// Pause the band-side sport session (`77 02 <type>`).
+  Uint8List pauseSport(int sportType) =>
+      makeH59Packet(DeviceCmd.sportSession, <int>[2, sportType & 0xFF]);
+
+  /// Resume the band-side sport session (`77 03 <type>`).
+  Uint8List resumeSport(int sportType) =>
+      makeH59Packet(DeviceCmd.sportSession, <int>[3, sportType & 0xFF]);
+
+  /// Stop / end the band-side sport session (`77 04 <type>`).
+  Uint8List stopSport(int sportType) =>
+      makeH59Packet(DeviceCmd.sportSession, <int>[4, sportType & 0xFF]);
+
   /// Set a band alarm. Exact layout from RE_H59_PROTOCOL.md §4:
   /// `[slot, 1, bcd(hour), bcd(minute), b0 … b6]`, bit 0 = Monday.
   Uint8List setAlarm({
@@ -292,8 +349,8 @@ class DeviceControl {
   }
 
   /// Clear a band alarm slot. Exact app payload `[slot, 0, 0 … 0]`. VERIFIED.
-  Uint8List clearAlarm(int slot) =>
-      makeH59Packet(DeviceCmd.alarmClock, <int>[slot & 0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  Uint8List clearAlarm(int slot) => makeH59Packet(
+      DeviceCmd.alarmClock, <int>[slot & 0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 
   /// Sedentary reminder schedule. Key 0x25 VERIFIED, payload INFERRED.
   Uint8List setSedentaryReminder({
@@ -384,7 +441,8 @@ class DeviceControl {
 
   /// Close the band's Bluetooth link. Key 0x54 VERIFIED; write payload INFERRED
   /// (`BluetoothCloseReq.getWriteInstance()` has no business parameter).
-  Uint8List closeBluetooth() => makeH59Packet(DeviceCmd.closeBluetooth, <int>[2]);
+  Uint8List closeBluetooth() =>
+      makeH59Packet(DeviceCmd.closeBluetooth, <int>[2]);
 
   /// Power off the band.
   ///
@@ -449,10 +507,8 @@ class WeatherSync {
       );
 
   /// Encode up to [maxDaysPerPacket] days as one frame per day.
-  List<Uint8List> buildForecast(Iterable<WeatherDay> days) => days
-      .take(maxDaysPerPacket)
-      .map(buildDay)
-      .toList(growable: false);
+  List<Uint8List> buildForecast(Iterable<WeatherDay> days) =>
+      days.take(maxDaysPerPacket).map(buildDay).toList(growable: false);
 }
 
 // ---------------------------------------------------------------------------
@@ -483,7 +539,8 @@ class ContactsSync {
 
   static List<int> _field(String value, {required int maxBytes}) {
     final bytes = utf8.encode(value);
-    final limited = bytes.length > maxBytes ? bytes.sublist(0, maxBytes) : bytes;
+    final limited =
+        bytes.length > maxBytes ? bytes.sublist(0, maxBytes) : bytes;
     return <int>[limited.length, ...limited];
   }
 
@@ -737,27 +794,25 @@ class MethodChannelDfuPlatform implements DfuPlatform {
   Future<DfuResult> endAndRelease() => _call(DfuStep.endAndRelease);
 
   @override
-  Stream<OtaProgress>? get events => _events
-      .receiveBroadcastStream()
-      .map<OtaProgress>((dynamic event) {
-    final map = event is Map ? event : <String, Object?>{};
-    final stateIndex = (map['state'] is int
-            ? map['state'] as int
-            : OtaState.transferring.index)
-        .clamp(0, OtaState.values.length - 1)
-        .toInt();
-    final stepIndex = (map['step'] is int
-            ? map['step'] as int
-            : DfuStep.sendPacket.index)
-        .clamp(0, DfuStep.values.length - 1)
-        .toInt();
-    return OtaProgress(
-      state: OtaState.values[stateIndex],
-      step: DfuStep.values[stepIndex],
-      percent: map['percent'] is int ? map['percent'] as int : 0,
-      message: '${map['message'] ?? ''}',
-    );
-  });
+  Stream<OtaProgress>? get events =>
+      _events.receiveBroadcastStream().map<OtaProgress>((dynamic event) {
+        final map = event is Map ? event : <String, Object?>{};
+        final stateIndex = (map['state'] is int
+                ? map['state'] as int
+                : OtaState.transferring.index)
+            .clamp(0, OtaState.values.length - 1)
+            .toInt();
+        final stepIndex =
+            (map['step'] is int ? map['step'] as int : DfuStep.sendPacket.index)
+                .clamp(0, DfuStep.values.length - 1)
+                .toInt();
+        return OtaProgress(
+          state: OtaState.values[stateIndex],
+          step: DfuStep.values[stepIndex],
+          percent: map['percent'] is int ? map['percent'] as int : 0,
+          message: '${map['message'] ?? ''}',
+        );
+      });
 
   @override
   Future<void> cancel() async {
@@ -895,8 +950,8 @@ class OtaManager {
           percent: 100, message: 'Firmware update complete.');
       return const DfuResult(ok: true, step: DfuStep.endAndRelease);
     } on Object catch (error) {
-      final failure = DfuResult.failure(
-          DfuStep.sendPacket, 'OTA error: $error');
+      final failure =
+          DfuResult.failure(DfuStep.sendPacket, 'OTA error: $error');
       _emit(OtaState.failed, DfuStep.sendPacket, message: failure.message);
       return failure;
     } finally {
@@ -981,7 +1036,8 @@ abstract class WatchfacePlatform {
   /// Transfer a local watchface file. Platforms without a native transfer
   /// path keep the default honest failure.
   Future<WatchfaceResult<bool>> install(String path) async =>
-      WatchfaceResult.failure('Local watchface transfer is not supported here.');
+      WatchfaceResult.failure(
+          'Local watchface transfer is not supported here.');
 
   /// Optional native progress stream (`h59/watchface/progress`).
   Stream<WatchfaceProgress>? get events => null;
@@ -1061,8 +1117,8 @@ class MethodChannelWatchfacePlatform implements WatchfacePlatform {
                 installed: item['installed'] == true,
               ));
             } else if (item is String) {
-              infos.add(WatchfaceInfo(
-                  id: infos.length, name: item, installed: true));
+              infos.add(
+                  WatchfaceInfo(id: infos.length, name: item, installed: true));
             }
           }
         }
@@ -1092,12 +1148,12 @@ class MethodChannelWatchfacePlatform implements WatchfacePlatform {
   @override
   Stream<WatchfaceProgress>? get events =>
       _events.receiveBroadcastStream().map<WatchfaceProgress>((dynamic event) {
-    final map = event is Map ? event : <String, Object?>{};
-    return WatchfaceProgress(
-      percent: map['percent'] is int ? (map['percent'] as int) : 0,
-      message: '${map['message'] ?? ''}',
-    );
-  });
+        final map = event is Map ? event : <String, Object?>{};
+        return WatchfaceProgress(
+          percent: map['percent'] is int ? (map['percent'] as int) : 0,
+          message: '${map['message'] ?? ''}',
+        );
+      });
 
   @override
   Future<void> cancel() async {
@@ -1122,8 +1178,7 @@ class WatchfaceManager {
   final WatchfacePlatform platform;
 
   /// Read the current dial index. Key 0x75 VERIFIED, payload INFERRED.
-  Uint8List buildListCommand() =>
-      makeH59Packet(DeviceCmd.dialIndex, <int>[1]);
+  Uint8List buildListCommand() => makeH59Packet(DeviceCmd.dialIndex, <int>[1]);
 
   /// Apply a dial by index. Key 0x75 VERIFIED, payload INFERRED.
   Uint8List buildApplyCommand(int index) =>
@@ -1181,7 +1236,8 @@ class _ControlSwitch extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Text(title,
-                    style: IosType.body.copyWith(color: IosColor.label(context))),
+                    style:
+                        IosType.body.copyWith(color: IosColor.label(context))),
                 if (subtitle != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 1),
@@ -1233,10 +1289,20 @@ class _ControlSlider extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: <Widget>[
-              Text(title,
-                  style: IosType.body.copyWith(color: IosColor.label(context))),
+              // Flexible title: a long control name must never push the
+              // value off the row.
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: IosType.body.copyWith(color: IosColor.label(context)),
+                ),
+              ),
+              const SizedBox(width: IosSpace.sm),
               Text(label,
-                  style: IosType.headline.copyWith(color: IosColor.label(context))),
+                  style: IosType.headline
+                      .copyWith(color: IosColor.label(context))),
             ],
           ),
           CupertinoSlider(
@@ -1322,6 +1388,7 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
   @override
   void initState() {
     super.initState();
+    _hrInterval = widget.store.hrIntervalMin.toDouble();
     _control = widget.control ?? DeviceControl();
     _ota = widget.otaManager ?? OtaManager();
     _watchfaces = widget.watchfaceManager ?? WatchfaceManager();
@@ -1337,9 +1404,8 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
     super.dispose();
   }
 
-  DeviceControl get _activeControl => _allowText
-      ? DeviceControl(allowNotificationText: true)
-      : _control;
+  DeviceControl get _activeControl =>
+      _allowText ? DeviceControl(allowNotificationText: true) : _control;
 
   ContactsSync get _contacts => ContactsSync(
         allowContactSync: _allowContacts,
@@ -1514,7 +1580,8 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
                     child: IosButton(
                       expanded: true,
                       label: 'Next',
-                      onPressed: () => _send(_control.musicNext(), 'Music next'),
+                      onPressed: () =>
+                          _send(_control.musicNext(), 'Music next'),
                     ),
                   ),
                 ],
@@ -1552,6 +1619,14 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
             ),
           ],
         ).let(),
+        _CallControlSection(
+          api: widget.store.callControl,
+          onMessage: widget.store.showMessage,
+        ),
+        _FileTransferSection(
+          store: widget.store,
+          picker: MethodChannelFilePicker(),
+        ),
         IosSection(
           title: 'Notifications',
           children: <Widget>[
@@ -1608,7 +1683,8 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
               showChevron: true,
               onTap: () => _confirm(
                 title: 'Set alarm',
-                message: 'Write a daily repeating alarm at this time to the band?',
+                message:
+                    'Write a daily repeating alarm at this time to the band?',
                 actionLabel: 'Set alarm',
                 onConfirm: () => _send(
                     _control.setAlarm(
@@ -1670,7 +1746,7 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
           title: 'Heart rate',
           children: <Widget>[
             _ControlSlider(
-              title: 'Sampling interval',
+              title: 'Band sampling interval',
               label: '${_hrInterval.round()} min',
               value: _hrInterval,
               min: 1,
@@ -1681,12 +1757,16 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
             IosButton(
               expanded: true,
               label: 'Apply interval',
-              onPressed: () => _send(
-                  _control.setHrInterval(
-                    enabled: true,
-                    intervalMinutes: _hrInterval.round(),
-                  ),
-                  'HR interval'),
+              // Use the single persisted path; not a local-only send.
+              onPressed: () =>
+                  widget.store.setHrIntervalMin(_hrInterval.round()),
+            ),
+            IosRow(
+              title: 'Band reports',
+              subtitle: 'Interval the band reported in its last history sync',
+              value: widget.store.bandHrIntervalMin != null
+                  ? '${widget.store.bandHrIntervalMin} min'
+                  : 'unknown',
             ),
             _ControlSwitch(
               title: 'High / low alerts',
@@ -1722,13 +1802,14 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
                     itemExtent: 36,
                     scrollController:
                         FixedExtentScrollController(initialItem: _touchApp),
-                    onSelectedItemChanged: (i) =>
-                        setState(() => _touchApp = i),
-                    children: List<Widget>.generate(11, (i) => Center(
-                          child: Text('$i',
-                              style: IosType.body
-                                  .copyWith(color: IosColor.label(ctx))),
-                        )),
+                    onSelectedItemChanged: (i) => setState(() => _touchApp = i),
+                    children: List<Widget>.generate(
+                        11,
+                        (i) => Center(
+                              child: Text('$i',
+                                  style: IosType.body
+                                      .copyWith(color: IosColor.label(ctx))),
+                            )),
                   ),
                 ),
               ),
@@ -1841,8 +1922,8 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
                 title: 'Apply watchface',
                 message: 'Switch the band to watchface index 0?',
                 actionLabel: 'Apply',
-                onConfirm: () => _send(
-                    _watchfaces.buildApplyCommand(0), 'Apply watchface'),
+                onConfirm: () =>
+                    _send(_watchfaces.buildApplyCommand(0), 'Apply watchface'),
               ),
             ),
             IosRow(
@@ -1901,7 +1982,8 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
             ),
             IosRow(
               title: 'Power off',
-              subtitle: 'Requires the vendor SDK shutdown call — no wire opcode',
+              subtitle:
+                  'Requires the vendor SDK shutdown call — no wire opcode',
               showChevron: true,
               onTap: () => _confirm(
                 title: 'Power off band',
@@ -1965,4 +2047,121 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
 /// Tiny helper so each IosSection is a sliver without repeating the wrapper.
 extension _SliverExt on Widget {
   SliverToBoxAdapter let() => SliverToBoxAdapter(child: this);
+}
+
+/// Band-button call control status (cmd 0x11 / 0x73 type 6 → TelecomManager).
+/// The ANSWER_PHONE_CALLS permission is a runtime permission, so instead of
+/// requesting it silently the row opens the app's system settings page; the
+/// status text is queried live and says honestly when it's missing.
+class _CallControlSection extends StatefulWidget {
+  const _CallControlSection({required this.api, required this.onMessage});
+  final CallControlApi api;
+  final ValueChanged<String> onMessage;
+
+  @override
+  State<_CallControlSection> createState() => _CallControlSectionState();
+}
+
+class _CallControlSectionState extends State<_CallControlSection> {
+  bool? _granted;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.api.hasPermission().then((g) {
+      if (mounted) setState(() => _granted = g);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final granted = _granted;
+    return IosSection(
+      title: 'Calls',
+      children: <Widget>[
+        IosRow(
+          icon: CupertinoIcons.phone_fill,
+          iconColor: IosColor.green,
+          title: 'Answer / reject from band',
+          subtitle: granted == null
+              ? 'Checking permission…'
+              : granted
+                  ? 'Band button answers or rejects the ringing call'
+                  : 'Needs the ANSWER_PHONE_CALLS permission — tap to grant',
+          value: granted == true ? 'On' : 'Grant',
+          showChevron: true,
+          isLast: true,
+          onTap: () async {
+            if (_granted == true) return;
+            final ok = await widget.api.openAppSettings();
+            if (!ok) widget.onMessage('Could not open app settings');
+          },
+        ),
+      ],
+    ).let();
+  }
+}
+
+/// Send a music/ebook file to the band (bc 49/50/51 file protocol recovered
+/// from the vendor AAR's `FileHandle`). Honest UX: the button says "sent",
+/// never "installed" — this protocol has no band-side ACK. Progress comes
+/// from the store's live `fileTransferProgress`.
+class _FileTransferSection extends StatefulWidget {
+  const _FileTransferSection({required this.store, required this.picker});
+  final AppStore store;
+  final FilePickerApi picker;
+
+  @override
+  State<_FileTransferSection> createState() => _FileTransferSectionState();
+}
+
+class _FileTransferSectionState extends State<_FileTransferSection> {
+  bool _busy = false;
+  String? _pickedName;
+
+  Future<void> _pickAndSend() async {
+    if (_busy) return;
+    final picked = await widget.picker.pick();
+    if (picked == null) return; // cancelled — no toast noise
+    setState(() {
+      _busy = true;
+      _pickedName = picked.name;
+    });
+    try {
+      await widget.store.sendFileToBand(picked.name, picked.bytes);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = widget.store;
+    final busy = _busy || store.fileTransferProgress != null;
+    final progress = store.fileTransferProgress;
+    return IosSection(
+      title: 'Files',
+      children: <Widget>[
+        IosRow(
+          icon: CupertinoIcons.music_note,
+          iconColor: IosColor.purple,
+          title: 'Send file to band',
+          subtitle: _pickedName == null
+              ? 'Music or ebook file (bc file protocol)'
+              : 'Last: $_pickedName',
+          value: busy ? 'Sending…' : 'Choose',
+          showChevron: !busy,
+          isLast: progress == null,
+          onTap: busy ? null : _pickAndSend,
+        ),
+        if (progress != null)
+          IosRow(
+            title: 'Transfer progress',
+            subtitle: 'Frames written to the band (not an install ACK)',
+            value: '${(progress.clamp(0, 1) * 100).toStringAsFixed(0)}%',
+            isLast: true,
+          ),
+      ],
+    ).let();
+  }
 }

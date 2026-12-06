@@ -38,7 +38,13 @@ class DayRecord {
     this.calories = 0,
   });
 
-  double get goalFraction => steps / 10000.0;
+  /// Fraction of the 10,000-step reference used when no goal is supplied.
+  /// Prefer [goalFractionFor] with the user's actual [AppStore.stepGoal].
+  double get goalFraction => goalFractionFor(10000);
+
+  /// `steps / goal` clamped to `[0, 1]`; `goal <= 0` yields `0`.
+  double goalFractionFor(int goal) =>
+      goal <= 0 ? 0 : (steps / goal).clamp(0.0, 1.0);
 }
 
 /// One contiguous sleep stage from the band's bc 0x27 blob.
@@ -120,8 +126,7 @@ class SleepSession {
   /// This score is derived in-app, never a band-reported metric.
   bool get sleepScoreIsDerived => true;
 
-  String get durationLabel =>
-      '${totalMinutes ~/ 60}h ${totalMinutes % 60}m';
+  String get durationLabel => '${totalMinutes ~/ 60}h ${totalMinutes % 60}m';
 }
 
 /// Severity of an in-app heart-rate alert. Native notifications are a
@@ -189,10 +194,10 @@ class Vitals {
   /// 30-minute stress history from cmd 55.
   List<int> stressSamples;
 
-  /// Real timestamped heart-rate samples (5-min history + live), per-point
-  /// time preserved; no reconstructed spacing; no invented samples. Today
-  /// history + live; see [dayHr] for past days. `hrHistory` retained for
-  /// back-compat; `hrSamples` is the truth for time-correct graphs.
+  /// Real timestamped heart-rate samples (band-reported interval + live),
+  /// per-point time preserved; no reconstructed spacing; no invented samples.
+  /// Today history + live; see [dayHr] for past days. `hrHistory` retained
+  /// for back-compat; `hrSamples` is the truth for time-correct graphs.
   List<TimedReading> hrSamples;
 
   /// Best-effort staged sleep from raw cmd-13 (`parseCmd13Sleep`), separate
@@ -243,6 +248,8 @@ class Vitals {
     List<int>? stressSlots,
     List<int>? hrvSlots,
     Map<DateTime, List<int>>? dayHr,
+    List<SportSession>? workouts,
+    List<NapSession>? naps,
     this.stress = 0,
     this.hrvSpot = 0,
     this.bpSystolic = 0,
@@ -254,6 +261,8 @@ class Vitals {
         cmd13Sleep = cmd13Sleep ?? <SleepSession>[],
         days = days ?? <DayRecord>[],
         sleep = sleep ?? <SleepSession>[],
+        workouts = workouts ?? <SportSession>[],
+        naps = naps ?? <NapSession>[],
         spo2Series = spo2Series ?? <int>[],
         spo2MinSeries = spo2MinSeries ?? <int>[],
         spo2HourKeys = spo2HourKeys ?? <int>[],
@@ -275,6 +284,219 @@ class Vitals {
   int get bestDaySteps {
     if (days.isEmpty) return 0;
     return days.map((d) => d.steps).reduce((a, b) => a > b ? a : b);
+  }
+
+  /// The ONE canonical heart-rate series every screen uses: real timestamped
+  /// history ([hrSamples]) plus real live samples ([liveHr]), chronological,
+  /// readings > 0 only. No invented samples and no guessed spacing — the
+  /// history timestamps come from the band's own sample interval.
+  List<TimedReading> get hrTimeline {
+    final pts = <TimedReading>[...hrSamples, ...liveHr]
+        .where((s) => s.value > 0)
+        .toList()
+      ..sort((a, b) => a.time.compareTo(b.time));
+    return pts;
+  }
+
+  /// Workout sessions recorded ON THE BAND (sport-plus / `sport_plus_detail`).
+  /// Empty until a real bc-0x42/0x45 sync returns them — never invented.
+  List<SportSession> workouts;
+
+  /// Naps recorded ON THE BAND (bc 0x3E lunch-sleep protocol). Empty until a
+  /// real sync returns them — never invented.
+  List<NapSession> naps;
+}
+
+/// One band-recorded nap (bc 0x3E `ACTION_New_Sleep_Protocol_Lunch`).
+/// [dayIndex] follows the band convention: 0 = today, 1 = yesterday, …
+/// Stage slices keep the band's RAW type byte — the nap stage-type map is not
+/// decoded, so the UI shows durations, not guessed stage names.
+class NapStage {
+  const NapStage({required this.type, required this.minutes});
+
+  /// Raw stage-type byte from the band (map unverified for naps).
+  final int type;
+
+  /// Duration in minutes as reported (unsigned byte).
+  final int minutes;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'type': type,
+        'minutes': minutes,
+      };
+
+  static NapStage? fromJson(Map<String, dynamic> json) {
+    final t = json['type'];
+    final m = json['minutes'];
+    if (t is! num || m is! num) return null;
+    return NapStage(type: t.round(), minutes: m.round());
+  }
+}
+
+class NapSession {
+  const NapSession({
+    required this.dayIndex,
+    required this.start,
+    required this.end,
+    this.stages = const <NapStage>[],
+  });
+
+  final int dayIndex;
+  final DateTime start;
+  final DateTime end;
+  final List<NapStage> stages;
+
+  int get totalMinutes =>
+      stages.fold<int>(0, (sum, s) => sum + s.minutes).clamp(
+          0, end.difference(start).inMinutes);
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'dayIndex': dayIndex,
+        'start': start.toIso8601String(),
+        'end': end.toIso8601String(),
+        'stages': stages.map((s) => s.toJson()).toList(),
+      };
+
+  static NapSession? fromJson(Map<String, dynamic> json) {
+    final di = json['dayIndex'];
+    final s = json['start'];
+    final e = json['end'];
+    if (di is! num || s is! String || e is! String) return null;
+    final start = DateTime.tryParse(s);
+    final end = DateTime.tryParse(e);
+    if (start == null || end == null) return null;
+    return NapSession(
+      dayIndex: di.round(),
+      start: start,
+      end: end,
+      stages: (json['stages'] is List)
+          ? (json['stages'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(NapStage.fromJson)
+              .whereType<NapStage>()
+              .toList()
+          : const <NapStage>[],
+    );
+  }
+}
+
+/// One band-recorded workout, decoded from the vendor sport-plus protocol
+/// (QRing SDK `SportPlusHandle`; see docs/RE_H59_PROTOCOL.md §8). All numeric
+/// fields are the band's own integers; 0 means the band did not send that key.
+/// Units: [distanceM] metres, [calories] as reported by the band,
+/// [durationSec] seconds, [rateAvg]/[rateMin]/[rateMax] bpm,
+/// [hrSeries] = per-sample `rate_real` (bpm) from the detail records.
+class SportSession {
+  const SportSession({
+    required this.sportType,
+    required this.startTimeUnix,
+    this.durationSec = 0,
+    this.distanceM = 0,
+    this.calories = 0,
+    this.speedAvg = 0,
+    this.speedMax = 0,
+    this.rateAvg = 0,
+    this.rateMin = 0,
+    this.rateMax = 0,
+    this.elevation = 0,
+    this.uphill = 0,
+    this.downhill = 0,
+    this.stepRate = 0,
+    this.sportCount = 0,
+    this.steps = 0,
+    this.hrSeries = const <int>[],
+  });
+
+  final int sportType;
+  final int startTimeUnix;
+  final int durationSec;
+  final int distanceM;
+  final int calories;
+  final int speedAvg;
+  final int speedMax;
+  final int rateAvg;
+  final int rateMin;
+  final int rateMax;
+  final int elevation;
+  final int uphill;
+  final int downhill;
+  final int stepRate;
+  final int sportCount;
+  final int steps;
+  final List<int> hrSeries;
+
+  DateTime get startTime =>
+      DateTime.fromMillisecondsSinceEpoch(startTimeUnix * 1000);
+
+  SportSession copyWith({List<int>? hrSeries}) => SportSession(
+        sportType: sportType,
+        startTimeUnix: startTimeUnix,
+        durationSec: durationSec,
+        distanceM: distanceM,
+        calories: calories,
+        speedAvg: speedAvg,
+        speedMax: speedMax,
+        rateAvg: rateAvg,
+        rateMin: rateMin,
+        rateMax: rateMax,
+        elevation: elevation,
+        uphill: uphill,
+        downhill: downhill,
+        stepRate: stepRate,
+        sportCount: sportCount,
+        steps: steps,
+        hrSeries: hrSeries ?? this.hrSeries,
+      );
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'sportType': sportType,
+        'startTimeUnix': startTimeUnix,
+        'durationSec': durationSec,
+        'distanceM': distanceM,
+        'calories': calories,
+        'speedAvg': speedAvg,
+        'speedMax': speedMax,
+        'rateAvg': rateAvg,
+        'rateMin': rateMin,
+        'rateMax': rateMax,
+        'elevation': elevation,
+        'uphill': uphill,
+        'downhill': downhill,
+        'stepRate': stepRate,
+        'sportCount': sportCount,
+        'steps': steps,
+        'hrSeries': hrSeries,
+      };
+
+  static SportSession? fromJson(Map<String, dynamic> json) {
+    final t = json['sportType'];
+    final s = json['startTimeUnix'];
+    if (t is! num || s is! num) return null;
+    int readInt(String k) => json[k] is num ? (json[k] as num).round() : 0;
+    return SportSession(
+      sportType: t.round(),
+      startTimeUnix: s.round(),
+      durationSec: readInt('durationSec'),
+      distanceM: readInt('distanceM'),
+      calories: readInt('calories'),
+      speedAvg: readInt('speedAvg'),
+      speedMax: readInt('speedMax'),
+      rateAvg: readInt('rateAvg'),
+      rateMin: readInt('rateMin'),
+      rateMax: readInt('rateMax'),
+      elevation: readInt('elevation'),
+      uphill: readInt('uphill'),
+      downhill: readInt('downhill'),
+      stepRate: readInt('stepRate'),
+      sportCount: readInt('sportCount'),
+      steps: readInt('steps'),
+      hrSeries: (json['hrSeries'] is List)
+          ? (json['hrSeries'] as List)
+              .whereType<num>()
+              .map((e) => e.round())
+              .toList()
+          : const <int>[],
+    );
   }
 }
 
@@ -314,10 +536,66 @@ Vitals buildDemoVitals() {
 
   // A plausible resting HR trace with small natural variation.
   const base = <int>[
-    66, 65, 67, 68, 70, 72, 74, 76, 73, 70, 68, 66, 65, 64, 66, 68, 71, 73,
-    75, 77, 79, 76, 73, 70, 68, 67, 66, 65, 67, 69, 71, 74, 76, 78, 75, 72,
-    70, 68, 66, 65, 64, 66, 68, 70, 72, 75, 77, 74, 71, 69, 67, 66, 65, 67,
-    69, 71, 73, 76, 78, 75,
+    66,
+    65,
+    67,
+    68,
+    70,
+    72,
+    74,
+    76,
+    73,
+    70,
+    68,
+    66,
+    65,
+    64,
+    66,
+    68,
+    71,
+    73,
+    75,
+    77,
+    79,
+    76,
+    73,
+    70,
+    68,
+    67,
+    66,
+    65,
+    67,
+    69,
+    71,
+    74,
+    76,
+    78,
+    75,
+    72,
+    70,
+    68,
+    66,
+    65,
+    64,
+    66,
+    68,
+    70,
+    72,
+    75,
+    77,
+    74,
+    71,
+    69,
+    67,
+    66,
+    65,
+    67,
+    69,
+    71,
+    73,
+    76,
+    78,
+    75,
   ];
 
   return Vitals(

@@ -1,8 +1,11 @@
 # Realness patch — what changed + what is still honestly not real
 
+Full vendor decompile + gap analysis: [DECOMPILE_QWATCH_APP.md](DECOMPILE_QWATCH_APP.md)
+(evidence in `docs/evidence/qcwatch/`).
+
 This documents the tested "everything absolutely real" pass. It does **not**
 claim hardware verification; on-wrist behavior is not verifiable in this
-environment. `flutter test --no-pub` → **122 passed**; `flutter analyze
+environment. `flutter test --no-pub` → **227 passed**; `flutter analyze
 --no-pub` → **no issues**. Additive, no schema destructive changes.
 
 ## Real (implemented + tested)
@@ -26,12 +29,207 @@ environment. `flutter test --no-pub` → **122 passed**; `flutter analyze
   `DetailScreen` HR uses `hrSamples`. (Default per-slice min/max scaling kept
   for other charts.)
 
+### Heart-rate truth pass (real capture 5 Dec 2026)
+
+The HR path was re-audited against a real cmd 21/105 capture on `H59_BA06`
+(`SM S931B`, `RZGL325K28P`). Three real bugs, all fixed:
+
+- **A cmd 21 frame was decoded as a LIVE heart rate.** The cmd 21 UTC-anchor
+  frame has `p[1] == 1` (`OpenH59Rt.heartRate`) and `p[2] == 0` (low byte of
+  the echoed day-start stamp `1796428800` → bytes `[0, 84, 19, 107]`), so
+  `parseRealtimeSample` accepted it and showed the timestamp's second byte as
+  **84 bpm**. It was even invisible in the logs (accepted frames are not
+  logged). Now only cmd 105 frames can produce a live sample (guards in
+  `protocol.dart` + `ble.dart`); the anchor is decoded as the day's first nine
+  history samples (`[21, 1, 0, 84, 19, 107, 112, 106, 93, 67, 77, 84, 77, 82,
+  100, 6]` → 112, 106, 93, 67, 77, 84, 77, 82, 100 bpm at 00:00–00:40).
+- **The history time axis was hardcoded to 5 minutes.** The band reports the
+  interval it used in the history header (`p[3]`; real capture: `5`). The
+  parser now uses the reported interval for the slot spacing and caps the day
+  at `1440 / interval` slots, so the reading-frequency control and the graph
+  agree instead of contradicting each other.
+- **History samples were placed by arrival order.** A dropped frame shifted
+  every later sample (the anchor frame was missing from the first capture, so
+  the whole day was 9 slots early). Slots are now addressed by frame index
+  (`9 + (idx-2)*13`), so gaps no longer move the rest of the day.
+
+Consequences for the app:
+
+- `Vitals.hrTimeline` is the ONE canonical series (real timestamped history +
+  real live samples, chronological, `value > 0`). Today, Insights, the Vitals
+  screen and the detail screen all use it; no screen keeps a private,
+  differently-shaped HR list.
+- Live cmd 105 samples are no longer appended to `Vitals.hrHistory` (that list
+  is the band's logged history; mixing live samples into it made "latest
+  recorded" and the graph disagree with the band).
+- **Live HR on this firmware comes from the RRI field, not byte3.** On-wrist
+  captures (6 Dec 2026, band worn) show cmd 105 frames with `byte3 == 0` while
+  bytes 6–7 stream a valid measured beat interval (vendor fn 9829 validity
+  `200 < rri < 3000` ms). `parseRealtimeSample` now returns byte3 when it is
+  in 30..220 (vendor fn 9828), else `60000 / rri` when the RRI is valid, else
+  null ("searching" — nothing invented). Hardware-verified: 3831 of 4368
+  frames locked, Today card showed `97 bpm · live`, and a real high-HR alert
+  fired (`127 bpm`, limit 120). Golden bytes unchanged; only the decode gained
+  the vendor's own RRI fallback.
+- **Band alarms persist on the phone now** (`h59.settings` `alarms` list via
+  `AppPersistence.saveAlarms/loadAlarms`, restored in `AlarmsScreen`). They
+  were in-memory only before 06 Dec — a restart silently lost them. The band
+  remains the source of truth once written; read-back of the band's slots is
+  still not implemented and is never faked. Hardware-verified write/clear
+  frames + band ACK: see `HARDWARE_GATE.md` row 33.
+- **Band-side sport sessions (cmd 0x77) are wired.** Frame layout recovered
+  from the QWatch decompile (`SportRunningActivity` → `V6.a(sub, sportType)`,
+  MMI key 0x77; sub 1/2/3/4 = start/pause/resume/stop; type ids from the
+  vendor's 176-entry catalog, already mirrored as `kSportTypes`). SportScreen
+  sends start when a session starts *while connected* and stop on stop, and
+  labels the state "Sent · ACK not decoded yet" — the band's ACK/response to
+  0x77 has still NOT been observed on air (no sport session was started on the
+  phone during the 6 Dec window). Golden frames pinned in
+  `test/sport_session_test.dart`; `sport_plus_detail` history sync is
+  implemented AND channel-verified on air (see below).
+- **Sport-plus workout history (`sport_plus_detail`) is implemented end-to-end
+  in code**: protocol recovered from the bundled vendor AAR
+  (`qring_sdk_1.0.0.60.aar` → `SportPlusHandle`), requests bc `0x41`/`0x43`,
+  responses bc `0x42`/`0x44`/`0x45`, parsed in `lib/protocol.dart`, pulled by
+  `BleBandSource.syncSportPlus()` during every sync, shown under "Workouts on
+  your band" on the Sport screen and persisted. Tests pin the vendor byte
+  layout (`test/sport_plus_test.dart`, 9 tests). **ON-AIR VERIFIED 6 Dec 2026
+  ~19:26 IST**: a live sync sent `BC 41 04 00 …` (bc 0x41, le32(0)) and the
+  H59 answered `BC type=0x42 bytes=1` → `sport-plus sessions=0` (logcat). The
+  sport-plus channel works on the H59; the band simply stores 0 workouts, so
+  the Sport screen honestly shows the empty state. The 0x44/0x45 detail path
+  would be proven on air by recording a workout (cmd 0x77) and re-syncing.
+- **Naps (lunch-sleep, bc 0x3E) are decoded, shown, and ON-AIR VERIFIED**: the
+  band sends bc-0x3E frames with the normal sleep response; logcat 6 Dec
+  19:18:06 / 19:25:42 / 19:26:41 IST shows `BC type=0x3e bytes=11` →
+  `naps=1` on every sync. `parseSleepLunchBody` mirrors the vendor AAR's
+  `LargeDataHandler.parseDaySleepLunch`, rows render on Track → Sleep,
+  persisted. Nap stage-type bytes are kept raw (map not decoded). 5 tests in
+  `test/nap_protocol_test.dart`.
+- **Band-button call answer/reject is implemented** (7 Dec): cmd 0x11
+  `PhoneNotifyRsp` (action 1 = reject; Mmi 3/4/5 = answer/reject/end) and 0x73
+  type 6 → `BandReading.callAction` → native `CallControlPlugin`
+  (TelecomManager, `ANSWER_PHONE_CALLS` in manifest; Device → Calls row opens
+  app settings to grant). 7 tests in `test/call_control_test.dart`. A real
+  button press on air is NOT yet captured.
+- **File transfer to the band (music/ebook) is implemented** (7 Dec): bc 49
+  init / bc 50 LZO1X-1 pockets (≤1024 B, 240-byte BLE chunks) / bc 51 end,
+  recovered from the AAR's `FileHandle`; pure-Dart LZO pinned to the AAR's own
+  `MiniLZO` vectors; SAF picker (`FilePickPlugin.kt`); Device → Files section;
+  honest "sent, install not confirmed" wording. 19 tests in
+  `test/file_transfer_test.dart`. **On-air acceptance on the H59 UNVERIFIED**.
+- **Band alerts rules screen exists and is on-device verified**
+  (Settings → Band alerts, `PushRulesScreen` in `lib/features.dart`, gateway
+  seam `PushRulesGateway`/`NativePushGateway` in `lib/push.dart`): master
+  switch (native start/stop), notification-access row with honest
+  Granted/Needed state, and 15 per-category switches read from and written to
+  native `CategoryPrefs` via a new `getCategories` channel method
+  (`NotificationPushPlugin.kt`). Verified on the phone 6 Dec 13:53 IST:
+  defaults rendered from native prefs, toggling Twitter persisted
+  `cat_7=true` in `h59_push_prefs.xml` (read back via `run-as`). Privacy
+  stance kept: only the category type byte reaches the band — notification
+  text/titles/senders/package names never leave the phone; the vendor's
+  text-push (0x72 `PushMsgUintReq`) is deliberately not wired.
+  Tests: `test/push_rules_test.dart` (5).
+- **Data screen redesigned for readability** (`lib/features.dart`
+  `DataScreen`, tested in `test/data_screen_test.dart`): a hero card at the top
+  shows band name, live connection dot/state, "Last synced …" and the big
+  **Sync now** button together; the auto-sync toggle and interval pills
+  (Off/15 min/1 hour/4 hours) sit in one section; retention got its own section
+  with pills and lost the redundant "Selected:" line; the misleading
+  "Incremental cursor — / Pending changes —" rows are gone and their honesty
+  ("per-metric cursors not tracked yet, nothing is queued for upload") moved
+  into the footnote. On-device screenshot of the new layout pending — phone
+  dropped off adb (CM_PROB_PHANTOM) right after the build.
+- **DEVICE_NOTIFY (cmd 0x73) is decoded and partially wired.** The band pushes
+  unsolicited events on 0x73; the full type map was recovered from QWatch Pro
+  (`da/l.java`, `e9/c.java` — see `RE_H59_PROTOCOL.md` §3 and
+  `DECOMPILE_QWATCH_APP.md` §6b). `parseDeviceNotify` (`lib/protocol.dart`)
+  decodes it; `ble.dart` routes battery (12), live HR report (55) and SpO₂
+  report (64) into `BandReading`s, and logs band-side HR alerts (49/58) and
+  reminder events (50/51). 0x73 never touches the cmd-105-only live-HR lock.
+  Types 43/44 (hourly burst) remain unverified — kept raw, never guessed.
+  Band-side alerts/reminders (49/58/50/51) are surfaced in the UI as a toast +
+  a "Last band event" row on the Band tab (`AppStore.lastBandEvent`); quiet
+  hours suppress the toast but still record the event. Tests:
+  `test/device_notify_test.dart` (real captured frames + vendor layout +
+  store-level toast/quiet-hours behaviour).
+- **"Delete all data on this phone" exists and is honest about scope**
+  (Settings → Privacy, `lib/screens.dart` + `AppStore.wipeAllData`): a confirm
+  dialog states that everything on the *phone* is wiped (health cache,
+  settings, AI key + consent, saved alarms, band binding) and that the
+  *band* keeps its own data and alarms (clearing those needs a live link).
+  `persistence.clearAll()` removes the settings/health/version/AI-reports
+  keys (and the legacy `manualLog` blob); the store resets in-memory state to
+  defaults, nulls the transport's preferred id (no auto-reconnect after a
+  wipe), and fires `onAiConsentRevoked` so cached AI reports are cleared.
+  Tested in `test/wipe_all_data_test.dart` (incl. Cancel wipes nothing).
+- **Auto-reconnect with backoff** (`lib/ble.dart`): if the link to the bound
+  band drops after a real session, the app retries automatically with
+  exponential backoff (5 s → 10 s → 20 s → 40 s → 60 s cap, `ReconnectBackoff`)
+  and toasts "Band disconnected — retrying in N s". Manual Disconnect/Unbind
+  disables it. Policy unit-tested (`test/reconnect_backoff_test.dart`); the
+  on-air retry loop itself is NOT yet hardware-watched.
+- **Sync on app resume** (`lib/main.dart`, `WidgetsBindingObserver`): returning
+  to the foreground pulls a fresh sync only when connected AND auto-sync is on
+  (manual mode is respected). Pausing deliberately keeps live HR streaming so
+  background HR alerts keep firing; the band logs history on its own
+  regardless. Tested in `test/lifecycle_resume_test.dart`.
+- **Live HR is smoothed, not raw.** A single RRI is one beat interval and
+  jitters (a 470 ms beat reads as 127 bpm). `LiveHrSmoother`
+  (`lib/protocol.dart`) publishes byte3 when valid, else `60000 / median` of
+  the last 8 valid RRIs (min 3 beats before publishing) — every value in the
+  window is a real band measurement; the median just rejects one bad beat.
+  Verified on device 6 Dec: stable `69 bpm · live` where instantaneous values
+  swung 73–77. Tests: `LiveHrSmoother` group in `test/hr_truth_test.dart`.
+- Insights ranges are explicit and real: `3h / 12h / 24h` for heart rate (a
+  real time window over the real timestamps), `7d / 30d / 90d` for steps,
+  `7n / 30n / 90n` for sleep nights, `6h / 12h / 24h` for SpO₂. The old
+  `D / W / M` control meant "40 / 7 / 30 records" whatever the metric.
+- `lastSyncAt` now follows the DATA the band sent: the connect-time history
+  pull refreshes it, so fresh data is no longer labelled "7 h ago".
+- The band's own read-back of its logging interval is shown in Device
+  settings ("Band reports", from the cmd 21 header) next to the control that
+  writes it (cmd 22).
+
 ### Real HR scan interval
 - `AppStore.hrIntervalMin` + `setHrIntervalMin`, **MINUTES 1–60**, persisted
   (`hrIntervalMin`), applied, sends verified **cmd 0x16/22 `[2,1,N]`**;
   **no hardcoded-5 override** on live-HR start; no silent local-only control;
   `DeviceSettingsScreen` real. (GATT acceptance ≠ on-wrist; verified key +
   payload, **on-wrist effect unverified**.)
+
+### Track page: manual logging removed (06 Dec 2026)
+
+The manual-log flow ("Add data" dialogs for workout/sleep/water/mindfulness,
+"Recent entries", the "Add nap" button, the Sport stopwatch's
+"saved to Track") is **deleted**, not hidden: `lib/logging.dart` and
+`test/logging_test.dart` are gone, `main.dart` no longer loads the legacy
+`manualLog` blob (still wiped by `clearAll`), and `persistence.dart` no
+longer exposes it. The Track tab is now a read-only, band-derived page:
+"Today · from your band" (steps / distance / calories / active minutes from
+the band's day records), "Heart rate" (latest live-or-recorded from the
+canonical `hrTimeline`, today's real min–max range with the real sample
+count, resting HR), "Sleep" (last band session with stage summary, links to
+the stage detail), plus the unchanged Explore shortcuts. Empty states are
+honest ("No band data yet — connect and sync from the Band tab"), and a
+footnote states there is no manual logging. Regressions:
+`test/track_screen_test.dart` (3 widget tests). Verified: analyze clean,
+142/142 tests, debug APK builds, and on-device (6 Dec, H59_BA06) the Track
+tab shows exactly the band's steps/distance/calories/active minutes, HR
+latest + today's real 57–102 bpm range over 21 samples, and the 4h 11m sleep
+session — no manual-entry UI anywhere (docs/HARDWARE_GATE.md session 4).
+
+### Home-page sleep graph (06 Dec 2026, hardware-verified)
+
+The Today Highlights section used to switch its header to "Last night" while
+still drawing the 7-day **steps** chart underneath. Now, when the band
+reported a sleep session, Highlights renders the real **stage bar** (shared
+`SleepStageBar` / `SleepStageBarsPainter` in `lib/ui.dart`, also used by the
+sleep detail screen) with start/end clock labels; without sleep it keeps the
+steps week chart. Verified on device: `uiautomator dump` shows "Last night" +
+stage axis `14:05`–`18:16` + "Sleep stages through the night".
+Regressions: `test/today_screen_test.dart` (2 widget tests).
 
 ### Real past-day HR
 - `BleBandSource.requestHrDay(day)` cmd-21 `day`, separate capture; `Vitals

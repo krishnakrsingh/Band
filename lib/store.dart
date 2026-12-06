@@ -5,16 +5,35 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'ble.dart';
+import 'call_control.dart';
 import 'models.dart';
 import 'persistence.dart';
 import 'protocol.dart';
 
+/// Max retained live (cmd-105) heart-rate samples kept in memory. Real samples
+/// are never fabricated; only the oldest are dropped when this bound is hit.
+const int kMaxLiveHrSamples = 1440;
+
+/// Max entries in `Vitals.hrHistory`. Keeps the most recent, drops oldest.
+const int kMaxHrHistory = 120;
+
+List<int> _keepLastN(List<int> values, int n) {
+  if (n <= 0) return <int>[];
+  if (values.length <= n) return List<int>.from(values, growable: false);
+  return List<int>.from(values.sublist(values.length - n), growable: false);
+}
+
 /// All app state in one place. The data layer is deliberately transport-agnostic:
 /// a real BLE transport replaces the demo ticker without touching any UI.
 class AppStore extends ChangeNotifier {
-  AppStore({BandSource? source, bool demo = true, AppPersistence? persistence}) {
+  AppStore(
+      {BandSource? source,
+      bool demo = true,
+      AppPersistence? persistence,
+      CallControlApi? callControl}) {
     _source = source;
     _persistence = persistence;
+    _callControl = callControl ?? MethodChannelCallControl();
     if (persistence != null) {
       _stepGoal = persistence.stepGoal;
       _sleepGoalMinutes = persistence.sleepGoalMinutes.clamp(60, 1440);
@@ -28,6 +47,7 @@ class AppStore extends ChangeNotifier {
       _quietHours = persistence.quietHours;
       _hrIntervalMin = persistence.hrIntervalMin.clamp(1, 60);
       _onboarded = persistence.onboarded;
+      _aiOptedIn = persistence.aiOptedIn;
       final cached = persistence.loadHealthData();
       if (cached != null) {
         _vitals = Vitals(
@@ -78,6 +98,8 @@ class AppStore extends ChangeNotifier {
             final parsed = DateTime.tryParse(k);
             return MapEntry(parsed ?? DateTime(1970), List<int>.from(v));
           }),
+          workouts: List<SportSession>.from(cached.workouts),
+          naps: List<NapSession>.from(cached.naps),
           stress: cached.stress,
           hrvSpot: cached.hrvSpot,
           bpSystolic: cached.bpSystolic,
@@ -131,6 +153,10 @@ class AppStore extends ChangeNotifier {
 
   BandSource? _source;
   AppPersistence? _persistence;
+  late final CallControlApi _callControl;
+
+  /// Band-button call control (answer/reject incoming calls from the band).
+  CallControlApi get callControl => _callControl;
   StreamSubscription<BandStatus>? _statusSub;
   StreamSubscription<BandReading>? _readingSub;
   Timer? _ticker;
@@ -138,6 +164,9 @@ class AppStore extends ChangeNotifier {
   Timer? _syncTimer;
   int _syncIntervalMinutes = 15;
   int _hrIntervalMin = 5;
+
+  /// Interval (minutes) the band reported in its last HR-history header.
+  int? _bandHrIntervalMin;
   final Random _random = Random();
 
   Vitals _vitals = Vitals();
@@ -151,6 +180,7 @@ class AppStore extends ChangeNotifier {
   bool _reminders = true;
   bool _quietHours = false;
   bool _onboarded = false;
+  bool _aiOptedIn = false;
   bool _connected = false;
   bool _connecting = false;
   bool _syncing = false;
@@ -177,6 +207,11 @@ class AppStore extends ChangeNotifier {
   bool get reminders => _reminders;
   bool get quietHours => _quietHours;
   bool get onboarded => _onboarded;
+
+  /// Single persisted Gemini consent flag. `false` means no data may leave the
+  /// device from any AI path. Survives restart and is shared by all screens.
+  bool get aiOptedIn => _aiOptedIn;
+
   bool get connected => _connected;
   bool get connecting => _connecting;
   bool get syncing => _syncing;
@@ -221,8 +256,20 @@ class AppStore extends ChangeNotifier {
   bool get hasApiKey => apiKey.isNotEmpty;
   void setApiKey(String value) => _persistence?.saveApiKey(value);
 
+  /// App-side copy of the band alarm list (survives restarts; the band is
+  /// the source of truth once written).
+  List<Map<String, dynamic>> loadAlarms() =>
+      _persistence?.loadAlarms() ?? const <Map<String, dynamic>>[];
+  void saveAlarms(List<Map<String, dynamic>> alarms) =>
+      _persistence?.saveAlarms(alarms);
+
   String? get lastError => _lastError;
   DateTime? get lastErrorAt => _lastErrorAt;
+
+  /// Label of the most recent band-side DEVICE_NOTIFY alert/reminder (0x73
+  /// types 49/58/50/51). Real band events only; null until one arrives.
+  String? _lastBandEvent;
+  String? get lastBandEvent => _lastBandEvent;
 
   /// Every failed operation goes through here: visible toast + durable status
   /// row. Never swallow an exception into a generic "something went wrong".
@@ -259,6 +306,21 @@ class AppStore extends ChangeNotifier {
   }
 
   void _onReading(BandReading reading) {
+    if (reading.bandEvent != null) {
+      _lastBandEvent = reading.bandEvent;
+      // Quiet hours suppress the toast for band reminders too, matching the
+      // setting's promise; the event itself is still recorded above.
+      if (!_quietHours) _setToast(reading.bandEvent!);
+    }
+    // Band-button call control (cmd 0x11 / 0x73 type 6): act on the phone
+    // call and report the honest result — never a silent no-op.
+    if (reading.callAction != null) {
+      final action = reading.callAction!;
+      unawaited(actOnCallAction(_callControl, action).then((msg) {
+        if (!_quietHours) _setToast(msg);
+        debugPrint('[CALL] $msg');
+      }));
+    }
     if (reading.capabilities != null) _capabilities = reading.capabilities;
     if (reading.deviceId != null && reading.deviceId!.isNotEmpty) {
       _boundDeviceId = reading.deviceId;
@@ -272,15 +334,20 @@ class AppStore extends ChangeNotifier {
     final hr = reading.heartRate;
     if (hr != null && hr > 0) {
       _vitals.heartRate = hr.toDouble();
-      _vitals.hrHistory = <int>[..._vitals.hrHistory, hr]
-          .take(120)
-          .toList(growable: false);
-      // Real timestamped LIVE sample; kept SEPARATE from history; no
-      // fabricated spacing; no reconstruction; not merged into hrSamples.
-      _vitals.liveHr = <TimedReading>[
+      // Real timestamped LIVE sample; kept SEPARATE from history. Live
+      // samples are NOT appended to `hrHistory`: that list is the band's
+      // logged history (5-min-ish slots) and mixing live samples into it
+      // made the "latest recorded" value and the graph disagree with the
+      // band. No fabricated spacing; no reconstruction.
+      // Bound retained live samples (keep most recent) to avoid unbounded
+      // memory growth in long sessions; no samples are fabricated.
+      final next = <TimedReading>[
         ..._vitals.liveHr,
         TimedReading(value: hr, time: DateTime.now()),
       ];
+      _vitals.liveHr = next.length > kMaxLiveHrSamples
+          ? next.sublist(next.length - kMaxLiveHrSamples)
+          : next;
       _checkHrAlert(hr);
     }
     if (reading.rriMs != null) _vitals.latestRriMs = reading.rriMs;
@@ -290,6 +357,10 @@ class AppStore extends ChangeNotifier {
     // Timestamped history REPLACES prior history samples; no invented times.
     if (reading.hrSamples != null && reading.hrSamples!.isNotEmpty) {
       _vitals.hrSamples = List<TimedReading>.unmodifiable(reading.hrSamples!);
+    }
+    // The band told us which interval it logged with (cmd 21 header).
+    if (reading.hrIntervalMin != null) {
+      _bandHrIntervalMin = reading.hrIntervalMin!.clamp(1, 60);
     }
     if (reading.steps != null) _vitals.steps = reading.steps!;
     if (reading.days != null && reading.days!.isNotEmpty) {
@@ -316,7 +387,8 @@ class AppStore extends ChangeNotifier {
     if (reading.spo2HourKeys != null && reading.spo2HourKeys!.isNotEmpty) {
       _vitals.spo2HourKeys = List<int>.unmodifiable(reading.spo2HourKeys!);
     }
-    if (reading.spo2SeriesWithGaps != null && reading.spo2SeriesWithGaps!.isNotEmpty) {
+    if (reading.spo2SeriesWithGaps != null &&
+        reading.spo2SeriesWithGaps!.isNotEmpty) {
       _vitals.spo2SeriesWithGaps =
           List<int>.unmodifiable(reading.spo2SeriesWithGaps!);
     }
@@ -359,12 +431,29 @@ class AppStore extends ChangeNotifier {
     if (reading.bpHeartRate != null && reading.bpHeartRate! > 0) {
       _vitals.bpHeartRate = reading.bpHeartRate!;
     }
+    // Band-recorded workouts (sport-plus). Real band data only; persisted.
+    if (reading.workouts != null) {
+      _vitals.workouts = List<SportSession>.unmodifiable(reading.workouts!);
+      unawaited(persistVitals());
+    }
+    // Band-recorded naps (bc 0x3E). Real band data only; persisted.
+    if (reading.naps != null && reading.naps!.isNotEmpty) {
+      _vitals.naps = List<NapSession>.unmodifiable(reading.naps!);
+      unawaited(persistVitals());
+    }
     // History arriving on connect must survive a restart; batch the disk
     // write so a burst of 24 history frames doesn't rewrite prefs 24 times.
     if (reading.steps != null ||
         reading.hrBatch != null ||
+        reading.hrSamples != null ||
         reading.stressSamples != null ||
-        reading.hrv != null) {
+        reading.hrv != null ||
+        reading.sleep != null ||
+        reading.spo2Series != null) {
+      // The band just sent real history: the cached data is fresh now. The
+      // connect-time history pull does not go through `sync()`, so without
+      // this the UI kept showing the old "last sync" time for fresh data.
+      _vitals.lastSyncAt = DateTime.now();
       _persistTimer?.cancel();
       _persistTimer = Timer(const Duration(milliseconds: 800), () {
         unawaited(persistVitals());
@@ -390,7 +479,8 @@ class AppStore extends ChangeNotifier {
     final now = DateTime.now();
     final threshold = level == HrAlertLevel.low ? _hrLow : _hrHigh;
     final previous = _activeHrAlert;
-    final changed = previous?.level != level || previous?.threshold != threshold;
+    final changed =
+        previous?.level != level || previous?.threshold != threshold;
     final cooled = _lastHrAlertAt == null ||
         now.difference(_lastHrAlertAt!).inSeconds >= 60;
     if (!changed && !cooled) return;
@@ -443,8 +533,16 @@ class AppStore extends ChangeNotifier {
     if (_source != null) {
       try {
         await _source!.sync();
+        // Sport-plus workout history rides the bc/SPP channel after the NUS
+        // history pull. Failure/empty is honest: nothing is fabricated.
+        try {
+          await _source!.syncSportPlus();
+        } catch (e) {
+          debugPrint('sport-plus sync failed: $e');
+        }
         _vitals.lastSyncAt = DateTime.now();
-        _setToast(_source!.lastSyncDetail ?? 'Sync finished (no detail reported)');
+        _setToast(
+            _source!.lastSyncDetail ?? 'Sync finished (no detail reported)');
         await persistVitals();
       } catch (e) {
         _fail('Sync failed: $e');
@@ -467,9 +565,8 @@ class AppStore extends ChangeNotifier {
     final delta = _random.nextInt(5) - 2;
     final next = (_vitals.heartRate + delta).clamp(55, 110).toDouble();
     _vitals.heartRate = next;
-    _vitals.hrHistory = <int>[..._vitals.hrHistory, next.round()]
-        .take(120)
-        .toList(growable: false);
+    _vitals.hrHistory =
+        _keepLastN(<int>[..._vitals.hrHistory, next.round()], kMaxHrHistory);
     _vitals.steps += _random.nextInt(3);
     _emit();
   }
@@ -487,7 +584,12 @@ class AppStore extends ChangeNotifier {
     _emit();
   }
 
-  void setHaptics(bool v) { _haptics = v; _persistence?.saveHaptics(v); _emit(); }
+  void setHaptics(bool v) {
+    _haptics = v;
+    _persistence?.saveHaptics(v);
+    _emit();
+  }
+
   void setAutoSync(bool v) {
     _autoSync = v;
     _persistence?.saveAutoSync(v);
@@ -542,6 +644,12 @@ class AppStore extends ChangeNotifier {
   /// Band-side heart-rate sampling interval, in MINUTES (cmd 0x16/22).
   int get hrIntervalMin => _hrIntervalMin;
 
+  /// The interval the BAND reported in its last HR-history header (cmd 21),
+  /// i.e. the band's own read-back of the sampling interval it actually used.
+  /// Null until the band sends a history header. This is what the app uses to
+  /// place history samples on the time axis.
+  int? get bandHrIntervalMin => _bandHrIntervalMin;
+
   /// Clamp 1..60, persist, apply to a real BLE transport, and (best-effort)
   /// send the verified `setHrLogging(true, intervalMin)` frame. Honest: this
   /// reports GATT-write acceptance, not on-wrist effect; it is re-applied on
@@ -562,6 +670,7 @@ class AppStore extends ChangeNotifier {
     _restartSyncTimer();
     _emit();
   }
+
   void setHrAlerts(bool v) {
     _hrAlerts = v;
     if (!v) _activeHrAlert = null;
@@ -607,10 +716,18 @@ class AppStore extends ChangeNotifier {
     if (s == null) return;
     // cmd 0x25 sedentary `[2,enabled,9,0,18,0,0x7F,60]`; 0x27 drink `[2,enabled,9,0,0x7F]`.
     // Inferred payloads; hardware-unverified; honest send-only.
-    unawaited(s.sendRaw(makeH59Packet(0x25,
-        <int>[2, enabled ? 1 : 0, byteToBcd(9), 0, byteToBcd(18), 0, 0x7F, 60])));
-    unawaited(s.sendRaw(makeH59Packet(
-        0x27, <int>[2, enabled ? 1 : 0, byteToBcd(9), 0, 0x7F])));
+    unawaited(s.sendRaw(makeH59Packet(0x25, <int>[
+      2,
+      enabled ? 1 : 0,
+      byteToBcd(9),
+      0,
+      byteToBcd(18),
+      0,
+      0x7F,
+      60
+    ])));
+    unawaited(s.sendRaw(
+        makeH59Packet(0x27, <int>[2, enabled ? 1 : 0, byteToBcd(9), 0, 0x7F])));
   }
 
   void finishOnboarding() {
@@ -620,10 +737,59 @@ class AppStore extends ChangeNotifier {
     _emit();
   }
 
+  /// Invoked when the user revokes AI consent, so the owner can clear saved
+  /// health-derived reports. Kept as a callback to avoid a store → UI/AI
+  /// dependency; wired in `main.dart` to `AiReportStore.clear()`.
+  void Function()? onAiConsentRevoked;
+
+  /// Persist the single AI opt-in flag. All AI screens read [aiOptedIn]
+  /// instead of keeping their own in-memory copy. Revoking consent also asks
+  /// the owner to delete cached AI reports.
+  void setAiOptedIn(bool value) {
+    final revoked = !value && _aiOptedIn;
+    _aiOptedIn = value;
+    _persistence?.saveAiOptedIn(value);
+    if (revoked) onAiConsentRevoked?.call();
+    _emit();
+  }
+
   void restartOnboarding() {
     _onboarded = false;
     _persistence?.saveOnboarded(false);
     _emit();
+  }
+
+  /// Progress of an in-flight file transfer (0..1), null when idle.
+  double? fileTransferProgress;
+
+  /// Sends a file (music/ebook) to the band via the bc file protocol.
+  /// Toast wording is honest: "sent" = frames written to the SPP channel,
+  /// never "installed on the band" (no band-side ACK exists in this protocol).
+  Future<bool> sendFileToBand(String name, Uint8List bytes) async {
+    final source = _source;
+    if (source == null) {
+      _fail('No band connected — file not sent');
+      return false;
+    }
+    fileTransferProgress = 0;
+    _emit();
+    try {
+      final result = await source.sendFile(name, bytes, onProgress: (sent, total) {
+        fileTransferProgress = total == 0 ? 1 : sent / total;
+        _emit();
+      });
+      if (result.ok) {
+        showMessage('Sent "$name" (${result.totalBytes} bytes) to the band — '
+            'band-side install not confirmed');
+      } else {
+        _fail('File transfer failed: ${result.error ?? 'unknown'} '
+            '(${result.sentBytes}/${result.totalBytes} bytes sent)');
+      }
+      return result.ok;
+    } finally {
+      fileTransferProgress = null;
+      _emit();
+    }
   }
 
   /// Returns true only when the GATT stack accepted the write. That is not a
@@ -638,6 +804,47 @@ class AppStore extends ChangeNotifier {
     if (!ok) _fail('Band did not acknowledge the command');
     _emit();
     return ok;
+  }
+
+  /// "Delete all data on this phone": wipes every persisted blob (settings,
+  /// health cache, saved AI reports, schema version, legacy manualLog key)
+  /// via [AppPersistence.clearAll] and resets the in-memory state to defaults.
+  /// Does NOT touch the band — its own data and alarms stay on the device;
+  /// clearing band-side state needs a live link and stays on the
+  /// Disconnect/Unbind path. The UI states this scope honestly.
+  Future<void> wipeAllData() async {
+    final p = _persistence;
+    final wasAiOptedIn = _aiOptedIn;
+    await p?.clearAll();
+    // Re-read defaults from the now-empty persistence (same defaults as the
+    // constructor would use on a fresh install).
+    _vitals = Vitals();
+    _stepGoal = p?.stepGoal ?? 10000;
+    _sleepGoalMinutes = (p?.sleepGoalMinutes ?? 480).clamp(60, 1440);
+    _haptics = p?.haptics ?? true;
+    _autoSync = p?.autoSync ?? true;
+    _syncIntervalMinutes = p?.syncIntervalMinutes ?? 15;
+    _hrIntervalMin = (p?.hrIntervalMin ?? 5).clamp(1, 60);
+    final s = _source;
+    if (s is BleBandSource) s.hrIntervalMin = _hrIntervalMin;
+    _hrAlerts = p?.hrAlerts ?? false;
+    _hrLow = p?.hrLow ?? 50;
+    _hrHigh = p?.hrHigh ?? 120;
+    _reminders = p?.reminders ?? true;
+    _quietHours = p?.quietHours ?? false;
+    _onboarded = p?.onboarded ?? false;
+    _aiOptedIn = p?.aiOptedIn ?? false;
+    _boundDeviceId = null;
+    _source?.preferredDeviceId = null; // wiped binding must not auto-reconnect
+    _capabilities = null;
+    _lastError = null;
+    _lastErrorAt = null;
+    _activeHrAlert = null;
+    _liveHrPhase = LiveHrPhase.idle;
+    _restartSyncTimer();
+    if (wasAiOptedIn) onAiConsentRevoked?.call();
+    _setToast('All data on this phone deleted');
+    _emit();
   }
 
   /// Forget the bound band: stop band-side sessions, drop the BLE link and
@@ -697,8 +904,8 @@ class AppStore extends ChangeNotifier {
       return const BandReading();
     }
     try {
-      final reading = await _source?.measure(rtype, count: count) ??
-          const BandReading();
+      final reading =
+          await _source?.measure(rtype, count: count) ?? const BandReading();
       _onReading(reading);
       final label = _measurementLabel(reading);
       _setToast(label == null
@@ -772,6 +979,8 @@ class AppStore extends ChangeNotifier {
       hrvSlots: _vitals.hrvSlots,
       dayHr: _vitals.dayHr
           .map((k, v) => MapEntry(k.toIso8601String(), List<int>.from(v))),
+      workouts: List<SportSession>.from(_vitals.workouts),
+      naps: List<NapSession>.from(_vitals.naps),
       stress: _vitals.stress,
       hrvSpot: _vitals.hrvSpot,
       bpSystolic: _vitals.bpSystolic,
@@ -794,7 +1003,8 @@ class AppStore extends ChangeNotifier {
     _emit();
   }
 
-  // NOTE: no fake "addDemoWorkout". Real manual entries go through WorkoutLog.
+  // NOTE: no fake "addDemoWorkout" and no manual log at all — the Track page
+  // shows band-derived data only (manual logging was removed).
 
   Timer? _toastTimer;
 

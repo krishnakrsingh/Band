@@ -1,0 +1,1709 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    android:versionCode="237"
+    android:versionName="1.0.3.61"
+    android:compileSdkVersion="36"
+    android:compileSdkVersionCodename="16"
+    package="com.qcwireless.qcwatch"
+    platformBuildVersionCode="36"
+    platformBuildVersionName="16">
+    <uses-sdk
+        android:minSdkVersion="26"
+        android:targetSdkVersion="36"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE"/>
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE"/>
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+    <uses-permission
+        android:name="android.permission.NEARBY_WIFI_DEVICES"
+        android:usesPermissionFlags="neverForLocation"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32"/>
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28"/>
+    <uses-permission android:name="android.permission.BLUETOOTH"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_LOCATION_EXTRA_COMMANDS"/>
+    <uses-permission android:name="android.permission.READ_CONTACTS"/>
+    <uses-permission android:name="android.permission.WRITE_CONTACTS"/>
+    <uses-permission android:name="android.permission.CALL_PHONE"/>
+    <uses-permission android:name="android.permission.VIBRATE"/>
+    <uses-permission android:name="android.permission.READ_PHONE_STATE"/>
+    <uses-permission android:name="android.permission.READ_CALL_LOG"/>
+    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS"/>
+    <uses-permission android:name="android.permission.READ_PHONE_NUMBERS"/>
+    <uses-permission android:name="android.permission.RECEIVE_SMS"/>
+    <uses-permission android:name="android.permission.READ_SMS"/>
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <uses-permission android:name="android.permission.RECEIVE_USER_PRESENT"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.DOWNLOAD_WITHOUT_NOTIFICATION"/>
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
+    <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS"/>
+    <uses-permission android:name="android.permission.DEVICE_POWER"/>
+    <uses-permission android:name="android.permission.WRITE_SETTINGS"/>
+    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
+    <queries package="com.qcwireless.qcwatch">
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE"/>
+        </intent>
+        <intent>
+            <action android:name="android.media.action.ACTION_VIDEO_CAPTURE"/>
+        </intent>
+        <package android:name="com.google.android.apps.maps"/>
+    </queries>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.FLASHLIGHT"/>
+    <uses-permission android:name="com.google.android.c2dm.permission.RECEIVE"/>
+    <uses-feature
+        android:glEsVersion="0x20000"
+        android:required="true"/>
+    <permission
+        android:name="com.qcwireless.qcwatch.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+        android:protectionLevel="signature"/>
+    <uses-permission android:name="com.qcwireless.qcwatch.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"/>
+    <application
+        android:theme="@style/Theme.QCWatch"
+        android:label="@string/app_name"
+        android:icon="@mipmap/app_icon"
+        android:name="com.qcwireless.qcwatch.QCApplication"
+        android:allowBackup="true"
+        android:hardwareAccelerated="true"
+        android:supportsRtl="true"
+        android:extractNativeLibs="false"
+        android:usesCleartextTraffic="true"
+        android:resizeableActivity="true"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:appComponentFactory="androidx.core.app.CoreComponentFactory"
+        android:requestLegacyExternalStorage="true"
+        android:allowNativeHeapPointerTagging="false">
+        <property
+            android:name="android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY"
+            android:value="true"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mt.activity.FileTranscriptionHelpActivity"
+            android:exported="false"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mt.activity.RecordingListActivity"
+            android:exported="false"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mt.activity.RecordingDeleteActivity"
+            android:exported="false"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mt.activity.RecordingLocalDeleteActivity"
+            android:exported="false"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mt.activity.RecordingListWifiActivity"
+            android:exported="false"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mt.activity.AudioDetailImportActivity"
+            android:exported="false"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mt.activity.AudioTextEditActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mt.activity.RecordingListV2Activity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mt.activity.MeetingDetailActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mt.activity.MeetingEditActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mt.activity.MeetingMinuteActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mt.activity.MeetingRecordingActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mt.activity.FileTranscriptionActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mt.activity.LocalAudioActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.ecg.EcgGuideActivity"
+            android:exported="false"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.ecg.EcgActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.ecg.EcgListActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.ecg.EcgDetailActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.ecg.EcgRiskAnalysisActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.ecg.EcgGuideMeasureActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.plate.wallpaper.WallpaperDetailActivity"
+            android:exported="false"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.theme.ThemeListActivity"
+            android:exported="false"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.theme.ThemeDetailActivity"
+            android:exported="false"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.pressure.RingPressureActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mine.ai.AiHealthAnalysisResultActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mine.ai.AiHealthAnalysisResultV2Activity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.reducefat.ReduceFinishProgressActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.pressure.RingPressureDetailActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.ultraviolet.RingUltraVioletDetailActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mine.about.QcActivity"
+            android:exported="false"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mine.constellation.ConstellationFortuneActivity"
+            android:exported="false"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.album.AlbumActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.album.AlbumToDeviceActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mine.thirdSync.strava.StravaCallbackActivity"
+            android:exported="true">
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data
+                    android:scheme="https"
+                    android:host="api1.qcwxkjvip.com"
+                    android:path="/qcwx/users/strava/callback"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data
+                    android:scheme="qcwx"
+                    android:host="strava"
+                    android:path="/callback"/>
+            </intent-filter>
+        </activity>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mine.thirdSync.googlefit.ThirdPathSyncActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.record.PlayFileActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.record.RecordListActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.ebook.EbookSelectActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.ebook.EbookManagerActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.music.MyMenuMusicActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.music.MusicSelectActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.music.MusicManagerActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.music.JieLiMusicManagerActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.music.JieLiBleMusicManagerActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.activity.AppLockActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.more.ecard.ECardGuideActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.more.ecard.CardActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.more.ecard.ECardListActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.plate.market.WatchFaceInstallActivity"
+            android:exported="false"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mine.about.TestActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.heart.ExerciseHeartGuideActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.heart.HeartRateGuideActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.touch.BandRevisionActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.heart.HeartRateDataDetailActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.bp.BloodPressureDataDetailActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.bp.BloodPressureGuideActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.bloodoxgen.BloodOxygenDataDetailActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.bloodoxgen.BloodOxygenGuideActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.bp.ManualBloodPressureDetailActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.connect.DeviceConnectWarmingActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.contact.ContactSelectActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.contact.ContactActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.guide.BackgroundRunningGuideTwoActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.guide.BackgroundRunningGuideOneActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.sport.SportDetailCalorieActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.sport.SportDetailDistanceActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.camera.ImageRoomInActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.activity.MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mine.ucenter.FirstProfileActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.temperature.TemperatureActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.temperature.TemperatureGuideActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.temperature.TemperatureDataDetailActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mine.feedback.FeedbackSubmitActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mine.feedback.FeedbackActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mine.question.FQuestionActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.onekey.OneKeyCheckActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.bp.BloodPressureActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mine.skin.SkinSelectActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.gps.GpsPrepareActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.gps.GpsHistoryActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.gps.GpsRunActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.gps.GpsMapActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.reducefat.ReduceFatActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.reducefat.ReduceFatAddActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.reducefat.ReduceFatCameraActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.reducefat.ReduceFatCompareActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.reducefat.ReduceFatPlanActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.reducefat.ReduceFatPreviewActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.reducefat.ReduceFatRecordListActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.reducefat.ReduceFatRecordActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.reducefat.ReduceFatResultActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.muslim.MuslimActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.muslim.CustomerGoalStartActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.muslim.CustomerPraiseHistoryActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.muslim.MuslimGoalActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.muslim.MuslimGoalCustomerActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mine.ai.AiHealthAnalysisHistoryActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.muslim.MuslimGoalV2Activity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <meta-data
+            android:name="com.google.android.gms.version"
+            android:value="@integer/google_play_services_version"/>
+        <meta-data
+            android:name="com.google.android.geo.API_KEY"
+            android:value="AIzaSyA2PkOFD9WYmKi3a2KbEmU8cXC5QUuwpFA"/>
+        <meta-data
+            android:name="com.baidu.lbsapi.API_KEY"
+            android:value="gY09GkaK7K1yhBwVLBMQMAr0sNYPaH5i"/>
+        <meta-data
+            android:name="android.max_aspect"
+            android:value="2.6"/>
+        <meta-data
+            android:name="ScopedStorage"
+            android:value="true"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.gps.GpsActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mine.about.DebugActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mine.guide.GuideActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <service
+            android:name="com.qcwireless.qcwatch.ui.home.gps.service.TrackingService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="location"/>
+        <service
+            android:name="com.qcwireless.qcwatch.ui.device.push.service.MyFirebaseMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT"/>
+            </intent-filter>
+        </service>
+        <service
+            android:name="com.baidu.location.f"
+            android:enabled="true"
+            android:process=":remote"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.quicksms.QuickSmsInputActivity"
+            android:exported="false"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.quicksms.QuickSmsActivity"
+            android:exported="false"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.forward.CallPhoneNumberInputActivity"
+            android:exported="false"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.forward.CallForwardingActivity"
+            android:exported="false"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mine.privacy.WebActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.push.message.OtherSoftwareActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.dfu.WatchFileDismissActivity"
+            android:launchMode="singleTask"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.dfu.DeviceFirmwareUpdateActivity"
+            android:launchMode="singleTask"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.dfu.ChinaDeviceFirmwareUpdateActivity"
+            android:launchMode="singleTask"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.step.StepActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.menstruation.MenstruationSettingActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.menstruation.MenstruationActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mine.findpwd.ForgetPwdActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mine.about.AboutActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mine.ucenter.UserProfileActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mine.goal.GoalSettingActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.sleep.SleepActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.bodybattery.BodyBatteryActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.bodybattery.BodyBatteryWeekMonthActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.bodybattery.BodyBatteryMoreDataActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.bodybattery.BodyBatteryGuideActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.sport.SportActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.sport.SportGoActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.sport.SportGoWithTypeActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.sport.SportPrepareActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.more.HealthyCheckActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.sport.SportRunningActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.bloodoxgen.BloodOxygenActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.heart.HeartActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.heart.AppHeartDetailActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.heart.HrvActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.heart.HrvAPPDataDetailActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.heart.HrvDataDetailActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.heart.HrvGuideActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.bloodsugar.BloodSugarActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.bloodsugar.BloodSugarGuideActivity"
+            android:exported="false"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.bloodsugar.BloodSugarDataDetailActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.camera.CameraActivity"
+            android:launchMode="singleTask"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.camera.PhotoPickerActivity"
+            android:launchMode="singleTask"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.remind.drink.DrinkActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.remind.AiReminderActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <service
+            android:name="com.qcwireless.qcwatch.ui.device.push.service.MyNotificationService"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService"/>
+            </intent-filter>
+        </service>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.push.message.MessagePushActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.more.MoreSettingActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mine.register.RegisterActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mine.chat.QcChatActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mine.chat.ChatSettingActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.remind.longsit.LongSitActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.heart.HeartDetectionActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.disturb.DisturbActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.bp.BloodPressureSettingActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.mine.login.LoginActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.device.connect.DeviceBindActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.muslim.AnlaNameActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.muslim.AnlaNameCollectionListActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.muslim.AnlaNameListActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.muslim.MuslimCalculateTypeActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.muslim.MuslimDetailActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.muslim.MuslimMoreActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.muslim.MuslimRemindActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.muslim.MuslimTimerSettingActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.muslim.MuslimTypeAsrActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.muslim.MuslimTypeCalcActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.muslim.PrayDirectionActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.muslim.QuranActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.muslim.QuranChapterDetailActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.muslim.QuranChapterListActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.muslim.QuranCollectionListActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.drag.DragSelectActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.activity.test.TestActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:theme="@style/Base.Theme.AppCompat"
+            android:name="com.qcwireless.qcwatch.ui.base.imagepicker.cropper.CropImageActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.friends.AddMemorialActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.friends.DeleteLoverActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.friends.FriendHomeActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.friends.FriendStepListActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.friends.FriendRankingActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.friends.FriendsInviteListActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.friends.InviterUserActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.friends.LikeFriendsListActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.friends.LoverCertificateListActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.friends.LoverInviteListActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.friends.LoverInviterResultActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.friends.LoverMemorialActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.friends.LoverSpaceActivity"
+            android:launchMode="singleTask"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.friends.LoverHealthActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.friends.LoverStepListActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.friends.MemorialDetailActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.friends.MyQrCodeActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.friends.QRCodeScanActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:name="com.qcwireless.qcwatch.ui.home.ultraviolet.RingUltraVioletActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation"/>
+        <activity
+            android:theme="@style/AppStartTheme"
+            android:name="com.qcwireless.qcwatch.ui.activity.LoadingActivity"
+            android:exported="true"
+            android:screenOrientation="fullSensor"
+            android:configChanges="orientation">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <receiver
+            android:name="com.qcwireless.qcwatch.ui.device.push.call.XPhoneStateReceiver"
+            android:exported="true">
+            <intent-filter android:exported="true">
+                <action android:name="android.intent.action.PHONE_STATE"/>
+                <action android:name="android.intent.action.NEW_OUTGOING_CALL"/>
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name="com.qcwireless.qcwatch.ui.device.push.message.SmsReceiver"
+            android:permission="android.permission.BROADCAST_SMS"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.SMS_RECEIVED"/>
+                <action android:name="android.provider.Telephony.SMS_DELIVER"/>
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name="com.qcwireless.qcwatch.ui.base.receiver.NetWorkStateReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.net.conn.CONNECTIVITY_CHANGE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+        </receiver>
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:exported="false"
+            android:authorities="com.qcwireless.qcwatch.imagePicker.provider"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/provider_paths"/>
+        </provider>
+        <activity android:name="com.smartapp.a.ikkkrpcjny.AafbdyfsfcpActivity"/>
+        <activity android:name="com.smartapp.a.kqbgxvroez.AwmlalrvcvtActivity"/>
+        <activity android:name="com.smartapp.a.ehdvjgnwlp.AnolxmxsigbActivity"/>
+        <activity android:name="com.smartapp.a.lthjsgouui.JiqbxbzbojhActivity"/>
+        <activity android:name="com.smartapp.a.nndwlmvxdn.ZlvphhpyzjlActivity"/>
+        <activity android:name="com.smartapp.a.zgznywagub.BjhwjaubygaActivity"/>
+        <activity android:name="com.smartapp.a.ingdebwzaj.NekhdomfuczActivity"/>
+        <activity android:name="com.smartapp.a.fejjzgvfrl.OiingvrosleActivity"/>
+        <activity android:name="com.smartapp.a.unnnqgwkkj.EfvqheqqppiActivity"/>
+        <activity android:name="com.smartapp.a.lgjdagosrc.JekqfsdscdfActivity"/>
+        <activity android:name="com.smartapp.a.uwdpvviyfu.KxmiizxabqlActivity"/>
+        <activity android:name="com.smartapp.a.ymsnzvyxjy.MeopddkyeszActivity"/>
+        <activity android:name="com.smartapp.a.ttfpporgzz.XhtkttogaqlActivity"/>
+        <activity android:name="com.smartapp.a.zstrcowqts.BorpleicgjmActivity"/>
+        <activity android:name="com.smartapp.a.pwnghjskbo.MqgztajxufyActivity"/>
+        <activity android:name="com.smartapp.a.xapnbegdlu.FyhedoxgnneActivity"/>
+        <activity android:name="com.smartapp.a.dqwtqqvayr.YclhzhrlfvkActivity"/>
+        <activity android:name="com.smartapp.a.yvpfvtarlq.EambtfmyjjsActivity"/>
+        <activity android:name="com.smartapp.a.qbdnolijgq.FdthmbodnazActivity"/>
+        <activity android:name="com.smartapp.a.kdrekvphcl.QbidtvllnoxActivity"/>
+        <activity android:name="com.smartapp.b.idnfcrfmaw.RrnrrlrkswaActivity"/>
+        <activity android:name="com.smartapp.b.idnfcrfmaw.HpqnoqfjkcqActivity"/>
+        <activity android:name="com.smartapp.b.idnfcrfmaw.UuqrcgttzypActivity"/>
+        <activity android:name="com.smartapp.b.idnfcrfmaw.FjpeahtrntvActivity"/>
+        <activity android:name="com.smartapp.b.idnfcrfmaw.XqmkgwfpaghActivity"/>
+        <activity android:name="com.smartapp.b.idnfcrfmaw.EimyupxzbhjActivity"/>
+        <activity android:name="com.smartapp.b.idnfcrfmaw.SwgmfkakrvzActivity"/>
+        <activity android:name="com.smartapp.b.idnfcrfmaw.ZrmcdlqqevcActivity"/>
+        <activity android:name="com.smartapp.b.idnfcrfmaw.GwufmdugvflActivity"/>
+        <activity android:name="com.smartapp.b.idnfcrfmaw.JqubiqfwgvzActivity"/>
+        <activity android:name="com.smartapp.b.blzrgrokny.BorkkihxxnjActivity"/>
+        <activity android:name="com.smartapp.b.blzrgrokny.MkfsywmbjciActivity"/>
+        <activity android:name="com.smartapp.b.blzrgrokny.DpkgsmgpdykActivity"/>
+        <activity android:name="com.smartapp.b.blzrgrokny.YtfhiohzgyqActivity"/>
+        <activity android:name="com.smartapp.b.blzrgrokny.WrrlcuofdyqActivity"/>
+        <activity android:name="com.smartapp.b.blzrgrokny.LuavjtnhmktActivity"/>
+        <activity android:name="com.smartapp.b.blzrgrokny.YandamrcoucActivity"/>
+        <activity android:name="com.smartapp.b.blzrgrokny.QfhrxfoowpoActivity"/>
+        <activity android:name="com.smartapp.b.blzrgrokny.PokankmaycyActivity"/>
+        <activity android:name="com.smartapp.b.blzrgrokny.FeypgafpgrnActivity"/>
+        <activity android:name="com.smartapp.b.iazfvxvpaj.KdclcodsxduActivity"/>
+        <activity android:name="com.smartapp.b.iazfvxvpaj.HooenxblnjbActivity"/>
+        <activity android:name="com.smartapp.b.iazfvxvpaj.CnzzmxlflljActivity"/>
+        <activity android:name="com.smartapp.b.iazfvxvpaj.UpxyrskjmmeActivity"/>
+        <activity android:name="com.smartapp.b.iazfvxvpaj.AeppirxulhpActivity"/>
+        <activity android:name="com.smartapp.b.iazfvxvpaj.NepoceyolejActivity"/>
+        <activity android:name="com.smartapp.b.iazfvxvpaj.YqwrlotgfnsActivity"/>
+        <activity android:name="com.smartapp.b.iazfvxvpaj.FncmjnzsknfActivity"/>
+        <activity android:name="com.smartapp.b.iazfvxvpaj.GciyyvugrceActivity"/>
+        <activity android:name="com.smartapp.b.iazfvxvpaj.KbljinnrpjxActivity"/>
+        <activity android:name="com.smartapp.b.kyiupxpigi.MtxznfvdvddActivity"/>
+        <activity android:name="com.smartapp.b.kyiupxpigi.YdqmcqfpvqiActivity"/>
+        <activity android:name="com.smartapp.b.kyiupxpigi.YbjpkimkcgaActivity"/>
+        <activity android:name="com.smartapp.b.kyiupxpigi.TqtfatyaizcActivity"/>
+        <activity android:name="com.smartapp.b.kyiupxpigi.ElytggcojrvActivity"/>
+        <activity android:name="com.smartapp.b.kyiupxpigi.RuwvanrmffeActivity"/>
+        <activity android:name="com.smartapp.b.kyiupxpigi.CsxjfayiwgaActivity"/>
+        <activity android:name="com.smartapp.b.kyiupxpigi.EuhgkayvgphActivity"/>
+        <activity android:name="com.smartapp.b.kyiupxpigi.OqvqggantaiActivity"/>
+        <activity android:name="com.smartapp.b.kyiupxpigi.LtxjehfugdyActivity"/>
+        <activity android:name="com.smartapp.b.dnefzlpwkz.PwbfoznpcnqActivity"/>
+        <activity android:name="com.smartapp.b.dnefzlpwkz.QcpxviwdxuqActivity"/>
+        <activity android:name="com.smartapp.b.dnefzlpwkz.ZgphvhsilmhActivity"/>
+        <activity android:name="com.smartapp.b.dnefzlpwkz.ThggktanvxmActivity"/>
+        <activity android:name="com.smartapp.b.dnefzlpwkz.PcanxkmkibyActivity"/>
+        <activity android:name="com.smartapp.b.dnefzlpwkz.SdsbszcupywActivity"/>
+        <activity android:name="com.smartapp.b.dnefzlpwkz.XaheytcbjkmActivity"/>
+        <activity android:name="com.smartapp.b.dnefzlpwkz.BokzsoiwhmzActivity"/>
+        <activity android:name="com.smartapp.b.dnefzlpwkz.IxifvxujpuqActivity"/>
+        <activity android:name="com.smartapp.b.dnefzlpwkz.RipcqoojgbcActivity"/>
+        <activity android:name="com.smartapp.b.ghjaiwbbvs.AjijvewnoubActivity"/>
+        <activity android:name="com.smartapp.b.ghjaiwbbvs.AdhmnsuinxsActivity"/>
+        <activity android:name="com.smartapp.b.ghjaiwbbvs.GltmrecdjroActivity"/>
+        <activity android:name="com.smartapp.b.ghjaiwbbvs.DhhrbevbupvActivity"/>
+        <activity android:name="com.smartapp.b.ghjaiwbbvs.MnunjivanleActivity"/>
+        <activity android:name="com.smartapp.b.ghjaiwbbvs.RbktbklhigiActivity"/>
+        <activity android:name="com.smartapp.b.ghjaiwbbvs.TxttnzbuoyiActivity"/>
+        <activity android:name="com.smartapp.b.ghjaiwbbvs.HjntenafwcaActivity"/>
+        <activity android:name="com.smartapp.b.ghjaiwbbvs.AujtrdbcbzxActivity"/>
+        <activity android:name="com.smartapp.b.ghjaiwbbvs.CpzokorlsxbActivity"/>
+        <activity android:name="com.smartapp.b.gaslyqthfi.VetiblkultoActivity"/>
+        <activity android:name="com.smartapp.b.gaslyqthfi.CwawhfazludActivity"/>
+        <activity android:name="com.smartapp.b.gaslyqthfi.ZvpibbfiwfhActivity"/>
+        <activity android:name="com.smartapp.b.gaslyqthfi.GjgizhnmnmfActivity"/>
+        <activity android:name="com.smartapp.b.gaslyqthfi.ZpyjgmwzygbActivity"/>
+        <activity android:name="com.smartapp.b.gaslyqthfi.OmrqxlzvapnActivity"/>
+        <activity android:name="com.smartapp.b.gaslyqthfi.ItebseqyrcfActivity"/>
+        <activity android:name="com.smartapp.b.gaslyqthfi.LejnbvziflrActivity"/>
+        <activity android:name="com.smartapp.b.gaslyqthfi.IlcllaluowyActivity"/>
+        <activity android:name="com.smartapp.b.gaslyqthfi.UzncvjtveqeActivity"/>
+        <activity android:name="com.smartapp.b.qjepjnbvlz.CbobphwbaecActivity"/>
+        <activity android:name="com.smartapp.b.qjepjnbvlz.AhdxfusjeqiActivity"/>
+        <activity android:name="com.smartapp.b.qjepjnbvlz.CbduxnzklpyActivity"/>
+        <activity android:name="com.smartapp.b.qjepjnbvlz.IlyssglufhdActivity"/>
+        <activity android:name="com.smartapp.b.qjepjnbvlz.RwriczkusicActivity"/>
+        <activity android:name="com.smartapp.b.qjepjnbvlz.KzsxbdkidcyActivity"/>
+        <activity android:name="com.smartapp.b.qjepjnbvlz.VehrutodzzfActivity"/>
+        <activity android:name="com.smartapp.b.qjepjnbvlz.HuasqbldtutActivity"/>
+        <activity android:name="com.smartapp.b.qjepjnbvlz.CrzruiqnmqxActivity"/>
+        <activity android:name="com.smartapp.b.qjepjnbvlz.OylwnhirvwiActivity"/>
+        <activity android:name="com.smartapp.b.tqsvguzqik.FlaonkdimtcActivity"/>
+        <activity android:name="com.smartapp.b.tqsvguzqik.RuibjnnpdyqActivity"/>
+        <activity android:name="com.smartapp.b.tqsvguzqik.XhdbnuhbdoyActivity"/>
+        <activity android:name="com.smartapp.b.tqsvguzqik.MnrpawrjbzuActivity"/>
+        <activity android:name="com.smartapp.b.tqsvguzqik.DnqpkeeivetActivity"/>
+        <activity android:name="com.smartapp.b.tqsvguzqik.ZtglxgbgltdActivity"/>
+        <activity android:name="com.smartapp.b.tqsvguzqik.TeegcugozhwActivity"/>
+        <activity android:name="com.smartapp.b.tqsvguzqik.MixarlzgldsActivity"/>
+        <activity android:name="com.smartapp.b.tqsvguzqik.TjubbracutzActivity"/>
+        <activity android:name="com.smartapp.b.tqsvguzqik.LmylwqjbypiActivity"/>
+        <activity android:name="com.smartapp.b.srmrsubdci.ZdmrtdrxpysActivity"/>
+        <activity android:name="com.smartapp.b.srmrsubdci.GdxzwccdwfoActivity"/>
+        <activity android:name="com.smartapp.b.srmrsubdci.MoomnggtthgActivity"/>
+        <activity android:name="com.smartapp.b.srmrsubdci.IldbpsiaoahActivity"/>
+        <activity android:name="com.smartapp.b.srmrsubdci.PltbwfcyjknActivity"/>
+        <activity android:name="com.smartapp.b.srmrsubdci.SthvwbicqyrActivity"/>
+        <activity android:name="com.smartapp.b.srmrsubdci.FuovqkadtzxActivity"/>
+        <activity android:name="com.smartapp.b.srmrsubdci.PbplfzxpljiActivity"/>
+        <activity android:name="com.smartapp.b.srmrsubdci.PxqwqyjtrrkActivity"/>
+        <activity android:name="com.smartapp.b.srmrsubdci.HhzmnrdxctjActivity"/>
+        <activity android:name="com.smartapp.b.oeaamwlsrx.VvveqnrczuoActivity"/>
+        <activity android:name="com.smartapp.b.oeaamwlsrx.KrfyeigfohwActivity"/>
+        <activity android:name="com.smartapp.b.oeaamwlsrx.NmnerpfzavzActivity"/>
+        <activity android:name="com.smartapp.b.oeaamwlsrx.EthvbqynjvzActivity"/>
+        <activity android:name="com.smartapp.b.oeaamwlsrx.DqnlesjdwnfActivity"/>
+        <activity android:name="com.smartapp.b.oeaamwlsrx.AovmkefqbfzActivity"/>
+        <activity android:name="com.smartapp.b.oeaamwlsrx.NjurhmztzzsActivity"/>
+        <activity android:name="com.smartapp.b.oeaamwlsrx.IqatwyzkaeaActivity"/>
+        <activity android:name="com.smartapp.b.oeaamwlsrx.HlhmvnudhmgActivity"/>
+        <activity android:name="com.smartapp.b.oeaamwlsrx.EjchhxfzgwvActivity"/>
+        <activity android:name="com.smartapp.b.wmannaugfn.YnblxszhyyqActivity"/>
+        <activity android:name="com.smartapp.b.wmannaugfn.TdsoopaqdfpActivity"/>
+        <activity android:name="com.smartapp.b.wmannaugfn.PoqxblylkmrActivity"/>
+        <activity android:name="com.smartapp.b.wmannaugfn.UholbenttthActivity"/>
+        <activity android:name="com.smartapp.b.wmannaugfn.WpenmaefqvbActivity"/>
+        <activity android:name="com.smartapp.b.wmannaugfn.IxlabgspppiActivity"/>
+        <activity android:name="com.smartapp.b.wmannaugfn.KynxldqrqrvActivity"/>
+        <activity android:name="com.smartapp.b.wmannaugfn.LudslvqtqrvActivity"/>
+        <activity android:name="com.smartapp.b.wmannaugfn.XsaxpyhlfnhActivity"/>
+        <activity android:name="com.smartapp.b.wmannaugfn.MqkyzipgyxjActivity"/>
+        <activity android:name="com.smartapp.b.ftuvhgceqt.LwgfvsjnotqActivity"/>
+        <activity android:name="com.smartapp.b.ftuvhgceqt.NqpwxthzgvjActivity"/>
+        <activity android:name="com.smartapp.b.ftuvhgceqt.NquydyyclnaActivity"/>
+        <activity android:name="com.smartapp.b.ftuvhgceqt.CzvqwhfdcgrActivity"/>
+        <activity android:name="com.smartapp.b.ftuvhgceqt.HieliltsiafActivity"/>
+        <activity android:name="com.smartapp.b.ftuvhgceqt.NnoizvvrjheActivity"/>
+        <activity android:name="com.smartapp.b.ftuvhgceqt.DngdasguefgActivity"/>
+        <activity android:name="com.smartapp.b.ftuvhgceqt.UtcugmkfrdwActivity"/>
+        <activity android:name="com.smartapp.b.ftuvhgceqt.XrjxltqahkvActivity"/>
+        <activity android:name="com.smartapp.b.ftuvhgceqt.AapmlhsyjfsActivity"/>
+        <activity android:name="com.smartapp.b.fidhydxcod.ZljmztmdrzcActivity"/>
+        <activity android:name="com.smartapp.b.fidhydxcod.ObhlrtwaxvrActivity"/>
+        <activity android:name="com.smartapp.b.fidhydxcod.BweabkrurrgActivity"/>
+        <activity android:name="com.smartapp.b.fidhydxcod.YbnzqyagwsbActivity"/>
+        <activity android:name="com.smartapp.b.fidhydxcod.PlkwftdjkofActivity"/>
+        <activity android:name="com.smartapp.b.fidhydxcod.TluzgzubtglActivity"/>
+        <activity android:name="com.smartapp.b.fidhydxcod.OcurhpqsnewActivity"/>
+        <activity android:name="com.smartapp.b.fidhydxcod.IrxbcpgrtuwActivity"/>
+        <activity android:name="com.smartapp.b.fidhydxcod.GwzagmghnrvActivity"/>
+        <activity android:name="com.smartapp.b.fidhydxcod.UnxfjycaehyActivity"/>
+        <activity android:name="com.smartapp.b.mmwoxmmfto.IngfbjvwxxrActivity"/>
+        <activity android:name="com.smartapp.b.mmwoxmmfto.XgwitztldgcActivity"/>
+        <activity android:name="com.smartapp.b.mmwoxmmfto.HsmhdvbjmhgActivity"/>
+        <activity android:name="com.smartapp.b.mmwoxmmfto.ItuoapahcepActivity"/>
+        <activity android:name="com.smartapp.b.mmwoxmmfto.BvryvzpjhwbActivity"/>
+        <activity android:name="com.smartapp.b.mmwoxmmfto.TsscyvlsbauActivity"/>
+        <activity android:name="com.smartapp.b.mmwoxmmfto.WzlytyvzjniActivity"/>
+        <activity android:name="com.smartapp.b.mmwoxmmfto.IazafftkftsActivity"/>
+        <activity android:name="com.smartapp.b.mmwoxmmfto.NdvuppkcgxmActivity"/>
+        <activity android:name="com.smartapp.b.mmwoxmmfto.DnyzqurecwgActivity"/>
+        <activity android:name="com.smartapp.b.picagahowd.UydpzvkhjmrActivity"/>
+        <activity android:name="com.smartapp.b.picagahowd.WcqlvdpgileActivity"/>
+        <activity android:name="com.smartapp.b.picagahowd.GacnbfstkqmActivity"/>
+        <activity android:name="com.smartapp.b.picagahowd.EgnxyelhauhActivity"/>
+        <activity android:name="com.smartapp.b.picagahowd.OubnbdglqgfActivity"/>
+        <activity android:name="com.smartapp.b.picagahowd.IkkmtvistwgActivity"/>
+        <activity android:name="com.smartapp.b.picagahowd.YeqfnaithfsActivity"/>
+        <activity android:name="com.smartapp.b.picagahowd.QtrdiibdjroActivity"/>
+        <activity android:name="com.smartapp.b.picagahowd.RsgbirzjnnfActivity"/>
+        <activity android:name="com.smartapp.b.picagahowd.VqncwpcqsyxActivity"/>
+        <activity android:name="com.smartapp.b.fxqukyurem.MobafboshepActivity"/>
+        <activity android:name="com.smartapp.b.fxqukyurem.ZxlkulbscveActivity"/>
+        <activity android:name="com.smartapp.b.fxqukyurem.RhlxkdrtfxnActivity"/>
+        <activity android:name="com.smartapp.b.fxqukyurem.TvsebnavuciActivity"/>
+        <activity android:name="com.smartapp.b.fxqukyurem.WewjxbhorngActivity"/>
+        <activity android:name="com.smartapp.b.fxqukyurem.SkinefezrkdActivity"/>
+        <activity android:name="com.smartapp.b.fxqukyurem.LpqbpsuyvkbActivity"/>
+        <activity android:name="com.smartapp.b.fxqukyurem.VgrlrldjfnnActivity"/>
+        <activity android:name="com.smartapp.b.fxqukyurem.MaiyluiqixcActivity"/>
+        <activity android:name="com.smartapp.b.fxqukyurem.MlstsvylkxxActivity"/>
+        <activity android:name="com.smartapp.b.ovbnnjpqpp.LrkpppwhsxkActivity"/>
+        <activity android:name="com.smartapp.b.ovbnnjpqpp.KdvntynbpbrActivity"/>
+        <activity android:name="com.smartapp.b.ovbnnjpqpp.XeqdfphyzamActivity"/>
+        <activity android:name="com.smartapp.b.ovbnnjpqpp.WsmgmrwtfspActivity"/>
+        <activity android:name="com.smartapp.b.ovbnnjpqpp.QwptmsmfjoaActivity"/>
+        <activity android:name="com.smartapp.b.ovbnnjpqpp.EyelnvwscxcActivity"/>
+        <activity android:name="com.smartapp.b.ovbnnjpqpp.MaqgttxplvxActivity"/>
+        <activity android:name="com.smartapp.b.ovbnnjpqpp.SnllxeqffatActivity"/>
+        <activity android:name="com.smartapp.b.ovbnnjpqpp.OqnqpfgnyujActivity"/>
+        <activity android:name="com.smartapp.b.ovbnnjpqpp.UnkhnahnhnaActivity"/>
+        <activity android:name="com.smartapp.b.bwfdgooumc.UaawdycazdaActivity"/>
+        <activity android:name="com.smartapp.b.bwfdgooumc.FayrcgmthklActivity"/>
+        <activity android:name="com.smartapp.b.bwfdgooumc.PttojciwhuuActivity"/>
+        <activity android:name="com.smartapp.b.bwfdgooumc.GnrqakukdfqActivity"/>
+        <activity android:name="com.smartapp.b.bwfdgooumc.DyhohbptbbkActivity"/>
+        <activity android:name="com.smartapp.b.bwfdgooumc.LabxlicvaslActivity"/>
+        <activity android:name="com.smartapp.b.bwfdgooumc.MsoqzyjvoldActivity"/>
+        <activity android:name="com.smartapp.b.bwfdgooumc.QxauvmkkwcyActivity"/>
+        <activity android:name="com.smartapp.b.bwfdgooumc.YnrryepobisActivity"/>
+        <activity android:name="com.smartapp.b.bwfdgooumc.JfapkfvoyniActivity"/>
+        <activity android:name="com.smartapp.b.phlralecvk.OcggtuojwihActivity"/>
+        <activity android:name="com.smartapp.b.phlralecvk.ArpzetlkqaqActivity"/>
+        <activity android:name="com.smartapp.b.phlralecvk.NfabaifekzlActivity"/>
+        <activity android:name="com.smartapp.b.phlralecvk.XpprkkhtspsActivity"/>
+        <activity android:name="com.smartapp.b.phlralecvk.QivrmpnpwyeActivity"/>
+        <activity android:name="com.smartapp.b.phlralecvk.BjgbfntisjrActivity"/>
+        <activity android:name="com.smartapp.b.phlralecvk.HazouvnhxrdActivity"/>
+        <activity android:name="com.smartapp.b.phlralecvk.XmtaeoftnwfActivity"/>
+        <activity android:name="com.smartapp.b.phlralecvk.OczkkeyrnctActivity"/>
+        <activity android:name="com.smartapp.b.phlralecvk.JphdnycpwknActivity"/>
+        <activity android:name="com.smartapp.b.fnigsggocf.MixekmdeipuActivity"/>
+        <activity android:name="com.smartapp.b.fnigsggocf.AgolivhccyhActivity"/>
+        <activity android:name="com.smartapp.b.fnigsggocf.NqisbzcoiexActivity"/>
+        <activity android:name="com.smartapp.b.fnigsggocf.ZczpdcgswyrActivity"/>
+        <activity android:name="com.smartapp.b.fnigsggocf.MftaljskcpaActivity"/>
+        <activity android:name="com.smartapp.b.fnigsggocf.TfhqfhaahobActivity"/>
+        <activity android:name="com.smartapp.b.fnigsggocf.XpeiofbhgypActivity"/>
+        <activity android:name="com.smartapp.b.fnigsggocf.GknmztnqxhuActivity"/>
+        <activity android:name="com.smartapp.b.fnigsggocf.JeylwmbdwhaActivity"/>
+        <activity android:name="com.smartapp.b.fnigsggocf.RltrpxygdueActivity"/>
+        <activity android:name="com.smartapp.b.bhyybzokfc.KillcyixogvActivity"/>
+        <activity android:name="com.smartapp.b.bhyybzokfc.NavqmiwzllpActivity"/>
+        <activity android:name="com.smartapp.b.bhyybzokfc.EanajdgoaiuActivity"/>
+        <activity android:name="com.smartapp.b.bhyybzokfc.GgwrjchmojpActivity"/>
+        <activity android:name="com.smartapp.b.bhyybzokfc.RyjgtwvdphgActivity"/>
+        <activity android:name="com.smartapp.b.bhyybzokfc.OwrzfjlbedgActivity"/>
+        <activity android:name="com.smartapp.b.bhyybzokfc.SnhzezceowgActivity"/>
+        <activity android:name="com.smartapp.b.bhyybzokfc.IbcyhqmgoygActivity"/>
+        <activity android:name="com.smartapp.b.bhyybzokfc.YhmjbsasftwActivity"/>
+        <activity android:name="com.smartapp.b.bhyybzokfc.HtqmugkojhvActivity"/>
+        <activity android:name="com.smartapp.b.ctkeqqoyzj.EkegptzcruuActivity"/>
+        <activity android:name="com.smartapp.b.ctkeqqoyzj.WnrpsifjfrhActivity"/>
+        <activity android:name="com.smartapp.b.ctkeqqoyzj.LyquraslvpoActivity"/>
+        <activity android:name="com.smartapp.b.ctkeqqoyzj.VydoosuunzvActivity"/>
+        <activity android:name="com.smartapp.b.ctkeqqoyzj.GfbvwdxsfgbActivity"/>
+        <activity android:name="com.smartapp.b.ctkeqqoyzj.WgwhtdepwroActivity"/>
+        <activity android:name="com.smartapp.b.ctkeqqoyzj.OrmpohdzogdActivity"/>
+        <activity android:name="com.smartapp.b.ctkeqqoyzj.LkwcweltscpActivity"/>
+        <activity android:name="com.smartapp.b.ctkeqqoyzj.ThsodrcyepbActivity"/>
+        <activity android:name="com.smartapp.b.ctkeqqoyzj.YjngbubphcpActivity"/>
+        <activity android:name="com.smartapp.b.evvwvegpbt.ShvguttcfgcActivity"/>
+        <activity android:name="com.smartapp.b.evvwvegpbt.ZduiapvabpbActivity"/>
+        <activity android:name="com.smartapp.b.evvwvegpbt.ZfwqmkvaaucActivity"/>
+        <activity android:name="com.smartapp.b.evvwvegpbt.DkdsakzfbdbActivity"/>
+        <activity android:name="com.smartapp.b.evvwvegpbt.QoiwacdybuxActivity"/>
+        <activity android:name="com.smartapp.b.evvwvegpbt.ZwlagvznpbvActivity"/>
+        <activity android:name="com.smartapp.b.evvwvegpbt.QkpalzxtucqActivity"/>
+        <activity android:name="com.smartapp.b.evvwvegpbt.NztkxnszukcActivity"/>
+        <activity android:name="com.smartapp.b.evvwvegpbt.MgsmjbtalalActivity"/>
+        <activity android:name="com.smartapp.b.evvwvegpbt.BavjkzvklpxActivity"/>
+        <activity android:name="com.smartapp.b.yoxugavavk.GkjuzjyxcylActivity"/>
+        <activity android:name="com.smartapp.b.yoxugavavk.PsuqcnmaeebActivity"/>
+        <activity android:name="com.smartapp.b.yoxugavavk.CfovwadpqneActivity"/>
+        <activity android:name="com.smartapp.b.yoxugavavk.WrcnglzsmrkActivity"/>
+        <activity android:name="com.smartapp.b.yoxugavavk.OcafnucbqawActivity"/>
+        <activity android:name="com.smartapp.b.yoxugavavk.AvqotwgeivdActivity"/>
+        <activity android:name="com.smartapp.b.yoxugavavk.DpgbndeaozuActivity"/>
+        <activity android:name="com.smartapp.b.yoxugavavk.DcmibmfokjqActivity"/>
+        <activity android:name="com.smartapp.b.yoxugavavk.QqnqwbjbmxgActivity"/>
+        <activity android:name="com.smartapp.b.yoxugavavk.MpopeuhczysActivity"/>
+        <activity android:name="com.smartapp.b.osqnasdvhc.GmsvnidvmvcActivity"/>
+        <activity android:name="com.smartapp.b.osqnasdvhc.SsfuagtvpxvActivity"/>
+        <activity android:name="com.smartapp.b.osqnasdvhc.JbkdftqpswsActivity"/>
+        <activity android:name="com.smartapp.b.osqnasdvhc.JzplkybxxcxActivity"/>
+        <activity android:name="com.smartapp.b.osqnasdvhc.YceggxqgabwActivity"/>
+        <activity android:name="com.smartapp.b.osqnasdvhc.ByzwlmcqavkActivity"/>
+        <activity android:name="com.smartapp.b.osqnasdvhc.VlcnjqkgxndActivity"/>
+        <activity android:name="com.smartapp.b.osqnasdvhc.LrtbrirjledActivity"/>
+        <activity android:name="com.smartapp.b.osqnasdvhc.MdeopyjwwzuActivity"/>
+        <activity android:name="com.smartapp.b.osqnasdvhc.HfluprutmxyActivity"/>
+        <activity android:name="com.smartapp.b.rvlwkphkxd.XftrjxnigkfActivity"/>
+        <activity android:name="com.smartapp.b.rvlwkphkxd.EznsmrrwgqkActivity"/>
+        <activity android:name="com.smartapp.b.rvlwkphkxd.QkmagldrajoActivity"/>
+        <activity android:name="com.smartapp.b.rvlwkphkxd.GgteuldbamrActivity"/>
+        <activity android:name="com.smartapp.b.rvlwkphkxd.WrspazdyabsActivity"/>
+        <activity android:name="com.smartapp.b.rvlwkphkxd.EekwqeflohcActivity"/>
+        <activity android:name="com.smartapp.b.rvlwkphkxd.VphijdyecduActivity"/>
+        <activity android:name="com.smartapp.b.rvlwkphkxd.EkgcvutppiyActivity"/>
+        <activity android:name="com.smartapp.b.rvlwkphkxd.LgbfvfdkqdaActivity"/>
+        <activity android:name="com.smartapp.b.rvlwkphkxd.VuluazymrnzActivity"/>
+        <activity android:name="com.smartapp.b.hdebuecnly.IwsemketyteActivity"/>
+        <activity android:name="com.smartapp.b.hdebuecnly.MxykevkhouyActivity"/>
+        <activity android:name="com.smartapp.b.hdebuecnly.KbwqhcwvgfvActivity"/>
+        <activity android:name="com.smartapp.b.hdebuecnly.OhsyopbcyprActivity"/>
+        <activity android:name="com.smartapp.b.hdebuecnly.YcqdnsjvpuhActivity"/>
+        <activity android:name="com.smartapp.b.hdebuecnly.RzmefkwshkrActivity"/>
+        <activity android:name="com.smartapp.b.hdebuecnly.DnllsfbimxbActivity"/>
+        <activity android:name="com.smartapp.b.hdebuecnly.IcpkxtcupnlActivity"/>
+        <activity android:name="com.smartapp.b.hdebuecnly.LylawmuplvqActivity"/>
+        <activity android:name="com.smartapp.b.hdebuecnly.IcgnlfkdxzbActivity"/>
+        <activity android:name="com.smartapp.b.obfsjhzadn.CqiwkocmetyActivity"/>
+        <activity android:name="com.smartapp.b.obfsjhzadn.OrayvylrpcuActivity"/>
+        <activity android:name="com.smartapp.b.obfsjhzadn.BstqfsrcgjxActivity"/>
+        <activity android:name="com.smartapp.b.obfsjhzadn.BzjdggtsnrmActivity"/>
+        <activity android:name="com.smartapp.b.obfsjhzadn.SyqkfmicmsxActivity"/>
+        <activity android:name="com.smartapp.b.obfsjhzadn.DnnfkymtybzActivity"/>
+        <activity android:name="com.smartapp.b.obfsjhzadn.AkkifhqxuskActivity"/>
+        <activity android:name="com.smartapp.b.obfsjhzadn.QhlgnmmskvuActivity"/>
+        <activity android:name="com.smartapp.b.obfsjhzadn.RxjmgytiilwActivity"/>
+        <activity android:name="com.smartapp.b.obfsjhzadn.YhbyfgjlyguActivity"/>
+        <activity android:name="com.smartapp.b.alndtaddqq.FcmbiloiwkfActivity"/>
+        <activity android:name="com.smartapp.b.alndtaddqq.KzzbmwugdilActivity"/>
+        <activity android:name="com.smartapp.b.alndtaddqq.IiiqdhyptjjActivity"/>
+        <activity android:name="com.smartapp.b.alndtaddqq.RlbmapgvbmoActivity"/>
+        <activity android:name="com.smartapp.b.alndtaddqq.UxdktffpvveActivity"/>
+        <activity android:name="com.smartapp.b.alndtaddqq.PqjktoflodzActivity"/>
+        <activity android:name="com.smartapp.b.alndtaddqq.SxgxccqbakjActivity"/>
+        <activity android:name="com.smartapp.b.alndtaddqq.TktjamyyfwrActivity"/>
+        <activity android:name="com.smartapp.b.alndtaddqq.XflqtxutoshActivity"/>
+        <activity android:name="com.smartapp.b.alndtaddqq.NaalctsrpsbActivity"/>
+        <activity android:name="com.smartapp.b.grdzjoxewp.RzskmdjbykfActivity"/>
+        <activity android:name="com.smartapp.b.grdzjoxewp.FafpostvvklActivity"/>
+        <activity android:name="com.smartapp.b.grdzjoxewp.WyewilmauwgActivity"/>
+        <activity android:name="com.smartapp.b.grdzjoxewp.HjkrcpnuoklActivity"/>
+        <activity android:name="com.smartapp.b.grdzjoxewp.XcbpjtzjeooActivity"/>
+        <activity android:name="com.smartapp.b.grdzjoxewp.LagdvbshppmActivity"/>
+        <activity android:name="com.smartapp.b.grdzjoxewp.CvddtywmpxkActivity"/>
+        <activity android:name="com.smartapp.b.grdzjoxewp.WyusyxixcewActivity"/>
+        <activity android:name="com.smartapp.b.grdzjoxewp.LcwguetiqwdActivity"/>
+        <activity android:name="com.smartapp.b.grdzjoxewp.LmuhsdhvmiaActivity"/>
+        <activity android:name="com.smartapp.b.nirmvamfyl.FqwpjvojvmpActivity"/>
+        <activity android:name="com.smartapp.b.nirmvamfyl.KmbgvxfkkdfActivity"/>
+        <activity android:name="com.smartapp.b.nirmvamfyl.EptjyqxcdxjActivity"/>
+        <activity android:name="com.smartapp.b.nirmvamfyl.KibjopieurlActivity"/>
+        <activity android:name="com.smartapp.b.nirmvamfyl.UxtcgdtcgksActivity"/>
+        <activity android:name="com.smartapp.b.nirmvamfyl.TqfvqdvezdxActivity"/>
+        <activity android:name="com.smartapp.b.nirmvamfyl.AtkywdiuphhActivity"/>
+        <activity android:name="com.smartapp.b.nirmvamfyl.SinuanzuumxActivity"/>
+        <activity android:name="com.smartapp.b.nirmvamfyl.ThymwqoyyfvActivity"/>
+        <activity android:name="com.smartapp.b.nirmvamfyl.BpyxoxpyslmActivity"/>
+        <activity android:name="com.smartapp.b.wtfufhwtsd.OmjtcbckzjjActivity"/>
+        <activity android:name="com.smartapp.b.wtfufhwtsd.JqbxqqenonqActivity"/>
+        <activity android:name="com.smartapp.b.wtfufhwtsd.ToduyvirngvActivity"/>
+        <activity android:name="com.smartapp.b.wtfufhwtsd.BpfiflftxazActivity"/>
+        <activity android:name="com.smartapp.b.wtfufhwtsd.DzrixsopkzjActivity"/>
+        <activity android:name="com.smartapp.b.wtfufhwtsd.WduolcahginActivity"/>
+        <activity android:name="com.smartapp.b.wtfufhwtsd.WthmonawhiuActivity"/>
+        <activity android:name="com.smartapp.b.wtfufhwtsd.CbqchfqhiheActivity"/>
+        <activity android:name="com.smartapp.b.wtfufhwtsd.CzjilxlsageActivity"/>
+        <activity android:name="com.smartapp.b.wtfufhwtsd.HknfaxapkllActivity"/>
+        <activity android:name="com.smartapp.b.xwjxmdhivm.TdweimjhrufActivity"/>
+        <activity android:name="com.smartapp.b.xwjxmdhivm.JamfncgwllzActivity"/>
+        <activity android:name="com.smartapp.b.xwjxmdhivm.LvpvftkfcuqActivity"/>
+        <activity android:name="com.smartapp.b.xwjxmdhivm.VitahjiiamkActivity"/>
+        <activity android:name="com.smartapp.b.xwjxmdhivm.IfvycdsvgrhActivity"/>
+        <activity android:name="com.smartapp.b.xwjxmdhivm.AxcacqkeldcActivity"/>
+        <activity android:name="com.smartapp.b.xwjxmdhivm.ExbcdgmmisxActivity"/>
+        <activity android:name="com.smartapp.b.xwjxmdhivm.CpxvjnmvxppActivity"/>
+        <activity android:name="com.smartapp.b.xwjxmdhivm.OnixlrsoinpActivity"/>
+        <activity android:name="com.smartapp.b.xwjxmdhivm.DpfdkjlqpskActivity"/>
+        <activity android:name="com.smartapp.b.ikftpuzemf.JitxlbafuexActivity"/>
+        <activity android:name="com.smartapp.b.ikftpuzemf.PuhumdimecjActivity"/>
+        <activity android:name="com.smartapp.b.ikftpuzemf.QbqrxnfpbztActivity"/>
+        <activity android:name="com.smartapp.b.ikftpuzemf.TwwhvodjvrpActivity"/>
+        <activity android:name="com.smartapp.b.ikftpuzemf.BqcgobpllkqActivity"/>
+        <activity android:name="com.smartapp.b.ikftpuzemf.KjaplqhsubeActivity"/>
+        <activity android:name="com.smartapp.b.ikftpuzemf.EtnpexfcijcActivity"/>
+        <activity android:name="com.smartapp.b.ikftpuzemf.MtvzjmoawziActivity"/>
+        <activity android:name="com.smartapp.b.ikftpuzemf.NytqkxafngaActivity"/>
+        <activity android:name="com.smartapp.b.ikftpuzemf.FdnpohpmnkxActivity"/>
+        <activity android:name="com.smartapp.b.caoolastbk.WyafelbycqdActivity"/>
+        <activity android:name="com.smartapp.b.caoolastbk.JndkdasvazbActivity"/>
+        <activity android:name="com.smartapp.b.caoolastbk.CozfrileylhActivity"/>
+        <activity android:name="com.smartapp.b.caoolastbk.ZqnozutlkmkActivity"/>
+        <activity android:name="com.smartapp.b.caoolastbk.TmznqkarrquActivity"/>
+        <activity android:name="com.smartapp.b.caoolastbk.LiwiproblchActivity"/>
+        <activity android:name="com.smartapp.b.caoolastbk.XcoyuzwswzaActivity"/>
+        <activity android:name="com.smartapp.b.caoolastbk.CzwrzpdfhdbActivity"/>
+        <activity android:name="com.smartapp.b.caoolastbk.TwrplxksbucActivity"/>
+        <activity android:name="com.smartapp.b.caoolastbk.YydrubhjtirActivity"/>
+        <activity android:name="com.smartapp.b.pmfyhglpoj.BikbbandnirActivity"/>
+        <activity android:name="com.smartapp.b.pmfyhglpoj.OcvflocqoyeActivity"/>
+        <activity android:name="com.smartapp.b.pmfyhglpoj.JpryvfchfuwActivity"/>
+        <activity android:name="com.smartapp.b.pmfyhglpoj.TpfnhvbrpdrActivity"/>
+        <activity android:name="com.smartapp.b.pmfyhglpoj.IaozyzdefsaActivity"/>
+        <activity android:name="com.smartapp.b.pmfyhglpoj.DojhbljhmrdActivity"/>
+        <activity android:name="com.smartapp.b.pmfyhglpoj.MyveticgjqhActivity"/>
+        <activity android:name="com.smartapp.b.pmfyhglpoj.QvkxdfmzizoActivity"/>
+        <activity android:name="com.smartapp.b.pmfyhglpoj.SlpiswzsssuActivity"/>
+        <activity android:name="com.smartapp.b.pmfyhglpoj.NjmublfphmeActivity"/>
+        <activity android:name="com.smartapp.b.cluknmwhtl.SszrdgmilbsActivity"/>
+        <activity android:name="com.smartapp.b.cluknmwhtl.JabxnlamfuvActivity"/>
+        <activity android:name="com.smartapp.b.cluknmwhtl.GwsrqpkmgfpActivity"/>
+        <activity android:name="com.smartapp.b.cluknmwhtl.NpxjltaiyouActivity"/>
+        <activity android:name="com.smartapp.b.cluknmwhtl.CvneuptdddsActivity"/>
+        <activity android:name="com.smartapp.b.cluknmwhtl.QzmoeossyljActivity"/>
+        <activity android:name="com.smartapp.b.cluknmwhtl.WjpnmhjmijsActivity"/>
+        <activity android:name="com.smartapp.b.cluknmwhtl.DmoeaevogwhActivity"/>
+        <activity android:name="com.smartapp.b.cluknmwhtl.LvauskxglsbActivity"/>
+        <activity android:name="com.smartapp.b.cluknmwhtl.HlfhyvgjahjActivity"/>
+        <activity android:name="com.smartapp.b.dgijygxdrf.VlxqbbumzzrActivity"/>
+        <activity android:name="com.smartapp.b.dgijygxdrf.RetswparsygActivity"/>
+        <activity android:name="com.smartapp.b.dgijygxdrf.BkiceheuyhzActivity"/>
+        <activity android:name="com.smartapp.b.dgijygxdrf.AbzlpvklrhrActivity"/>
+        <activity android:name="com.smartapp.b.dgijygxdrf.UcceajucbwbActivity"/>
+        <activity android:name="com.smartapp.b.dgijygxdrf.RqucojgskmtActivity"/>
+        <activity android:name="com.smartapp.b.dgijygxdrf.VtfpfxhhsttActivity"/>
+        <activity android:name="com.smartapp.b.dgijygxdrf.HwxwhlqmxsuActivity"/>
+        <activity android:name="com.smartapp.b.dgijygxdrf.DdntmrshucvActivity"/>
+        <activity android:name="com.smartapp.b.dgijygxdrf.PwnjwidbbtbActivity"/>
+        <activity android:name="com.smartapp.b.mattqajkje.JjsglynpgcnActivity"/>
+        <activity android:name="com.smartapp.b.mattqajkje.UdprrgfhlwtActivity"/>
+        <activity android:name="com.smartapp.b.mattqajkje.AkgmzsebqviActivity"/>
+        <activity android:name="com.smartapp.b.mattqajkje.MhnyrjpqqbxActivity"/>
+        <activity android:name="com.smartapp.b.mattqajkje.BmhwtmcrvvqActivity"/>
+        <activity android:name="com.smartapp.b.mattqajkje.UvstwbtjrflActivity"/>
+        <activity android:name="com.smartapp.b.mattqajkje.MgwbrtjbojbActivity"/>
+        <activity android:name="com.smartapp.b.mattqajkje.IvfsmfoabocActivity"/>
+        <activity android:name="com.smartapp.b.mattqajkje.NqbbzbxoxteActivity"/>
+        <activity android:name="com.smartapp.b.mattqajkje.HjndvbmboavActivity"/>
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:exported="false"
+            android:authorities="com.qcwireless.qcwatch.androidx-startup">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"/>
+            <meta-data
+                android:name="com.king.logx.initialize.LogXInitializer"
+                android:value="androidx.startup"/>
+            <meta-data
+                android:name="androidx.emoji2.text.EmojiCompatInitializer"
+                android:value="androidx.startup"/>
+            <meta-data
+                android:name="androidx.lifecycle.ProcessLifecycleInitializer"
+                android:value="androidx.startup"/>
+            <meta-data
+                android:name="androidx.profileinstaller.ProfileInstallerInitializer"
+                android:value="androidx.startup"/>
+        </provider>
+        <service
+            android:name="androidx.work.impl.background.systemalarm.SystemAlarmService"
+            android:enabled="@bool/enable_system_alarm_service_default"
+            android:exported="false"
+            android:directBootAware="false"/>
+        <service
+            android:name="androidx.work.impl.background.systemjob.SystemJobService"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:enabled="@bool/enable_system_job_service_default"
+            android:exported="true"
+            android:directBootAware="false"/>
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:enabled="@bool/enable_system_foreground_service_default"
+            android:exported="false"
+            android:directBootAware="false"/>
+        <receiver
+            android:name="androidx.work.impl.utils.ForceStopRunnable$BroadcastReceiver"
+            android:enabled="true"
+            android:exported="false"
+            android:directBootAware="false"/>
+        <receiver
+            android:name="androidx.work.impl.background.systemalarm.ConstraintProxy$BatteryChargingProxy"
+            android:enabled="false"
+            android:exported="false"
+            android:directBootAware="false">
+            <intent-filter>
+                <action android:name="android.intent.action.ACTION_POWER_CONNECTED"/>
+                <action android:name="android.intent.action.ACTION_POWER_DISCONNECTED"/>
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name="androidx.work.impl.background.systemalarm.ConstraintProxy$BatteryNotLowProxy"
+            android:enabled="false"
+            android:exported="false"
+            android:directBootAware="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BATTERY_OKAY"/>
+                <action android:name="android.intent.action.BATTERY_LOW"/>
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name="androidx.work.impl.background.systemalarm.ConstraintProxy$StorageNotLowProxy"
+            android:enabled="false"
+            android:exported="false"
+            android:directBootAware="false">
+            <intent-filter>
+                <action android:name="android.intent.action.DEVICE_STORAGE_LOW"/>
+                <action android:name="android.intent.action.DEVICE_STORAGE_OK"/>
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name="androidx.work.impl.background.systemalarm.ConstraintProxy$NetworkStateProxy"
+            android:enabled="false"
+            android:exported="false"
+            android:directBootAware="false">
+            <intent-filter>
+                <action android:name="android.net.conn.CONNECTIVITY_CHANGE"/>
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name="androidx.work.impl.background.systemalarm.RescheduleReceiver"
+            android:enabled="false"
+            android:exported="false"
+            android:directBootAware="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.TIME_SET"/>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name="androidx.work.impl.background.systemalarm.ConstraintProxyUpdateReceiver"
+            android:enabled="@bool/enable_system_alarm_service_default"
+            android:exported="false"
+            android:directBootAware="false">
+            <intent-filter>
+                <action android:name="androidx.work.impl.background.systemalarm.UpdateProxies"/>
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name="androidx.work.impl.diagnostics.DiagnosticsReceiver"
+            android:permission="android.permission.DUMP"
+            android:enabled="true"
+            android:exported="true"
+            android:directBootAware="false">
+            <intent-filter>
+                <action android:name="androidx.work.diagnostics.REQUEST_DIAGNOSTICS"/>
+            </intent-filter>
+        </receiver>
+        <service
+            android:name="androidx.room.MultiInstanceInvalidationService"
+            android:exported="false"
+            android:directBootAware="true"/>
+        <activity
+            android:theme="@style/Theme.AppCompat.Light.NoActionBar"
+            android:name="com.yalantis.ucrop.UCropActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="screenSize|orientation|keyboardHidden"/>
+        <activity
+            android:theme="@style/Theme.AppCompat.Light.NoActionBar"
+            android:name="com.yalantis.ucrop.UCropMultipleActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="screenSize|orientation|keyboardHidden"/>
+        <service
+            android:name="androidx.camera.core.impl.MetadataHolderService"
+            android:enabled="false"
+            android:exported="false">
+            <meta-data
+                android:name="androidx.camera.core.impl.MetadataHolderService.DEFAULT_CONFIG_PROVIDER"
+                android:value="androidx.camera.camera2.Camera2Config$DefaultProvider"/>
+        </service>
+        <meta-data
+            android:name="com.bumptech.glide.integration.okhttp3.OkHttpGlideModule"
+            android:value="GlideModule"/>
+        <receiver
+            android:name="com.google.firebase.iid.FirebaseInstanceIdReceiver"
+            android:permission="com.google.android.c2dm.permission.SEND"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.c2dm.intent.RECEIVE"/>
+            </intent-filter>
+            <meta-data
+                android:name="com.google.android.gms.cloudmessaging.FINISHED_AFTER_HANDLED"
+                android:value="true"/>
+        </receiver>
+        <service
+            android:name="com.google.firebase.messaging.FirebaseMessagingService"
+            android:exported="false"
+            android:directBootAware="true">
+            <intent-filter android:priority="-500">
+                <action android:name="com.google.firebase.MESSAGING_EVENT"/>
+            </intent-filter>
+        </service>
+        <service
+            android:name="com.google.firebase.components.ComponentDiscoveryService"
+            android:exported="false"
+            android:directBootAware="true">
+            <meta-data
+                android:name="com.google.firebase.components:com.google.firebase.messaging.FirebaseMessagingKtxRegistrar"
+                android:value="com.google.firebase.components.ComponentRegistrar"/>
+            <meta-data
+                android:name="com.google.firebase.components:com.google.firebase.messaging.FirebaseMessagingRegistrar"
+                android:value="com.google.firebase.components.ComponentRegistrar"/>
+            <meta-data
+                android:name="com.google.firebase.components:com.google.firebase.installations.FirebaseInstallationsKtxRegistrar"
+                android:value="com.google.firebase.components.ComponentRegistrar"/>
+            <meta-data
+                android:name="com.google.firebase.components:com.google.firebase.installations.FirebaseInstallationsRegistrar"
+                android:value="com.google.firebase.components.ComponentRegistrar"/>
+            <meta-data
+                android:name="com.google.firebase.components:com.google.firebase.FirebaseCommonKtxRegistrar"
+                android:value="com.google.firebase.components.ComponentRegistrar"/>
+            <meta-data
+                android:name="com.google.firebase.components:com.google.firebase.datatransport.TransportRegistrar"
+                android:value="com.google.firebase.components.ComponentRegistrar"/>
+        </service>
+        <activity
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:name="com.google.android.gms.auth.api.signin.internal.SignInHubActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"/>
+        <service
+            android:name="com.google.android.gms.auth.api.signin.RevocationBoundService"
+            android:permission="com.google.android.gms.auth.api.signin.permission.REVOCATION_NOTIFICATION"
+            android:exported="true"
+            android:visibleToInstantApps="true"/>
+        <uses-library
+            android:name="org.apache.http.legacy"
+            android:required="false"/>
+        <meta-data
+            android:name="com.google.gms.fitness.sdk.version"
+            android:value="21.1.0"/>
+        <activity
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:name="com.google.android.gms.common.api.GoogleApiActivity"
+            android:exported="false"/>
+        <provider
+            android:name="com.google.firebase.provider.FirebaseInitProvider"
+            android:exported="false"
+            android:authorities="com.qcwireless.qcwatch.firebaseinitprovider"
+            android:initOrder="100"
+            android:directBootAware="true"/>
+        <provider
+            android:name="com.squareup.picasso.PicassoProvider"
+            android:exported="false"
+            android:authorities="com.qcwireless.qcwatch.com.squareup.picasso"/>
+        <receiver
+            android:name="androidx.profileinstaller.ProfileInstallReceiver"
+            android:permission="android.permission.DUMP"
+            android:enabled="true"
+            android:exported="true"
+            android:directBootAware="false">
+            <intent-filter>
+                <action android:name="androidx.profileinstaller.action.INSTALL_PROFILE"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="androidx.profileinstaller.action.SKIP_FILE"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="androidx.profileinstaller.action.SAVE_PROFILE"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="androidx.profileinstaller.action.BENCHMARK_OPERATION"/>
+            </intent-filter>
+        </receiver>
+        <service
+            android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"
+            android:exported="false">
+            <meta-data
+                android:name="backend:com.google.android.datatransport.cct.CctBackendFactory"
+                android:value="cct"/>
+        </service>
+        <service
+            android:name="com.google.android.datatransport.runtime.scheduling.jobscheduling.JobInfoSchedulerService"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false"/>
+        <receiver
+            android:name="com.google.android.datatransport.runtime.scheduling.jobscheduling.AlarmManagerSchedulerBroadcastReceiver"
+            android:exported="false"/>
+        <activity
+            android:theme="@style/ActivityTranslucent"
+            android:name="com.blankj.utilcode.util.UtilsTransActivity4MainProcess"
+            android:configChanges="screenSize|orientation|keyboardHidden"
+            android:windowSoftInputMode="stateAlwaysHidden"/>
+        <activity
+            android:theme="@style/ActivityTranslucent"
+            android:name="com.blankj.utilcode.util.UtilsTransActivity"
+            android:multiprocess="true"
+            android:configChanges="screenSize|orientation|keyboardHidden"
+            android:windowSoftInputMode="stateAlwaysHidden"/>
+        <provider
+            android:name="com.blankj.utilcode.util.UtilsFileProvider"
+            android:exported="false"
+            android:authorities="com.qcwireless.qcwatch.utilcode.fileprovider"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/util_code_provider_paths"/>
+        </provider>
+        <service
+            android:name="com.blankj.utilcode.util.MessengerUtils$ServerService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.qcwireless.qcwatch.messenger"/>
+            </intent-filter>
+        </service>
+        <provider
+            android:name="com.microsoft.cognitiveservices.speech.util.InternalContentProvider"
+            android:exported="false"
+            android:authorities="com.qcwireless.qcwatch.MicrosoftCognitiveServicesSpeech.InternalContentProvider"/>
+        <provider
+            android:name="com.liulishuo.okdownload.OkDownloadProvider"
+            android:exported="false"
+            android:authorities="com.qcwireless.qcwatch.com.liulishuo.okdownload"/>
+    </application>
+</manifest>

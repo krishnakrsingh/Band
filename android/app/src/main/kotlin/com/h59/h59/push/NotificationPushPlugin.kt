@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
+import android.telephony.PhoneNumberUtils
 import android.telephony.SmsManager
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
@@ -89,6 +90,27 @@ class NotificationPushPlugin :
                 )
             )
             "hasNotificationAccess" -> result.success(hasNotificationAccess(ctx))
+            "getCategories" -> result.success(
+                mapOf(
+                    "categories" to mapOf(
+                        "0" to CategoryPrefs.isEnabled(ctx, PushTypes.CALL),
+                        "1" to CategoryPrefs.isEnabled(ctx, PushTypes.SMS),
+                        "2" to CategoryPrefs.isEnabled(ctx, PushTypes.QQ),
+                        "3" to CategoryPrefs.isEnabled(ctx, PushTypes.WECHAT),
+                        "4" to CategoryPrefs.isEnabled(ctx, PushTypes.PHONE_ACTION),
+                        "5" to CategoryPrefs.isEnabled(ctx, PushTypes.FACEBOOK),
+                        "6" to CategoryPrefs.isEnabled(ctx, PushTypes.WHATSAPP),
+                        "7" to CategoryPrefs.isEnabled(ctx, PushTypes.TWITTER),
+                        "8" to CategoryPrefs.isEnabled(ctx, PushTypes.SKYPE),
+                        "9" to CategoryPrefs.isEnabled(ctx, PushTypes.LINE),
+                        "10" to CategoryPrefs.isEnabled(ctx, PushTypes.LINKEDIN),
+                        "11" to CategoryPrefs.isEnabled(ctx, PushTypes.INSTAGRAM),
+                        "12" to CategoryPrefs.isEnabled(ctx, PushTypes.TIM),
+                        "13" to CategoryPrefs.isEnabled(ctx, PushTypes.SNAPCHAT),
+                        "14" to CategoryPrefs.isEnabled(ctx, PushTypes.OTHER),
+                    )
+                )
+            )
             "openNotificationSettings", "openNotificationAccessSettings" ->
                 result.success(openNotificationSettings(ctx))
             "start" -> {
@@ -114,12 +136,16 @@ class NotificationPushPlugin :
                     result.error("BAD_ARGS", "number and text required", null)
                 } else if (!PushPermissions.sendSms(ctx)) {
                     result.error("NO_SEND_SMS", "SEND_SMS not granted", null)
+                } else if (!PhoneNumberUtils.isGlobalPhoneNumber(number)) {
+                    // Never echo the user-entered number back over the channel.
+                    result.error("BAD_NUMBER", "Not a valid phone number", null)
                 } else {
                     try {
                         SmsManager.getDefault().sendTextMessage(number, null, text, null, null)
                         result.success(true)
                     } catch (e: Exception) {
-                        result.error("SMS_FAILED", e.message, null)
+                        // Some OEM exceptions embed recipient/text fragments.
+                        result.error("SMS_FAILED", "Could not send SMS", null)
                     }
                 }
             }
@@ -129,7 +155,9 @@ class NotificationPushPlugin :
 
     private fun hasNotificationAccess(ctx: Context): Boolean {
         val cn = ComponentName(ctx, H59NotificationListenerService::class.java)
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        // isNotificationListenerAccessGranted was added in API 27 (O_MR1);
+        // minSdk is 26, so O would throw NoSuchMethodError on API 26.
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)
                 ?.isNotificationListenerAccessGranted(cn) == true
         } else {

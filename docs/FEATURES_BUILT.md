@@ -41,8 +41,9 @@ fabricated zero.
 - Custom-painter stacked timeline bar for deep / light / REM with a colour
   legend.
 - Efficiency and sleep score shown as `—` with explanatory subtitles.
-- Naps section with an "Add nap" action: invokes `onAddNap` when supplied,
-  otherwise shows an honest "not connected / nothing added" dialog.
+- Naps: **removed (06 Dec 2026)** with the manual-logging strip — the band
+  logs sleep automatically and the app no longer keeps a hand-logged nap
+  list. The footnote states no band-nap protocol is ingested.
 
 ### 3. `SportScreen` (StatefulWidget)
 - `kSportTypes`: a `const Map<int, String>` containing **all 176** coded sport

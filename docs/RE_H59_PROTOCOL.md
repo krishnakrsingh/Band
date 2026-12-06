@@ -126,6 +126,8 @@ All frames below are the literal 16-byte arrays produced by `buildFrame` (object
 | **Set time** (example 2026-11-22 12:34:56) | `0x01` | `[bcd(yy),bcd(mm),bcd(dd),bcd(HH),bcd(MM),bcd(SS),1]` | `01 26 11 22 12 34 56 01 00 00 00 00 00 00 00 F7` |
 | **Alarm push** (slot 1, 07:30, all days) | `0x23` | `[id,1,bcd(h),bcd(m),b0..b6]` | `23 01 01 07 30 01 01 01 01 01 01 01 00 00 00 63` |
 | **Alarm clear** (slot 1) | `0x23` | `[id,0,0,0,0,0,0,0,0,0,0]` | `23 01 00 00 00 00 00 00 00 00 00 00 00 00 00 24` |
+| **Sport session start** (run=7) | `0x77` | `[1, sportType]` | `77 01 07 00 00 00 00 00 00 00 00 00 00 00 00 7F` |
+| **Sport pause / resume / stop** | `0x77` | `[2|3|4, sportType]` | sub 2 = pause, 3 = resume, 4 = stop (vendor `V6.a(sub, type)` in `SportRunningActivity`; MMI key `AU_MMI_RWS_POWER_OFF`=0x77). **On-air ACK unverified** |
 
 `bcd(n) = ((floor(n/10) << 4) | (n % 10)) & 0xFF` (fn 9501 — literal `10`, `4`, `255`).
 
@@ -326,6 +328,69 @@ Records of **49 bytes** starting at buffer offset 6 (`(buffer.length - 6) / 49 |
 ### 8.5 Sleep payload (fn 10129 `parseSleep`) `[MED]`
 Requires `buffer.length >= 7`; `dayIndex = buffer[6] & 0xFF`. From offset 7, read `(stageType, minutes)` pairs while `bytes[i+1] < 8` (literal 8) and within bounds. Stage map (fn 10129 case logic): `1=deep`, `2=light`, `3=awake`, `4=REM`, `5=mapping fallback`. Consecutive equal stages are merged; `minutes` capped at 600. Output: `{dayIndex, stages:[{t,d}], totalMinutes, deepMinutes, lightMinutes, remMinutes, awakeMinutes}` → `useVitals.setVitals({sleepSessions})`.
 
+### 8b. Sport-plus workout history (bc 0x41/0x43 → 0x42/0x44/0x45) — recovered 6 Dec 2026 from the bundled vendor AAR
+
+Source: `android/app/libs/qring_sdk_1.0.0.60.aar` → `classes.jar` →
+`com.oudmon.ble.base.communication.sport.SportPlusHandle` (decompiled with jadx).
+Runs on the **bc/SPP channel** (same `BC | type | len u16 LE | crc16(body) u16 LE | body` framing as §8 — our `bcFrame`), not the 16-byte NUS frames.
+
+**Requests (app → band):**
+| Command | bc type | body |
+|---|---|---|
+| Summary (all workouts) | `0x41` | `le32(fromUnix)` — the SDK always sends **0** (`getSportPlusSummaryStartTimeSeconds` returns 0); day filtering is app-side |
+| Detail for one workout | `0x43` | `[sportType, le32(startUnix)]` |
+
+**Responses (band → phone), all bc frames:**
+| bc type | meaning | body layout |
+|---|---|---|
+| `0x42` | summary | `[count][record...]`; record = `[recLen][sportType][tlv...]`, tlv entry = `[entryLen][key][value...]` with `entryLen = 2 + valueLen` |
+| `0x44` | per-workout record layout | `[0][pkgCount u16 LE][x][sampleSec][len,key]...` from offset 4; `len==4 || pkgCount==0` → no detail data |
+| `0x45` | detail sample records | `[pkgId u16 LE][records...]`, each record = sum(len) bytes, fields consumed in ascending key order |
+
+Summary TLV keys = SDK `SportPlusData`: `1`=startUnix, `2`=duration, `3`=distance, `4`=calories, `5/6`=speed avg/max, `7/8/9`=HR avg/min/max, `10`=elevation, `11`=uphill, `12`=downhill, `13`=stepRate, `14`=sportCount, `15`=lon, `16`=lat, `17`=rate_real (per-sample bpm), `18`=speed_real, `19`=steps. Ints are LE; 1B=u8, 2B=u16, 4B=u32 (`arrays2Int`).
+
+Flow: send `0x41` → collect `0x42` → parse summary → for each workout send `0x43` → collect `0x44` (layout) then `0x45` packages until `pkgId >= pkgCount` → next workout.
+
+Our port: `lib/protocol.dart` (`buildSportSummaryRequest`, `buildSportDetailRequest`, `parseSportSummaryBody`, `parseSportLayoutBody`, `parseSportDetailsBody`, `SportPlusSync`), transport `BleBandSource.syncSportPlus()` in `lib/ble.dart`, UI on the Sport screen, persisted in `HealthSnapshot.workouts`. Tests: `test/sport_plus_test.dart` (golden frames + collector flow + UI). **On-air support on the H59 is UNVERIFIED** — phone was off adb when this was written; the first live sync either fills "Workouts on your band" or honestly stays empty.
+
+---
+
+### 8c. Nap / lunch-sleep responses (bc 0x3E) — recovered 6 Dec 2026 from the vendor AAR
+
+`LargeDataHandler`: `ACTION_New_Sleep_Protocol_Lunch = 62 (0x3E)`. The band sends
+bc-0x3E frames **alongside** the normal bc-0x27 reply to the existing sleep
+request `bcFrame(0x27, [daysBack, 1])` — no separate request exists.
+
+Body layout (`parseDaySleepLunch`): `[totalDay][day records...]`; each record
+starts at its dayIndex byte and spans `dayLength + 2` bytes:
+`[dayIndex][dayLength][startMin u16 LE][endMin u16 LE][(stageType, minutes) pairs...]`.
+`startMin`/`endMin` are minutes since that day's local midnight (`dayIndex` 0 =
+today, 1 = yesterday, …); stage pairs are `(type, durationMinutes)` bytes from
+record offset 6. Stage-type map for naps is NOT decoded — the app keeps raw
+type bytes and shows durations only.
+
+Our port: `parseSleepLunchBody` in `lib/protocol.dart`, routed in
+`BleBandSource._onBc` → `BandReading.naps` → `Vitals.naps` (persisted), shown as
+"Nap · …" rows in the Track → Sleep section. Tests: `test/nap_protocol_test.dart`.
+**On-air support on the H59 is UNVERIFIED**.
+
+### 8d. Generic file transfer to the band (bc 49/50/51) — recovered 7 Dec 2026 from the vendor AAR
+
+`FileHandle` (`com.oudmon.ble.base.communication.file`, in `qring_sdk_1.0.0.60.aar`)
+sends files (music/ebook/watchface bg) on the bc/SPP channel:
+
+| bc type | direction | body |
+|---|---|---|
+| `0x31` (49) | → band | `[1][le32(totalBytes)][nameLen u8][name UTF-8]` |
+| `0x32` (50) | → band | `[le16(pocketIndex, 1-based)][lzo1x_1(chunk)]`, chunk ≤ **1024** bytes (`EqConstants.CodeIndex.REALTIME_EQ_2`) |
+| `0x33` (51) | → band | empty body — vendor `addHeader(51, null)` writes len=0 and crc bytes `FF FF` (= crc16 of empty) |
+
+Each bc frame's bytes are split into **240-byte** BLE writes (vendor `BleDataBean(frame, mPackageLength)`). Compression is **LZO1X-1** (`CompressUtils.compress` → `org.jvcompress.lzo.MiniLZO.lzo1x_1_compress`). Our port: `lib/lzo.dart` (pure Dart; encoder pinned byte-for-byte against the AAR's own `MiniLZO` output in `test/file_transfer_test.dart`), `lib/file_transfer.dart` (frame builders + plan), `BleBandSource.sendFile()` in `lib/ble.dart`, SAF picker `FilePickPlugin.kt`, UI on the Device screen. **Whether the H59 accepts this for music/ebook is UNVERIFIED on air.**
+
+### 8e. Band→phone call control (cmd 0x11) — recovered 7 Dec 2026 from the vendor AAR
+
+`BeanFactory` maps **cmd 17 (0x11)** to `PhoneNotifyRsp`: payload byte 0 = action, `isReject()` == action 1. RealSil `Mmi`: 3 = `AU_MMI_ANSWER_CALL`, 4 = `AU_MMI_REJECT_CALL`, 5 = `AU_MMI_END_ACTIVE_CALL`. Also 0x73 type 6 = `TOUCH_GESTURE_STATE_ANSWER_CALL`. Our port: `parsePhoneNotifyAction`/`phoneCallAction` in `lib/protocol.dart`, routed in `ble.dart` → `BandReading.callAction` → native `CallControlPlugin` (TelecomManager `acceptRingingCall`/`endCall`, gated on `ANSWER_PHONE_CALLS`). A real button press on air is not yet captured.
+
 ---
 
 ## 9. Misc features
@@ -337,7 +402,7 @@ Requires `buffer.length >= 7`; `dayIndex = buffer[6] & 0xFF`. From offset 7, rea
 | **Battery** | `write(0x03, [])` → `parseBattery` | See §5.4. |
 | **Firmware / hardware** | GATT `DEVICE_INFO` service reads `FW_REV 0x2a26`, `HW_REV 0x2a27` (fn 9495/9878) | Not a custom command. |
 | **RSSI** | `device.readRSSI()` (fn 9518) | Standard BLE. |
-| **Device notify (`0x73`)** | Present in `OP` table (fn 9817) | `[LOW]` no send site found in this bundle; likely unused by the old app. Android notifications are *received* via native `H59Notification` events (fn 9942) and converted to the generic buzz above. |
+| **Device notify (`0x73`)** | Band→phone unsolicited events. Native handler `X6/C0395l` stores payload byte0 as `f8356b` (their array excludes the cmd byte, so vendor payload[k] = frame[k+1]); semantics in `da/l.java` + `e9/c.java` + `ha/a.java` | **DECODED 6 Dec** (see `parseDeviceNotify` in `lib/protocol.dart`, tested in `test/device_notify_test.dart`): frame `[115, type, …]`. `1` = HR data changed (observed every 5 min at :30 = the band's logging interval); `2` = BP measured; `3` = SpO₂ sync; `4` = generic sync; `5` = temperature; `7` = UI refresh; `9` = generic event; `11/13` = home sync; **`12` = battery/charge: frame[2]=level%, frame[3]=charging** (observed live `[115,12,49,0,…]` = 49 %); `16` = re-read settings (cmd 22); `37` = 4-byte int event; `48` = couple double-click; **`49` = band-side HIGH-HR alert, frame[2]=bpm**; `50` = drink reminder fired on band; `51` = sedentary reminder fired; `52` = misc action; **`55` = live HR report, frame[2]=bpm**; `56` = 2-byte "praise"; **`58` = heart warning: frame[2]=1 low / 2 high, frame[3]=bpm**; **`64` = SpO₂ report, frame[2]=%**. Types **43/44** (observed in the 06:00:00–06:00:15 hour-boundary burst with 2 and 4) are **not handled natively — semantics still unverified**, kept raw by our decoder. Our app now routes 12/55/64 into readings (battery/HR/SpO₂) and logs alerts/reminders; 0x73 never touches the cmd-105 live-HR lock |
 
 ---
 

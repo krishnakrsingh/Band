@@ -25,6 +25,79 @@ class PushType {
   PushType._();
 }
 
+/// One band-notification category rule. [label] is a stable display name —
+/// never a package name; no notification text is ever sent to the band, only
+/// this category's type byte (see `DeviceControl.pushNotification`'s gate).
+class PushCategory {
+  const PushCategory(this.type, this.label);
+  final int type;
+  final String label;
+}
+
+/// All categories the band can buzz for, in vendor order (`PushTypes.kt`).
+const List<PushCategory> kPushCategories = <PushCategory>[
+  PushCategory(PushType.call, 'Calls'),
+  PushCategory(PushType.sms, 'SMS'),
+  PushCategory(PushType.qq, 'QQ'),
+  PushCategory(PushType.wechat, 'WeChat'),
+  PushCategory(PushType.phoneAction, 'Phone actions'),
+  PushCategory(PushType.facebook, 'Facebook'),
+  PushCategory(PushType.whatsapp, 'WhatsApp'),
+  PushCategory(PushType.twitter, 'Twitter'),
+  PushCategory(PushType.skype, 'Skype'),
+  PushCategory(PushType.line, 'LINE'),
+  PushCategory(PushType.linkedin, 'LinkedIn'),
+  PushCategory(PushType.instagram, 'Instagram'),
+  PushCategory(PushType.tim, 'TIM'),
+  PushCategory(PushType.snapchat, 'Snapchat'),
+  PushCategory(PushType.other, 'Other apps'),
+];
+
+/// Categories on by default (mirrors `CategoryPrefs.DEFAULT_ENABLED`).
+const Set<int> kPushDefaultEnabled = <int>{
+  PushType.call,
+  PushType.sms,
+  PushType.qq,
+  PushType.wechat,
+  PushType.facebook,
+  PushType.whatsapp,
+  PushType.other,
+};
+
+/// Testable seam: everything the push-rules screen needs from the native side.
+abstract class PushRulesGateway {
+  Future<PushStatus> status();
+  Future<Map<int, bool>> categories();
+  Future<void> setCategoryEnabled(int type, bool enabled);
+  Future<void> start();
+  Future<void> stop();
+  Future<bool> openNotificationSettings();
+}
+
+/// Production gateway delegating to the static [PushApi] channel facade.
+class NativePushGateway implements PushRulesGateway {
+  const NativePushGateway();
+
+  @override
+  Future<PushStatus> status() => PushApi.status();
+
+  @override
+  Future<Map<int, bool>> categories() => PushApi.categories();
+
+  @override
+  Future<void> setCategoryEnabled(int type, bool enabled) =>
+      PushApi.setCategoryEnabled(type, enabled: enabled);
+
+  @override
+  Future<void> start() => PushApi.start();
+
+  @override
+  Future<void> stop() => PushApi.stop();
+
+  @override
+  Future<bool> openNotificationSettings() => PushApi.openNotificationSettings();
+}
+
 /// Metadata-only mirror of a native capture event.
 ///
 /// Never contains notification text, SMS bodies, caller numbers or raw package
@@ -83,7 +156,7 @@ class PushStatus {
     this.smsGranted = false,
     this.sendSmsGranted = false,
     this.listenerConnected = false,
-    this.enabled = true,
+    this.enabled = false,
   });
 
   factory PushStatus.fromMap(Map<Object?, Object?> map) {
@@ -93,7 +166,8 @@ class PushStatus {
       smsGranted: map['smsGranted'] == true,
       sendSmsGranted: map['sendSmsGranted'] == true,
       listenerConnected: map['listenerConnected'] == true,
-      enabled: map['enabled'] != false,
+      // Native is authoritative; a missing/false field must not mean enabled.
+      enabled: map['enabled'] == true,
     );
   }
 }
@@ -188,6 +262,28 @@ class PushApi {
       return;
     } on PlatformException {
       return;
+    }
+  }
+
+  /// Current per-category switches from native `CategoryPrefs`, keyed by
+  /// [PushType] byte. Empty map on non-Android / missing plugin — the UI then
+  /// shows the documented defaults instead of guessing.
+  static Future<Map<int, bool>> categories() async {
+    if (!isSupported) return <int, bool>{};
+    try {
+      final dynamic value =
+          await _method.invokeMethod<dynamic>('getCategories');
+      final raw = (value as Map<Object?, Object?>?)?['categories']
+          as Map<Object?, Object?>?;
+      if (raw == null) return <int, bool>{};
+      return <int, bool>{
+        for (final e in raw.entries)
+          int.parse(e.key! as String): e.value == true,
+      };
+    } on MissingPluginException {
+      return <int, bool>{};
+    } on PlatformException {
+      return <int, bool>{};
     }
   }
 

@@ -12,6 +12,7 @@
 /// app's own `models.dart` are imported. Nothing here imports Flutter.
 library;
 
+import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -42,6 +43,32 @@ const int bcInit = 0x30;
 const int bcSleep = 0x27;
 const int bcSpo2 = 0x2A;
 
+// Sport-plus workout history — vendor QRing SDK `SportPlusHandle`
+// (qring_sdk_1.0.0.60.aar, decompiled 6 Dec 2026). Large-data (0xBC/SPP)
+// channel, NOT the 16-byte NUS frames:
+//   summary request  : bcFrame(0x41, le32(fromUnix)) — vendor SDK always sends 0
+//   detail request   : bcFrame(0x43, [sportType, ...le32(startTime)])
+//   summary response : bc type 0x42, body = [count, records...]
+//   layout response  : bc type 0x44, body = [0, pkgCount(le16), x, sampleSec,
+//                      (len,key) pairs from offset 4]
+//   details response : bc type 0x45, body = [pkgId(le16), fixed-len records...]
+// Key ids = SDK `SportPlusData`: 1 start, 2 dur, 3 dist, 4 kcal, 5/6 speed,
+// 7/8/9 hr avg/min/max, 10 elev, 11 uphill, 12 downhill, 13 stepRate,
+// 14 sportCount, 15 lon, 16 lat, 17 rate_real, 18 speed_real, 19 steps.
+// Vendor ints are little-endian; 1B=u8, 2B=u16, 4B=u32 (`arrays2Int`).
+// ON-AIR behaviour on the H59 is UNVERIFIED — parsers pin the vendor layout.
+const int bcSportSummaryReq = 0x41;
+const int bcSportDetailReq = 0x43;
+const int bcSportSummaryRsp = 0x42;
+const int bcSportLayoutRsp = 0x44;
+const int bcSportDetailsRsp = 0x45;
+
+/// Lunch/nap sleep (`ACTION_New_Sleep_Protocol_Lunch` = 62 = 0x3E) — the band
+/// sends bc-0x3E frames alongside the normal bc-0x27 sleep response to the
+/// existing sleep request (`bcFrame(0x27, [daysBack, 1])`); no separate request
+/// exists. Recovered from the vendor AAR `LargeDataHandler.parseDaySleepLunch`.
+const int bcSleepLunch = 0x3E;
+
 const int cmdSetTimeH59 = 1;
 const int cmdBatteryH59 = 3;
 const int cmdSleepHistoryH59 = 13;
@@ -52,6 +79,122 @@ const int cmdHrvHistoryH59 = 57;
 const int cmdStepsH59 = 67;
 const int cmdRealtimeH59 = 105;
 const int cmdRealtimeStopH59 = 106;
+
+/// `DEVICE_NOTIFY` (0x73) — unsolicited band→phone events. The band emits
+/// these; the vendor app never sends 0x73. Type semantics decoded from QWatch
+/// Pro (`da/l.java`, `e9/c.java`, `ha/a.java` — see docs/DECOMPILE_QWATCH_APP.md
+/// and docs/RE_H59_PROTOCOL.md §3): payload byte k of the vendor handler
+/// equals frame byte k+1 here (their array excludes the cmd byte).
+const int cmdDeviceNotifyH59 = 115;
+
+/// One decoded `DEVICE_NOTIFY` (cmd 0x73) event. Only fields the vendor
+/// actually uses are exposed; [type] is always the raw type byte so unknown
+/// types stay visible instead of being silently dropped.
+class DeviceNotifyEvent {
+  const DeviceNotifyEvent(this.type, this.raw);
+
+  /// Raw type byte (frame byte 1). Known values documented on each getter.
+  final int type;
+
+  /// Full frame, for debugging unknown types.
+  final Uint8List raw;
+
+  int _b(int i) => raw.length > i ? raw[i] : 0;
+
+  /// Type 1 — HR data changed on the band (arrives at the band's HR logging
+  /// interval; observed every 5 min at :30 on H59_BA06 with a 5-min interval).
+  bool get isHrDataChanged => type == 1;
+
+  /// Type 12 — battery/charge: frame[2] = level %, frame[3] = charging flag.
+  /// Observed live: `[115, 12, 49, 0, …]` (49 %, not charging).
+  bool get isBattery => type == 12;
+  int? get batteryLevel => isBattery ? _b(2) : null;
+  bool? get isCharging => isBattery ? _b(3) != 0 : null;
+
+  /// Type 55 — live HR report from the band ("device HR report"), frame[2] bpm.
+  bool get isHrReport => type == 55;
+  int? get hrBpm => isHrReport ? _b(2) : null;
+
+  /// Type 64 (0x40) — SpO₂ report from the band, frame[2] = %.
+  bool get isSpo2Report => type == 64;
+  int? get spo2Value => isSpo2Report ? _b(2) : null;
+
+  /// Type 49 — band-side HIGH-HR alert notification, frame[2] = bpm
+  /// (vendor strings: "Your heart rate is detected to be too high (currently: N)").
+  /// Type 58 — heart warning: frame[2] = 1 low / 2 high, frame[3] = bpm
+  /// ("Your current heart rate is too low/high").
+  bool get isHrAlertHigh => type == 49 || (type == 58 && _b(2) == 2);
+  bool get isHrAlertLow => type == 58 && _b(2) == 1;
+  int? get hrAlertBpm =>
+      type == 49 ? _b(2) : (type == 58 ? _b(3) : null);
+
+  /// Type 6 — touch-gesture "answer call" (vendor `DeviceNotifyRsp
+  /// .TOUCH_GESTURE_STATE_ANSWER_CALL`). Routed to phone call control.
+  bool get isAnswerCallGesture => type == 6;
+
+  /// Type 50 — drink-water reminder fired on the band.
+  bool get isDrinkReminder => type == 50;
+
+  /// Type 51 — sedentary reminder fired on the band.
+  bool get isSedentaryReminder => type == 51;
+
+  /// Types 2/3/4/5/7/16/37/48/52/56/… — vendor maps these to BP / SpO₂ /
+  /// temp / generic refresh / settings re-read / couple-button etc.; kept as
+  /// raw [type] only, semantics per da/l.java, not all re-verified on air.
+  bool get isKnown =>
+      isHrDataChanged ||
+      isBattery ||
+      isHrReport ||
+      isSpo2Report ||
+      isAnswerCallGesture ||
+      type == 49 ||
+      type == 58 ||
+      isDrinkReminder ||
+      isSedentaryReminder;
+}
+
+/// Decodes a cmd 0x73 frame. Returns null for any other cmd or a frame too
+/// short to carry a type byte — never invents an event.
+DeviceNotifyEvent? parseDeviceNotify(Uint8List f) {
+  if (f.isEmpty || (f[0] & 0x7F) != cmdDeviceNotifyH59) return null;
+  if (f.length < 2) return null;
+  return DeviceNotifyEvent(f[1], f);
+}
+
+/// `PHONE_NOTIFY` (cmd 0x11 = 17) — band→phone call-control events, recovered
+/// from the vendor AAR: `BeanFactory` maps cmd 17 to `PhoneNotifyRsp` whose
+/// payload byte 0 is `action` (`isReject()` == action 1). The RealSil
+/// `Mmi` constants add the full scale: 3 = answer call, 4 = reject call,
+/// 5 = end active call. Decoded here as a raw action byte — see
+/// [phoneCallAction].
+const int cmdPhoneNotifyH59 = 17;
+
+/// What a cmd-0x11 action byte means. Vendor-verified: 1 = reject
+/// (`PhoneNotifyRsp.isReject`). 3/4/5 come from `Mmi.AU_MMI_ANSWER_CALL /
+/// REJECT_CALL / END_ACTIVE_CALL` — mapped but NOT observed on air yet.
+enum PhoneCallAction { answer, reject, endActive, unknown }
+
+PhoneCallAction phoneCallAction(int rawAction) {
+  switch (rawAction) {
+    case 1: // vendor isReject()
+    case 4: // Mmi.AU_MMI_REJECT_CALL
+      return PhoneCallAction.reject;
+    case 3: // Mmi.AU_MMI_ANSWER_CALL
+      return PhoneCallAction.answer;
+    case 5: // Mmi.AU_MMI_END_ACTIVE_CALL
+      return PhoneCallAction.endActive;
+    default:
+      return PhoneCallAction.unknown;
+  }
+}
+
+/// Decodes a cmd 0x11 frame to its action byte. Null for other cmds or an
+/// empty payload.
+int? parsePhoneNotifyAction(Uint8List f) {
+  if (f.isEmpty || (f[0] & 0x7F) != cmdPhoneNotifyH59) return null;
+  if (f.length < 2) return null;
+  return f[1] & 0xFF;
+}
 
 /// `DeviceSupportReq` (`DeviceCmd.deviceFunctionSupport` in the SDK RE notes).
 /// The responder layout is not captured, so the *verified* capability source is
@@ -278,6 +421,296 @@ class BcFrameDecoder {
 }
 
 // ---------------------------------------------------------------------------
+// Sport-plus workout history (vendor QRing SDK `SportPlusHandle`, recovered
+// from qring_sdk_1.0.0.60.aar classes.jar on 6 Dec 2026 — see the bc constants
+// above). Requests go out on the bc/SPP write characteristic as bcFrames:
+//   summary : bcFrame(0x41, le32(fromUnix))  — vendor always sends from=0
+//   details : bcFrame(0x43, [sportType, ...le32(startUnix)])
+// Responses arrive as bc frames of type 0x42 (summary), 0x44 (per-workout
+// record layout), 0x45 (per-workout sample records). All parsing below mirrors
+// the SDK's parseSummary/parseRequest/parseDetails byte-for-byte; on-air
+// behaviour on the H59 firmware is NOT yet verified.
+// ---------------------------------------------------------------------------
+
+List<int> _le32(int v) => <int>[
+      v & 0xFF,
+      (v >> 8) & 0xFF,
+      (v >> 16) & 0xFF,
+      (v >> 24) & 0xFF,
+    ];
+
+/// Vendor `DataTransferUtils.arrays2Int`: 1B=u8, 2B=le16, 4B=le32, else -1.
+int _vendorInt(Uint8List b) {
+  if (b.length == 1) return b[0] & 0xFF;
+  if (b.length == 2) return _le16(b, 0) & 0xFFFF;
+  if (b.length == 4) {
+    return (b[0] & 0xFF) |
+        ((b[1] & 0xFF) << 8) |
+        ((b[2] & 0xFF) << 16) |
+        ((b[3] & 0xFF) << 24);
+  }
+  return -1;
+}
+
+/// Summary request (`SportPlusHandle.cmdSummary`). The vendor SDK always
+/// passes 0 (`getSportPlusSummaryStartTimeSeconds` returns 0), so the band
+/// answers with every workout it has; day filtering happens app-side.
+Uint8List buildSportSummaryRequest({int fromUnixSeconds = 0}) =>
+    bcFrame(bcSportSummaryReq, _le32(fromUnixSeconds));
+
+/// Detail request for one workout (`SportPlusHandle.cmdRequest`):
+/// body = `[sportType, startUnix le32]`.
+Uint8List buildSportDetailRequest(int sportType, int startTimeUnix) =>
+    bcFrame(bcSportDetailReq, <int>[sportType & 0xFF, ..._le32(startTimeUnix)]);
+
+/// Parses a bc-0x42 summary body: `[count][record...]`, each record
+/// `[recLen][sportType][tlv...]` where a tlv entry is
+/// `[entryLen][key][value...]` with `entryLen = 2 + valueLen`.
+/// Mirrors `SportPlusHandle.parseSummary` + `setKeyValues`.
+List<SportSession> parseSportSummaryBody(Uint8List body) {
+  if (body.isEmpty) return const <SportSession>[];
+  final count = body[0] & 0xFF;
+  final out = <SportSession>[];
+  var i = 1;
+  for (var n = 0; n < count && i < body.length; n++) {
+    final recLen = body[i] & 0xFF;
+    if (recLen < 2 || i + recLen > body.length) break;
+    final rec = body.sublist(i, i + recLen);
+    final sportType = rec[1] & 0xFF;
+    final fields = <int, int>{};
+    var b = 0;
+    while (2 + b < recLen) {
+      final entryLen = rec[2 + b] & 0xFF;
+      if (entryLen < 2) break;
+      final key = rec[3 + b] & 0xFF;
+      final valueLen = entryLen - 2;
+      final end = (4 + b + valueLen) > recLen ? recLen : 4 + b + valueLen;
+      if (4 + b <= end) {
+        fields[key] = _vendorInt(rec.sublist(4 + b, end));
+      }
+      b += entryLen;
+    }
+    int f(int key) => fields[key] ?? 0;
+    out.add(SportSession(
+      sportType: sportType,
+      startTimeUnix: f(1),
+      durationSec: f(2),
+      distanceM: f(3),
+      calories: f(4),
+      speedAvg: f(5),
+      speedMax: f(6),
+      rateAvg: f(7),
+      rateMin: f(8),
+      rateMax: f(9),
+      elevation: f(10),
+      uphill: f(11),
+      downhill: f(12),
+      stepRate: f(13),
+      sportCount: f(14),
+      steps: f(19),
+    ));
+    i += recLen;
+  }
+  return out;
+}
+
+/// Per-workout record layout from a bc-0x44 body (`SportPlusHandle
+/// .parseRequest`): `[0][pkgCount le16][x][sampleSec][len,key]*`.
+/// Null when the body carries no data (length 4 or pkgCount 0).
+class SportDetailLayout {
+  const SportDetailLayout({
+    required this.packageCount,
+    required this.sampleSecond,
+    required this.lengths,
+    required this.recordLength,
+  });
+
+  final int packageCount;
+  final int sampleSecond;
+
+  /// key (SportPlusData id) → byte length, sorted by key like the SDK's
+  /// SparseIntArray iteration order.
+  final Map<int, int> lengths;
+  final int recordLength;
+}
+
+SportDetailLayout? parseSportLayoutBody(Uint8List body) {
+  if (body.length < 4 || body[0] != 0) return null;
+  final packageCount = _le16(body, 1) & 0xFFFF;
+  if (body.length == 4 || packageCount == 0) return null;
+  final sampleSecond = body[3] & 0xFF;
+  final lengths = <int, int>{};
+  var recordLength = 0;
+  for (var i = 4; i + 1 < body.length; i += 2) {
+    final len = body[i] & 0xFF;
+    final key = body[i + 1] & 0xFF;
+    lengths[key] = len;
+    recordLength += len;
+  }
+  final sorted = Map<int, int>.fromEntries(
+      lengths.entries.toList()..sort((a, b) => a.key.compareTo(b.key)));
+  return SportDetailLayout(
+    packageCount: packageCount,
+    sampleSecond: sampleSecond,
+    lengths: sorted,
+    recordLength: recordLength,
+  );
+}
+
+/// One decoded sample record inside a bc-0x45 body.
+class SportDetailSample {
+  const SportDetailSample(this.packageId, this.values);
+
+  /// Package index (`byte2Int(data, 0)` = le16 at body offset 0).
+  final int packageId;
+
+  /// SportPlusData key → decoded value (rate_real = key 17 = live bpm).
+  final Map<int, int> values;
+}
+
+/// Parses a bc-0x45 details body against [layout]: `[pkgId le16][records...]`,
+/// each record exactly [SportDetailLayout.recordLength] bytes, fields consumed
+/// in ascending key order (the SDK iterates its SparseIntArray sorted).
+List<SportDetailSample> parseSportDetailsBody(
+    Uint8List body, SportDetailLayout layout) {
+  if (body.length < 2 || layout.recordLength <= 0) return const [];
+  final packageId = _le16(body, 0) & 0xFFFF;
+  final out = <SportDetailSample>[];
+  var index = 2;
+  while (index + layout.recordLength <= body.length) {
+    final rec = body.sublist(index, index + layout.recordLength);
+    final values = <int, int>{};
+    var flag = 0;
+    for (final e in layout.lengths.entries) {
+      final len = e.value;
+      if (flag + len > rec.length) break;
+      values[e.key] = _vendorInt(rec.sublist(flag, flag + len));
+      flag += len;
+    }
+    out.add(SportDetailSample(packageId, values));
+    index += layout.recordLength;
+  }
+  return out;
+}
+
+/// Stateful collector for one sport-plus sync round, driven by decoded bc
+/// frames (transport-agnostic and unit-testable). Usage:
+///   send buildSportSummaryRequest() → waitSummary() → for each session
+///   beginDetails() → send buildSportDetailRequest(type, start) →
+///   waitDetails() → feed() the 0x44/0x45 frames as they arrive.
+class SportPlusSync {
+  final Completer<List<SportSession>> _summary = Completer<List<SportSession>>();
+  List<SportSession> sessions = const <SportSession>[];
+
+  SportDetailLayout? _layout;
+  int _expectedPackages = 0;
+  int _gotPackage = -1;
+  final List<int> _hrSeries = <int>[];
+  Completer<List<int>>? _details;
+
+  bool get summaryDone => _summary.isCompleted;
+
+  /// Feed one decoded bc frame. Returns true when the frame was sport-plus.
+  bool feed(BcFrame frame) {
+    switch (frame.type) {
+      case bcSportSummaryRsp:
+        sessions = parseSportSummaryBody(frame.body);
+        if (!_summary.isCompleted) _summary.complete(sessions);
+        return true;
+      case bcSportLayoutRsp:
+        _layout = parseSportLayoutBody(frame.body);
+        _expectedPackages = _layout?.packageCount ?? 0;
+        _gotPackage = -1;
+        _hrSeries.clear();
+        if (_layout == null && _details != null && !_details!.isCompleted) {
+          // Band said "no detail data for this workout" — empty, not stuck.
+          _details!.complete(const <int>[]);
+          _details = null;
+        }
+        return true;
+      case bcSportDetailsRsp:
+        final layout = _layout;
+        if (layout == null) return true;
+        for (final s in parseSportDetailsBody(frame.body, layout)) {
+          _gotPackage = s.packageId;
+          final rate = s.values[17]; // SportPlusData.rate_real
+          if (rate != null && rate > 0) _hrSeries.add(rate);
+        }
+        final d = _details;
+        if (d != null && !_gotPackage.isNegative && _gotPackage >= _expectedPackages) {
+          if (!d.isCompleted) d.complete(List<int>.of(_hrSeries));
+          _details = null;
+        }
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  Future<List<SportSession>> waitSummary(Duration timeout) =>
+      _summary.future.timeout(timeout, onTimeout: () => const <SportSession>[]);
+
+  /// Arm the details wait; call BEFORE sending the detail request.
+  Future<List<int>> beginDetails() {
+    _layout = null;
+    _expectedPackages = 0;
+    _gotPackage = -1;
+    _hrSeries.clear();
+    final c = Completer<List<int>>();
+    _details = c;
+    return c.future;
+  }
+
+  Future<List<int>> waitDetails(Duration timeout) {
+    final d = _details;
+    if (d == null) return Future<List<int>>.value(const <int>[]);
+    return d.future.timeout(timeout, onTimeout: () => const <int>[]);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Nap / lunch-sleep responses (bc 0x3E) — vendor AAR `LargeDataHandler
+// .parseDaySleepLunch` (qring_sdk_1.0.0.60.aar, 6 Dec 2026). Body layout:
+//   [totalDay][day records...]
+// each day record (length dayLength+2, starting at its dayIndex byte):
+//   [dayIndex][dayLength][startMin u16 LE][endMin u16 LE][(stageType, minutes)…]
+// start/end are MINUTES since that day's local midnight; dayIndex 0 = today.
+// Stage type bytes are kept RAW (nap stage map not decoded — no guessed names).
+// ON-AIR behaviour on the H59 is UNVERIFIED.
+// ---------------------------------------------------------------------------
+
+List<NapSession> parseSleepLunchBody(Uint8List body, {DateTime? now}) {
+  if (body.length < 3) return const <NapSession>[];
+  final totalDay = body[0] & 0xFF;
+  if (totalDay == 0) return const <NapSession>[];
+  final out = <NapSession>[];
+  var pos = 1; // body offset of the current record's dayIndex byte
+  for (var d = 0; d < totalDay && pos + 2 <= body.length; d++) {
+    final dayIndex = body[pos] & 0xFF;
+    final dayLength = body[pos + 1] & 0xFF;
+    final recLen = dayLength + 2;
+    if (recLen < 6 || pos + recLen > body.length) break;
+    final rec = body.sublist(pos, pos + recLen);
+    final startMin = _le16(rec, 2) & 0xFFFF;
+    final endMin = _le16(rec, 4) & 0xFFFF;
+    final zeroMs = h59MidnightForOffset(dayIndex, now: now)
+        .millisecondsSinceEpoch;
+    final stages = <NapStage>[];
+    for (var i = 6; i + 1 < rec.length; i += 2) {
+      stages.add(NapStage(type: rec[i] & 0xFF, minutes: rec[i + 1] & 0xFF));
+    }
+    out.add(NapSession(
+      dayIndex: dayIndex,
+      start: DateTime.fromMillisecondsSinceEpoch(zeroMs + startMin * 60000),
+      end: DateTime.fromMillisecondsSinceEpoch(zeroMs + endMin * 60000),
+      stages: stages,
+    ));
+    pos += recLen;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
 // Calendar helpers (band.py `midnight_ts`, lines 114-117)
 // ---------------------------------------------------------------------------
 
@@ -409,10 +842,7 @@ class DeviceCapabilities {
 /// and unknown actions are refused.
 bool deviceSupportsAction(DeviceCapabilities? caps, String action) {
   final key = action.toLowerCase().replaceAll(RegExp(r'[\s_-]'), '');
-  if (key == 'hr' ||
-      key == 'heartrate' ||
-      key == 'battery' ||
-      key == 'steps') {
+  if (key == 'hr' || key == 'heartrate' || key == 'battery' || key == 'steps') {
     return true;
   }
   return caps?.supports(action) ?? false;
@@ -435,6 +865,7 @@ class RealtimeSample {
     required this.error,
     this.value,
     this.bp,
+    this.rriMs,
   });
 
   final int rtype;
@@ -442,6 +873,10 @@ class RealtimeSample {
   final bool error;
   final int? value;
   final BpResult? bp;
+
+  /// The band's own beat-to-beat interval from bytes 6–7 (vendor fn 9829,
+  /// validity `200 < rri < 3000` ms), present on heart-rate frames.
+  final int? rriMs;
 }
 
 /// One 5-minute heart-rate history point (cmd 21).
@@ -600,6 +1035,14 @@ RealtimeSample parseRealtimeSample(Uint8List p, int rtype) {
       error: p.length >= 3 && p[2] != 0,
     );
   }
+  // ONLY cmd 105 (0x69) carries real-time samples. A cmd 21 HR-history frame
+  // with index 1 has p[1] == 1 (== OpenH59Rt.heartRate) and p[2] == 0 (low
+  // byte of the UTC anchor): without this guard it was decoded as a live
+  // heart rate and the timestamp's second byte was shown as bpm.
+  // Real capture: day-start ts 1796428800 -> anchor frame decoded as 84 bpm.
+  if (p[0] != cmdRealtimeH59) {
+    return RealtimeSample(rtype: rtype, accepted: false, error: false);
+  }
   final matches = p[1] == rtype && p[2] == 0;
   if (!matches) {
     return RealtimeSample(rtype: rtype, accepted: false, error: p[2] != 0);
@@ -613,6 +1056,31 @@ RealtimeSample parseRealtimeSample(Uint8List p, int rtype) {
       error: false,
       value: p[3],
       bp: sys != 0 && dia != 0 ? BpResult(sys, dia, p[3]) : null,
+    );
+  }
+  if (rtype == OpenH59Rt.heartRate) {
+    // Vendor parseHr (fn 9828): byte3 is a bpm only within 30..220.
+    // Vendor parseHrRri (fn 9829): bytes 6–7 carry the measured beat
+    // interval in ms, valid when 200 < rri < 3000. On-wrist captures
+    // (6 Dec 2026) show byte3 == 0 while a *valid* RRI streams beat to
+    // beat, so the honest live value falls back to 60000 / rri — derived
+    // from the band's own measurement, never invented.
+    final rri = p.length >= 8 ? (p[6] | (p[7] << 8)) : 0;
+    final rriValid = rri > 200 && rri < 3000;
+    final int? hr;
+    if (p[3] >= 30 && p[3] <= 220) {
+      hr = p[3];
+    } else if (rriValid) {
+      hr = (60000 / rri).round();
+    } else {
+      hr = null; // genuinely searching: no usable band measurement
+    }
+    return RealtimeSample(
+      rtype: rtype,
+      accepted: true,
+      error: false,
+      value: hr,
+      rriMs: rriValid ? rri : null,
     );
   }
   return RealtimeSample(
@@ -632,15 +1100,56 @@ int? medianInt(List<int> values) {
   return (sorted[n ~/ 2 - 1] + sorted[n ~/ 2]) ~/ 2;
 }
 
+/// Smooths the live heart rate from a stream of cmd 105 frames.
+///
+/// The band's own byte3 (30..220, vendor fn 9828) always wins when present.
+/// Otherwise the value is derived from the band's RRI field — but a single
+/// beat interval jitters, so the published bpm is `60000 / median(last N
+/// RRIs)`. The median is robust against one bad beat; nothing is invented —
+/// every RRI in the window is a real band measurement (fn 9829 validity).
+class LiveHrSmoother {
+  LiveHrSmoother({this.window = 8, this.minBeats = 3});
+
+  /// How many recent RRIs form the median.
+  final int window;
+
+  /// Minimum beats before a derived bpm is published (avoids 1-beat spikes).
+  final int minBeats;
+
+  final List<int> _rri = <int>[];
+
+  void reset() => _rri.clear();
+
+  /// Observe one HR frame. [byte3] is the frame's byte3, [rriMs] the decoded
+  /// RRI. Returns the bpm to publish, or null while still searching / warming
+  /// up. The RRI range is re-validated here (vendor fn 9829: 200 < rri < 3000)
+  /// so a bad frame can never enter the window.
+  int? observe({required int byte3, int? rriMs}) {
+    if (byte3 >= 30 && byte3 <= 220) {
+      _rri.clear(); // band computed its own value; no smoothing needed
+      return byte3;
+    }
+    if (rriMs == null || rriMs <= 200 || rriMs >= 3000) return null;
+    _rri.add(rriMs);
+    if (_rri.length > window) _rri.removeAt(0);
+    if (_rri.length < minBeats) return null;
+    return (60000 / medianInt(_rri)!.toDouble()).round();
+  }
+}
+
 /// band.py scalar branch of `measure()`.
 int? summarizeScalarMeasure(Iterable<RealtimeSample> samples) =>
-    medianInt(samples.where((s) => s.accepted && s.value != null)
-        .map((s) => s.value!).toList());
+    medianInt(samples
+        .where((s) => s.accepted && s.value != null)
+        .map((s) => s.value!)
+        .toList());
 
 /// band.py blood-pressure branch of `measure()` (median of each component).
 BpResult? summarizeBpMeasure(Iterable<RealtimeSample> samples) {
-  final bp = samples.where((s) => s.accepted && s.bp != null)
-      .map((s) => s.bp!).toList();
+  final bp = samples
+      .where((s) => s.accepted && s.bp != null)
+      .map((s) => s.bp!)
+      .toList();
   if (bp.isEmpty) return null;
   final sys = medianInt(bp.map((b) => b.systolic).toList());
   final dia = medianInt(bp.map((b) => b.diastolic).toList());
@@ -649,60 +1158,90 @@ BpResult? summarizeBpMeasure(Iterable<RealtimeSample> samples) {
 }
 
 /// cmd 21 request: little-endian "naive midnight" timestamp.
-Uint8List buildHrHistoryPacket(int day, {DateTime? now}) =>
-    makeH59Packet(cmdHrHistoryH59,
-        uint32Le(h59BandTimestampForDay(day, now: now)));
+Uint8List buildHrHistoryPacket(int day, {DateTime? now}) => makeH59Packet(
+    cmdHrHistoryH59, uint32Le(h59BandTimestampForDay(day, now: now)));
 
-/// band.py `heart_rate_history` packet assembly (lines 299-316).
+/// cmd 21 (HR history) frame layout — from the vendor app's `hrFrame`
+/// (docs/RE_H59_PROTOCOL.md §6.3) and confirmed on real hardware:
 ///
-/// [includeGaps] default false preserves OpenH59 (only nonzero slots). Set
-/// true to keep every 5-min slot; empty slots have `bpm=0` + real `time`, no
-/// reading synthesized. Real per-point `time` (`base + 5*i min`) always set.
+/// * `idx == 0`   → header: `p[2]` = frame count, `p[3]` = sample interval
+///                  in MINUTES (the band reports the interval it used).
+/// * `idx == 1`   → UTC anchor: `p[2..5]` little-endian day-start seconds,
+///                  `p[6..14]` the first 9 samples.
+/// * `idx >= 2`   → 13 samples in `p[2..14]`, slot `9 + (idx-2)*13` counted
+///                  from the anchor.
+///
+/// Samples are placed by INDEX, not by arrival order, so a dropped frame does
+/// not shift every later sample, and the time axis uses the interval the BAND
+/// reported (so changing the reading-frequency setting changes the real axis).
+/// Nothing is fabricated: missing slots stay empty (`bpm == 0`).
 List<HrSample> parseHrHistory(Iterable<Uint8List> packets, DateTime base,
-    {bool includeGaps = false}) {
-  var size = 0;
-  final raw = <int>[];
-  var index = 0;
+    {bool includeGaps = false, int defaultIntervalMinutes = 5}) {
+  var interval = defaultIntervalMinutes.clamp(1, 60);
+  int? anchorUtc;
+  // Relative slot -> bpm (index-addressed, gap tolerant).
+  final bySlot = <int, int>{};
+  var maxSlot = -1;
+
   for (final p in packets) {
     if (p.length < 3) continue;
-    final sub = p[1];
-    if (sub == 0xFF) return const <HrSample>[];
-    if (sub == 0) {
-      size = p[2];
-      raw.addAll(List<int>.filled(size * 13, 0));
-    } else if (sub == 1) {
+    final idx = p[1];
+    if (idx == 0xFF) break; // transfer complete
+    if (idx == 0) {
+      // Header: p[3] is the sample interval in minutes (real capture: 5).
+      if (p.length >= 4 && p[3] >= 1 && p[3] <= 60) interval = p[3];
+      continue;
+    }
+    if (idx == 1) {
       if (p.length < 15) continue;
+      anchorUtc = p[2] | (p[3] << 8) | (p[4] << 16) | (p[5] << 24);
       for (var i = 0; i < 9; i++) {
-        if (i < raw.length) {
-          raw[i] = p[6 + i];
-        } else {
-          raw.add(p[6 + i]);
-        }
+        bySlot[i] = p[6 + i];
       }
-      index = 9;
-    } else {
-      if (p.length < 15) continue;
-      for (var i = 0; i < 13; i++) {
-        final pos = index + i;
-        if (pos < raw.length) {
-          raw[pos] = p[2 + i];
-        } else {
-          raw.add(p[2 + i]);
-        }
-      }
-      index += 13;
+      if (maxSlot < 8) maxSlot = 8;
+      continue;
     }
+    if (p.length < 15) continue;
+    final start = 9 + (idx - 2) * 13;
+    for (var i = 0; i < 13; i++) {
+      bySlot[start + i] = p[2 + i];
+    }
+    if (maxSlot < start + 12) maxSlot = start + 12;
   }
+
+  // The anchor is the day start the app requested (the band echoes it), so
+  // the first sample sits at slot 0. If the band anchors later in the day,
+  // shift the whole series by the real number of minutes.
+  var anchorSlot = 0;
+  if (anchorUtc != null) {
+    final baseEncoded =
+        base.millisecondsSinceEpoch ~/ 1000 + base.timeZoneOffset.inSeconds;
+    final deltaMin = (anchorUtc - baseEncoded) ~/ 60;
+    if (deltaMin >= 0 && deltaMin < 1440) anchorSlot = deltaMin ~/ interval;
+  }
+
+  // One day holds 1440/interval samples; never map slots past the day.
+  final daySlots = max(1, 1440 ~/ interval);
+  final limit = min(daySlots, maxSlot + 1);
   final out = <HrSample>[];
-  final limit = min(288, raw.length);
   for (var i = 0; i < limit; i++) {
-    if (raw[i] != 0) {
-      out.add(HrSample(base.add(Duration(minutes: 5 * i)), raw[i]));
-    } else if (includeGaps) {
-      out.add(HrSample(base.add(Duration(minutes: 5 * i)), 0));
-    }
+    final v = bySlot[i] ?? 0;
+    if (v == 0 && !includeGaps) continue;
+    out.add(
+        HrSample(base.add(Duration(minutes: interval * (i + anchorSlot))), v));
   }
   return out;
+}
+
+/// The heart-rate sample interval (minutes) the band reported in the cmd 21
+/// history header (`p[3]`). Null when the band sent no header. This is the
+/// band's own read-back of its logging interval — not an app-side guess.
+int? parseHrHistoryInterval(Iterable<Uint8List> packets) {
+  for (final p in packets) {
+    if (p.length < 4) continue;
+    if (p[1] == 0 && p[3] >= 1 && p[3] <= 60) return p[3];
+  }
+  return null;
 }
 
 /// cmd 55 / 57 request: `[day]`.
@@ -738,7 +1277,8 @@ List<SlotSample> parseSlotHistory(
   // Real slot indices are always preserved; nothing is fabricated. [includeGaps]
   // emits empty slots (value 0) so position == real slot, never shifted left.
   final slots = <int>[
-    if (includeGaps) ...List<int>.generate(maxSlot + 1, (i) => i)
+    if (includeGaps)
+      ...List<int>.generate(maxSlot + 1, (i) => i)
     else
       ...values.keys,
   ]..sort();
@@ -874,8 +1414,7 @@ List<Uint8List> buildBcLoginFrames(String account) => <Uint8List>[
     ];
 
 /// bc 0x2A request: `[(-day) & 0xFF]`.
-Uint8List buildSpo2Packet(int day) =>
-    bcFrame(bcSpo2, <int>[(-day) & 0xFF]);
+Uint8List buildSpo2Packet(int day) => bcFrame(bcSpo2, <int>[(-day) & 0xFF]);
 
 /// band.py `spo2_history` (lines 447-466): `[day] + 24 (min,max) pairs`.
 ///
@@ -966,10 +1505,10 @@ List<DayRecord> toDayRecords(Iterable<StepSample> samples) {
       DayRecord(
         date: key,
         steps: byDay[key]!.fold(0, (a, s) => a + s.steps),
-        activeMinutes: (byDay[key]!.fold<int>(0, (a, s) => a + s.steps) / 105)
-            .round(),
-        distanceKm: byDay[key]!.fold<int>(0, (a, s) => a + s.distanceMeters) /
-            1000.0,
+        activeMinutes:
+            (byDay[key]!.fold<int>(0, (a, s) => a + s.steps) / 105).round(),
+        distanceKm:
+            byDay[key]!.fold<int>(0, (a, s) => a + s.distanceMeters) / 1000.0,
         calories: byDay[key]!.fold<int>(0, (a, s) => a + s.calories),
       ),
   ];
@@ -1074,6 +1613,11 @@ class OpenH59Protocol {
       parseHrHistory(packets, base ?? h59MidnightForOffset(day, now: now),
           includeGaps: includeGaps);
 
+  /// The heart-rate sampling interval (minutes) the band reported in the cmd
+  /// 21 history header — the band's read-back of its logging interval.
+  int? hrHistoryIntervalMinutes(Iterable<Uint8List> packets) =>
+      parseHrHistoryInterval(packets);
+
   List<SlotSample> parseSlotResponse(
     Iterable<Uint8List> packets, {
     int day = 0,
@@ -1166,8 +1710,8 @@ class AiSamples {
     Map<DateTime, String>? notes,
   }) {
     return AiSamples(
-      hrBpm: _byDay<HrSample, int>(hr ?? const <HrSample>[], (s) => s.time,
-          (s) => s.bpm),
+      hrBpm: _byDay<HrSample, int>(
+          hr ?? const <HrSample>[], (s) => s.time, (s) => s.bpm),
       stress: _byDay<SlotSample, int>(
           stress ?? const <SlotSample>[], (s) => s.time, (s) => s.value),
       hrvMs: _byDay<SlotSample, int>(
@@ -1370,7 +1914,8 @@ String _dateStr(DateTime d) => '${d.year.toString().padLeft(4, '0')}-'
 AiSummary buildAiSummary(AiSamples input, {DateTime? now}) {
   final n = now ?? DateTime.now();
   final startDate = DateTime(n.year, n.month - 6, n.day);
-  final cut7 = DateTime(n.year, n.month, n.day).subtract(const Duration(days: 7));
+  final cut7 =
+      DateTime(n.year, n.month, n.day).subtract(const Duration(days: 7));
   final utcNow = n.toUtc();
   final startUtc = DateTime(
     utcNow.year,
@@ -1472,8 +2017,7 @@ AiSummary buildAiSummary(AiSamples input, {DateTime? now}) {
       colSpo2Min.add(m['spo2_mn']!);
     }
     if (a.stress.isNotEmpty) {
-      m['stress_a'] =
-          a.stress.fold<num>(0, (x, y) => x + y) / a.stress.length;
+      m['stress_a'] = a.stress.fold<num>(0, (x, y) => x + y) / a.stress.length;
       m['stress_mx'] = _robustEdge(a.stress, low: false);
       colStressAvg.add(m['stress_a']!);
       colStressMax.add(m['stress_mx']!);
@@ -1532,8 +2076,7 @@ AiSummary buildAiSummary(AiSamples input, {DateTime? now}) {
   );
   final sleepHours = colSleepTotal.isEmpty
       ? '—'
-      : '${_num(colSleepTotal.fold<num>(0, (a, b) => a + b).toDouble() /
-          colSleepTotal.length / 60)}h';
+      : '${_num(colSleepTotal.fold<num>(0, (a, b) => a + b).toDouble() / colSleepTotal.length / 60)}h';
   buf.writeln(
     'Sonno: media $sleepHours a notte '
     '(${colSleepTotal.length} notti registrate).',

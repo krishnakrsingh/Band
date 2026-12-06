@@ -13,6 +13,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:h59/models.dart';
 import 'package:h59/ble.dart';
 import 'package:h59/protocol.dart';
 import 'package:h59/store.dart';
@@ -20,6 +21,19 @@ import 'package:h59/store.dart';
 Uint8List _bytes(List<int> data) => Uint8List.fromList(data);
 
 class _FakeSource implements BandSource {
+
+  @override
+  Future<List<SportSession>> syncSportPlus({
+    Duration timeout = const Duration(seconds: 45),
+  }) async =>
+      const <SportSession>[];
+
+  @override
+  Future<FileTransferResult> sendFile(String name, Uint8List bytes,
+      {void Function(int sent, int total)? onProgress}) async {
+    onProgress?.call(0, bytes.length);
+    return FileTransferResult(0, bytes.length, false, 'no file transport');
+  }
   final _status = StreamController<BandStatus>.broadcast();
   final _readings = StreamController<BandReading>.broadcast();
 
@@ -147,14 +161,20 @@ void main() {
 
   group('honest live-HR lock state from real cmd 105 captures', () {
     // Copied verbatim from test/hardware_golden_test.dart.
+    // Genuinely searching: byte3 == 0 AND RRI bytes zero (no pulse).
     final notLocked = _bytes(<int>[
+      105, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 106,
+    ]);
+    // Real 5 Dec capture shape: byte3 == 0 but a valid RRI (952 ms) — the
+    // 6 Dec on-wrist capture shows exactly this while worn.
+    final rriOnly = _bytes(<int>[
       105, 1, 0, 0, 0, 0, 184, 3, 0, 0, 0, 0, 0, 0, 0, 37,
     ]);
     final locked = _bytes(<int>[
       105, 1, 0, 72, 0, 0, 184, 3, 0, 0, 0, 0, 0, 0, 0, 37,
     ]);
 
-    test('byte3 == 0 stays searching; no bpm is invented', () {
+    test('byte3 == 0 with no valid RRI stays searching; no bpm is invented', () {
       final sample = parseRealtimeSample(notLocked, OpenH59Rt.heartRate);
       expect(sample.accepted, isTrue);
       expect(sample.value, isNull);
@@ -165,6 +185,18 @@ void main() {
       // The band sends these every ~0.5 s: no repeated status churn.
       expect(tracker.observeHrFrame(hasValue: false), isFalse);
       expect(tracker.phase, LiveHrPhase.searching);
+    });
+
+    test('byte3 == 0 with a valid band RRI locks via 60000/rri', () {
+      final sample = parseRealtimeSample(rriOnly, OpenH59Rt.heartRate);
+      expect(sample.accepted, isTrue);
+      expect(sample.rriMs, 952);
+      expect(sample.value, 63); // derived from the band's own RRI, 6 Dec
+
+      final tracker = LiveHrLockTracker()
+        ..observeHrFrame(hasValue: false);
+      expect(tracker.observeHrFrame(hasValue: sample.value != null), isTrue);
+      expect(tracker.phase, LiveHrPhase.locked);
     });
 
     test('a real value locks once, and stopping clears the state', () {

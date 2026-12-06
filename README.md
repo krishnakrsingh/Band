@@ -8,11 +8,15 @@ colour reserved for health data** (`lib/main.dart:64-87`, `lib/ui.dart:8-9`,
 plugins are registered in
 `android/app/src/main/kotlin/com/h59/h59/MainActivity.kt:11-39`.
 
-**Size:** 19 Dart files in `lib/`, 11 test files in `test/`.
-`flutter test --no-pub` runs **122 tests, all passing**;
-`flutter analyze --no-pub` reports **no issues** (verified 26 Nov 2026).
+**Size:** see `lib/` and `test/`.
+`flutter test --no-pub` runs **227 tests, all passing** (28 files);
+`flutter analyze --no-pub` reports **no issues** (verified 7 Dec 2026).
 
-## Honest status (26 Nov 2026)
+> **New agent? Start with [docs/HANDOVER.md](docs/HANDOVER.md)** (also summarized
+> in [AGENTS.md](AGENTS.md)): objective, architecture, verified-vs-unverified lists,
+> on-air verification recipe, pending user inputs.
+
+## Honest status (7 Dec 2026)
 
 The real hardware evidence lives in **[docs/HARDWARE_GATE.md](docs/HARDWARE_GATE.md)**,
 not in this README. Its captured bytes are golden fixtures in

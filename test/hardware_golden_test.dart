@@ -82,18 +82,36 @@ void main() {
       expect(days.single.distanceKm, closeTo(0.625, 0.001));
     });
 
-    test('live realtime frames expose HR only when byte3 is non-zero', () {
-      // Real capture: HR not yet locked, byte3 == 0.
-      final locked = parseRealtimeSample(
+    test('live realtime frames: byte3 when valid, else the band RRI', () {
+      // Real capture bytes (unchanged hardware truth): byte3 == 0 but the
+      // RRI field p[6..7] = 184 | 3<<8 = 952 ms, which is inside the vendor
+      // parseHrRri validity range (200 < rri < 3000). 6 Dec on-wrist captures
+      // show byte3 == 0 while a valid RRI streams, so the live value falls
+      // back to 60000 / 952 = 63 bpm — derived from the band's own
+      // measurement, not invented.
+      final rriFrame = parseRealtimeSample(
           f(<int>[105, 1, 0, 0, 0, 0, 184, 3, 0, 0, 0, 0, 0, 0, 0, 37]), 1);
-      expect(locked.accepted, isTrue);
-      expect(locked.value, isNull);
+      expect(rriFrame.accepted, isTrue);
+      expect(rriFrame.rriMs, 952);
+      expect(rriFrame.value, 63); // 60000 / 952 rounded
 
-      // Same frame shape with a locked pulse in byte3.
+      // Same frame shape with a locked pulse in byte3: byte3 wins.
       final reading = parseRealtimeSample(
           f(<int>[105, 1, 0, 72, 0, 0, 184, 3, 0, 0, 0, 0, 0, 0, 0, 37]), 1);
       expect(reading.accepted, isTrue);
       expect(reading.value, 72);
+
+      // Genuinely searching: byte3 == 0 AND no valid RRI -> no value.
+      final searching = parseRealtimeSample(
+          f(<int>[105, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 106]), 1);
+      expect(searching.accepted, isTrue);
+      expect(searching.rriMs, isNull);
+      expect(searching.value, isNull);
+
+      // Out-of-range RRI (too fast/slow) is not a measurement either.
+      final badRri = parseRealtimeSample(
+          f(<int>[105, 1, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 0, 0]), 1);
+      expect(badRri.value, isNull);
     });
   });
 }

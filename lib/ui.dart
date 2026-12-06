@@ -291,6 +291,128 @@ class SparkBars extends StatelessWidget {
   }
 }
 
+/// Draws the band's real stage sequence across the night: each real stage
+/// slice is a coloured bar whose height encodes how awake the band reported
+/// the sleeper to be. When the firmware supplied no stage slices, the slices
+/// are derived from the reported deep/light/REM totals — the only data that
+/// exists; no minute-by-minute detail is invented.
+class SleepStageBarsPainter extends CustomPainter {
+  const SleepStageBarsPainter({required this.stages, required this.total});
+
+  final List<SleepStageSlice> stages;
+  final int total;
+
+  static Color stageColor(String stage) => switch (stage) {
+        'deep' => IosColor.indigo,
+        'rem' => IosColor.teal,
+        'awake' => IosColor.orange,
+        _ => IosColor.blue, // light / unknown reported stage
+      };
+
+  static double level(String stage) => switch (stage) {
+        'deep' => 0.28,
+        'light' => 0.55,
+        'rem' => 0.78,
+        'awake' => 1.0,
+        _ => 0.55,
+      };
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final guide = Paint()
+      ..color = IosColor.gray.withOpacity(0.25)
+      ..strokeWidth = 1;
+    for (final l in <double>[0.28, 0.55, 0.78, 1.0]) {
+      final y = size.height - l * size.height;
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), guide);
+    }
+    if (total <= 0) return;
+    for (final slice in stages) {
+      if (slice.minutes <= 0) continue;
+      final x = (slice.startMinute / total) * size.width;
+      final width = math.max(1.0, (slice.minutes / total) * size.width - 1);
+      final barHeight = level(slice.stage) * size.height;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(x, size.height - barHeight, width, barHeight),
+          const Radius.circular(2),
+        ),
+        Paint()..color = stageColor(slice.stage),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant SleepStageBarsPainter old) =>
+      old.total != total || old.stages != stages;
+}
+
+String _hm(int hour, int minute) =>
+    '${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}';
+
+/// Stage timeline for one [SleepSession] with start/end clock labels on the
+/// axis. Shared by the Today highlights and the sleep detail screen so both
+/// render the identical band-reported graph.
+class SleepStageBar extends StatelessWidget {
+  const SleepStageBar({super.key, required this.session, this.height = 180});
+
+  final SleepSession session;
+  final double height;
+
+  /// Real stage slices when the band sent them; otherwise the three totals
+  /// laid out in order (light, deep, REM) — never fabricated per-minute data.
+  static List<SleepStageSlice> slicesFor(SleepSession s) => s.stages.isNotEmpty
+      ? s.stages
+      : <SleepStageSlice>[
+          SleepStageSlice(stage: 'light', startMinute: 0, minutes: s.lightMinutes),
+          SleepStageSlice(
+              stage: 'deep', startMinute: s.lightMinutes, minutes: s.deepMinutes),
+          SleepStageSlice(
+              stage: 'rem',
+              startMinute: s.lightMinutes + s.deepMinutes,
+              minutes: s.remMinutes),
+        ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        SizedBox(
+          height: height,
+          child: CustomPaint(
+            painter: SleepStageBarsPainter(
+              stages: slicesFor(session),
+              total: session.totalMinutes,
+            ),
+          ),
+        ),
+        const SizedBox(height: IosSpace.xs),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: <Widget>[
+            Text(_hm(session.start.hour, session.start.minute),
+                style: IosType.caption
+                    .copyWith(color: IosColor.secondary(context))),
+            Flexible(
+              child: Text(
+                'Sleep stages through the night',
+                textAlign: TextAlign.center,
+                overflow: TextOverflow.ellipsis,
+                style: IosType.caption
+                    .copyWith(color: IosColor.tertiary(context)),
+              ),
+            ),
+            Text(_hm(session.end.hour, session.end.minute),
+                style: IosType.caption
+                    .copyWith(color: IosColor.secondary(context))),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
 /// Solid black primary button.
 class IosButton extends StatelessWidget {
   const IosButton({

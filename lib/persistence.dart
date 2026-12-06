@@ -152,6 +152,8 @@ class HealthSnapshot {
     List<int>? stressSlots,
     List<int>? hrvSlots,
     Map<String, List<int>>? dayHr,
+    List<SportSession>? workouts,
+    List<NapSession>? naps,
     this.hrvSpot = 0,
     this.bpSystolic = 0,
     this.bpDiastolic = 0,
@@ -169,7 +171,9 @@ class HealthSnapshot {
         spo2MinSeriesWithGaps = spo2MinSeriesWithGaps ?? const <int>[],
         stressSlots = stressSlots ?? const <int>[],
         hrvSlots = hrvSlots ?? const <int>[],
-        dayHr = dayHr ?? const <String, List<int>>{};
+        dayHr = dayHr ?? const <String, List<int>>{},
+        workouts = workouts ?? const <SportSession>[],
+        naps = naps ?? const <NapSession>[];
 
   double heartRate;
   int steps;
@@ -200,6 +204,14 @@ class HealthSnapshot {
   /// Past-day heart-rate history keyed by ISO-8601 local-midnight string.
   /// Additive; empty when never pulled. Real cmd-21 `day` data only.
   Map<String, List<int>> dayHr;
+
+  /// Band-recorded workout sessions (sport-plus bc sync). Additive; empty
+  /// when never synced. Real band data only.
+  List<SportSession> workouts;
+
+  /// Band-recorded naps (bc 0x3E lunch-sleep). Additive; empty when the band
+  /// sent none. Real band data only.
+  List<NapSession> naps;
   int hrvSpot;
   int bpSystolic;
   int bpDiastolic;
@@ -231,6 +243,8 @@ class HealthSnapshot {
         'stressSlots': stressSlots,
         'hrvSlots': hrvSlots,
         'dayHr': dayHr,
+        'workouts': workouts.map((w) => w.toJson()).toList(),
+        'naps': naps.map((n) => n.toJson()).toList(),
         'hrvSpot': hrvSpot,
         'bpSystolic': bpSystolic,
         'bpDiastolic': bpDiastolic,
@@ -262,6 +276,20 @@ class HealthSnapshot {
         stressSlots: readIntList(json, 'stressSlots'),
         hrvSlots: readIntList(json, 'hrvSlots'),
         dayHr: readDayHr(json, 'dayHr'),
+        workouts: (json['workouts'] is List)
+            ? (json['workouts'] as List)
+                .whereType<Map<String, dynamic>>()
+                .map(SportSession.fromJson)
+                .whereType<SportSession>()
+                .toList()
+            : const <SportSession>[],
+        naps: (json['naps'] is List)
+            ? (json['naps'] as List)
+                .whereType<Map<String, dynamic>>()
+                .map(NapSession.fromJson)
+                .whereType<NapSession>()
+                .toList()
+            : const <NapSession>[],
         hrvSpot: readInt(json, 'hrvSpot', 0),
         bpSystolic: readInt(json, 'bpSystolic', 0),
         bpDiastolic: readInt(json, 'bpDiastolic', 0),
@@ -292,6 +320,12 @@ class AppPersistence {
   static const String _settingsKey = 'h59.settings';
   static const String _healthKey = 'h59.health';
   static const String _versionKey = 'h59.schemaVersion';
+
+  /// SharedPreferences key for saved Gemini reports (owned by `AiReportStore`
+  /// in `data_features.dart`, which uses the same string). Cleared by
+  /// [clearAll]; declared here to avoid a `persistence` → `data_features`
+  /// import cycle.
+  static const String kAiReportsKey = 'h59.aiReports';
 
   /// The schema version written into every JSON blob and the version key.
   static int get schemaVersion => persistenceSchemaVersion;
@@ -339,17 +373,18 @@ class AppPersistence {
   bool get reminders => readBool(_settings, 'reminders', true);
   bool get quietHours => readBool(_settings, 'quietHours', false);
   bool get onboarded => readBool(_settings, 'onboarded', false);
+
+  /// Persisted Gemini opt-in. `false` by default: nothing is sent until the
+  /// user explicitly switches AI insights on, and the choice survives restart.
+  bool get aiOptedIn => readBool(_settings, 'aiOptedIn', false);
+
   String get apiKey => readString(_settings, 'apiKey', '');
   String get selectedDeviceId => readString(_settings, 'selectedDeviceId', '');
   String get deviceName => readString(_settings, 'deviceName', '');
 
-  /// Versioned JSON blob of manual workout/water/sleep/mindfulness entries.
-  String get manualLog => readString(_settings, 'manualLog', '');
-
-  Future<void> saveManualLog(String value) =>
-      _saveSetting('manualLog', value);
-
   // ---- Settings setters (best-effort disk write) --------------------------
+  // NOTE: the legacy `manualLog` key (manual workout/water/sleep entries) is
+  // no longer read or written; clearAll() removes it with the settings blob.
 
   Future<void> saveStepGoal(int value) => _saveSetting('stepGoal', value);
   Future<void> saveSleepGoalMinutes(int value) =>
@@ -368,11 +403,30 @@ class AppPersistence {
   Future<void> saveReminders(bool value) => _saveSetting('reminders', value);
   Future<void> saveQuietHours(bool value) => _saveSetting('quietHours', value);
   Future<void> saveOnboarded(bool value) => _saveSetting('onboarded', value);
+  Future<void> saveAiOptedIn(bool value) =>
+      _saveSetting('aiOptedIn', value);
   Future<void> saveApiKey(String value) => _saveSetting('apiKey', value);
   Future<void> saveSelectedDeviceId(String value) =>
       _saveSetting('selectedDeviceId', value);
   Future<void> saveDeviceName(String value) =>
       _saveSetting('deviceName', value);
+
+  /// App-side copy of the band alarm list. The band is the source of truth
+  /// once an alarm is written (read-back is NOT implemented); this copy only
+  /// keeps the Alarms screen stable across app restarts.
+  Future<void> saveAlarms(List<Map<String, dynamic>> alarms) =>
+      _saveSetting('alarms', alarms);
+
+  /// Loads the saved alarm list. Missing/corrupt values yield an empty list;
+  /// malformed entries are dropped by the caller.
+  List<Map<String, dynamic>> loadAlarms() {
+    final raw = _settings['alarms'];
+    if (raw is! List) return const <Map<String, dynamic>>[];
+    return raw
+        .whereType<Map>()
+        .map((m) => m.map((k, v) => MapEntry(k.toString(), v)))
+        .toList();
+  }
 
   // ---- Health cache -------------------------------------------------------
 
@@ -414,6 +468,9 @@ class AppPersistence {
         prefs.remove(_settingsKey),
         prefs.remove(_healthKey),
         prefs.remove(_versionKey),
+        // AI report cache uses a dedicated key owned by AiReportStore; clear it
+        // too so "forget everything" leaves no saved health-derived reports.
+        prefs.remove(kAiReportsKey),
       ]);
     } catch (_) {
       // Best effort: memory is already cleared.

@@ -18,6 +18,9 @@
          own notifications only; it does NOT gate notification-listener access. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <!-- Band-button answer/reject of incoming calls (TelecomManager). Runtime
+         permission: requested only when the user enables call control. -->
+    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
     <!-- Deliberately NO READ_SMS, NO READ_CALL_LOG, NO CALL_PHONE. -->
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.SEND_SMS" />
