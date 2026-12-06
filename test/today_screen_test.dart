@@ -1,7 +1,6 @@
 // Regression tests for the Today (home) Highlights section: when the band
 // reported a sleep session the header says "Last night" and the graph under
 // it is the real sleep stage bar — never the steps week chart.
-import 'dart:typed_data';
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
@@ -21,12 +20,6 @@ class _FakeSource implements BandSource {
   }) async =>
       const <SportSession>[];
 
-  @override
-  Future<FileTransferResult> sendFile(String name, Uint8List bytes,
-      {void Function(int sent, int total)? onProgress}) async {
-    onProgress?.call(0, bytes.length);
-    return FileTransferResult(0, bytes.length, false, 'no file transport');
-  }
   final _status = StreamController<BandStatus>.broadcast();
   final _readings = StreamController<BandReading>.broadcast();
   @override

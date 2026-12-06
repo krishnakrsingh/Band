@@ -759,38 +759,7 @@ class AppStore extends ChangeNotifier {
     _emit();
   }
 
-  /// Progress of an in-flight file transfer (0..1), null when idle.
-  double? fileTransferProgress;
 
-  /// Sends a file (music/ebook) to the band via the bc file protocol.
-  /// Toast wording is honest: "sent" = frames written to the SPP channel,
-  /// never "installed on the band" (no band-side ACK exists in this protocol).
-  Future<bool> sendFileToBand(String name, Uint8List bytes) async {
-    final source = _source;
-    if (source == null) {
-      _fail('No band connected — file not sent');
-      return false;
-    }
-    fileTransferProgress = 0;
-    _emit();
-    try {
-      final result = await source.sendFile(name, bytes, onProgress: (sent, total) {
-        fileTransferProgress = total == 0 ? 1 : sent / total;
-        _emit();
-      });
-      if (result.ok) {
-        showMessage('Sent "$name" (${result.totalBytes} bytes) to the band — '
-            'band-side install not confirmed');
-      } else {
-        _fail('File transfer failed: ${result.error ?? 'unknown'} '
-            '(${result.sentBytes}/${result.totalBytes} bytes sent)');
-      }
-      return result.ok;
-    } finally {
-      fileTransferProgress = null;
-      _emit();
-    }
-  }
 
   /// Returns true only when the GATT stack accepted the write. That is not a
   /// band-side acknowledgement; toasts must say "sent", never "done".

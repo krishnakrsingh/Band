@@ -1,7 +1,6 @@
 // "Delete all data on this phone" wipes every persisted blob and resets
 // in-memory state to defaults — and states honestly that the band's own data
 // is not touched. Widget test drives the real Settings row + confirm dialog.
-import 'dart:typed_data';
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
@@ -22,12 +21,6 @@ class FakeSource implements BandSource {
   }) async =>
       const <SportSession>[];
 
-  @override
-  Future<FileTransferResult> sendFile(String name, Uint8List bytes,
-      {void Function(int sent, int total)? onProgress}) async {
-    onProgress?.call(0, bytes.length);
-    return FileTransferResult(0, bytes.length, false, 'no file transport');
-  }
   final _status = StreamController<BandStatus>.broadcast();
   final _readings = StreamController<BandReading>.broadcast();
 

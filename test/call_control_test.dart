@@ -187,12 +187,6 @@ class _FakeSource implements BandSource {
   }) async =>
       const <SportSession>[];
 
-  @override
-  Future<FileTransferResult> sendFile(String name, Uint8List bytes,
-      {void Function(int sent, int total)? onProgress}) async {
-    onProgress?.call(0, bytes.length);
-    return FileTransferResult(0, bytes.length, false, 'no file transport');
-  }
 
   @override
   Future<bool> sendRaw(List<int> bytes) async => true;

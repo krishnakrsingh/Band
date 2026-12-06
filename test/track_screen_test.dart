@@ -1,7 +1,6 @@
 // Regression tests for the Track-page rebuild: the manual-logging flow
 // (add dialogs, recent entries, naps, "saved to Track") is gone and the page
 // shows only band-derived data with honest empty states.
-import 'dart:typed_data';
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
@@ -21,12 +20,6 @@ class _FakeSource implements BandSource {
   }) async =>
       const <SportSession>[];
 
-  @override
-  Future<FileTransferResult> sendFile(String name, Uint8List bytes,
-      {void Function(int sent, int total)? onProgress}) async {
-    onProgress?.call(0, bytes.length);
-    return FileTransferResult(0, bytes.length, false, 'no file transport');
-  }
   final _status = StreamController<BandStatus>.broadcast();
   final _readings = StreamController<BandReading>.broadcast();
 

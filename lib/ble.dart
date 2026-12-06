@@ -3,11 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
-import 'file_transfer.dart';
 import 'models.dart';
 import 'protocol.dart';
-
-export 'file_transfer.dart';
 
 /// Real BLE transport for the H59 band.
 ///
@@ -267,16 +264,6 @@ abstract class BandSource {
     Duration timeout = const Duration(seconds: 45),
   }) async =>
       const <SportSession>[];
-
-  /// Sends a file (music/ebook/…) to the band via the bc file protocol
-  /// (bc 49 init / 50 LZO pockets / 51 end). Default: no such transport.
-  /// [ok] means every frame was written to the SPP channel — the band's own
-  /// acceptance is not observable, so callers must not claim "installed".
-  Future<FileTransferResult> sendFile(String name, Uint8List bytes,
-      {void Function(int sent, int total)? onProgress}) async {
-    onProgress?.call(0, bytes.length);
-    return FileTransferResult(0, bytes.length, false, 'no file transport');
-  }
 
   /// Stop band-side sessions and forget the preferred device. [bandFrame] is
   /// an optional captured unbind frame; no opcode is invented by this client.
@@ -877,37 +864,6 @@ class BleBandSource implements BandSource {
     } finally {
       _sportCollector = null;
     }
-  }
-
-  /// File transfer (music/ebook) over the bc channel: bc-49 init, bc-50
-  /// LZO-compressed 1024-byte pockets (frame bytes split into 240-byte BLE
-  /// writes like the vendor's `BleDataBean`), bc-51 end. Progress is reported
-  /// per data frame; a failed write aborts honestly.
-  @override
-  Future<FileTransferResult> sendFile(String name, Uint8List bytes,
-      {void Function(int sent, int total)? onProgress}) async {
-    if (_state != BandLinkState.connected) {
-      return FileTransferResult(0, bytes.length, false, 'band not connected');
-    }
-    final plan = FileTransferPlan.build(name, bytes);
-    var sent = 0;
-    onProgress?.call(0, bytes.length);
-    for (var i = 0; i < plan.frames.length; i++) {
-      for (final chunk in chunkForBle(plan.frames[i])) {
-        if (!await _sendBc(chunk)) {
-          return FileTransferResult(
-              sent, bytes.length, false, 'SPP write failed mid-transfer');
-        }
-      }
-      sent += plan.dataBytes[i];
-      onProgress?.call(sent, bytes.length);
-      // Small pacing gap between pockets so the band's SPP RX buffer drains.
-      if (plan.dataBytes[i] > 0) {
-        await Future<void>.delayed(const Duration(milliseconds: 15));
-      }
-    }
-    debugPrint('[BLE] file sent name=$name bytes=${bytes.length}');
-    return FileTransferResult(sent, bytes.length, sent == bytes.length, null);
   }
 
   String? _lastSyncDetail;
