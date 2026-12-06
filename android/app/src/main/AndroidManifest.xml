@@ -31,7 +31,6 @@
 
     <application
         android:label="h59"
-        android:name=".H59Application"
         android:icon="@mipmap/ic_launcher">
         <activity
             android:name=".MainActivity"

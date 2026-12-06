@@ -42,6 +42,7 @@ class DeviceCmd {
   static const int drinkTime = 0x27;
   static const int deviceTouch = 0x3B;
   static const int deviceFunctionSupport = 0x3C;
+  static const int pushMsg = 0x72;
   static const int closeBluetooth = 0x54;
   static const int batterySaving = 0x76;
   /// Band-side sport session control. Recovered from QWatch Pro: MMI key
@@ -60,19 +61,6 @@ class DeviceCmd {
 // ---------------------------------------------------------------------------
 // 1. DeviceControl
 // ---------------------------------------------------------------------------
-
-
-/// Notification source types used by `MessPushUtil.pushMsg(type, text)`
-/// (RE_VENDOR_SDK.md §5.9).
-class PushType {
-  const PushType._();
-
-  static const int call = 0;
-  static const int sms = 1;
-  static const int qq = 2;
-  static const int wechat = 3;
-  static const int facebook = 5;
-}
 
 /// Touch `appType` codes from the vendor guide (appType 0..10).
 class TouchApp {
@@ -121,6 +109,15 @@ class DeviceControl {
   /// Find-band haptic burst. Exact frame from the shipped app:
   /// `50 55 AA 00 … 00 4F`. VERIFIED.
   Uint8List findBand() => makeH59Packet(DeviceCmd.findBand, <int>[0x55, 0xAA]);
+
+  /// Buzz the band for a notification category (`PushMsgUintReq`, key 0x72).
+  ///
+  /// Privacy: the payload is the category byte alone ([type]). Notification
+  /// text, titles, senders and package names are never passed in, so they
+  /// cannot be encoded. The key is verified; the single-byte payload layout is
+  /// INFERRED until one device-in-the-loop capture confirms it.
+  Uint8List notifyCategory(int type) =>
+      makeH59Packet(DeviceCmd.pushMsg, <int>[type & 0xFF]);
 
   /// Start a sport session ON THE BAND. Frame: `77 01 <sportType> …` —
   /// recovered from the vendor decompile (`V6.a(1, type)` in

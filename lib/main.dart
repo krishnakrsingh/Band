@@ -119,9 +119,16 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     widget.store.onAiConsentRevoked = () => unawaited(_reportStore.clear());
     PushApi.start();
     _pushSub = PushApi.events.listen((event) {
-      widget.store.showMessage('Notification received — band buzz not confirmed');
+      // Only a category byte is ever sent; the native side decided whether to
+      // buzz (master switch, category, do-not-disturb).
+      if (!widget.store.connected) return;
+      unawaited(_pushBridge.handle(event));
     });
   }
+
+  late final BandPushBridge _pushBridge = BandPushBridge(
+    send: (type) => widget.store.sendRaw(DeviceControl().notifyCategory(type)),
+  );
 
   @override
   void dispose() {

@@ -112,6 +112,11 @@ class PushEvent {
   final String? source;
   final bool dnd;
 
+  /// True when the band should buzz for this event: the master switch is on,
+  /// the category is enabled and the phone is not in do-not-disturb. Decided
+  /// natively, where those three facts live, so the Dart side never re-guesses.
+  final bool buzz;
+
   const PushEvent({
     required this.kind,
     this.type,
@@ -119,6 +124,7 @@ class PushEvent {
     this.state,
     this.source,
     this.dnd = false,
+    this.buzz = false,
   });
 
   factory PushEvent.fromMap(Map<Object?, Object?> map) {
@@ -132,13 +138,34 @@ class PushEvent {
       state: map['state'] as String?,
       source: map['source'] as String?,
       dnd: map['dnd'] as bool? ?? false,
+      buzz: map['buzz'] == true,
     );
   }
 
   @override
   String toString() =>
       'PushEvent(kind: ${kind.name}, type: $type, ts: $ts, '
-      'state: $state, source: $source, dnd: $dnd)';
+      'state: $state, source: $source, dnd: $dnd, buzz: $buzz)';
+}
+
+/// Turns captured push events into band haptics over the app's own BLE link.
+///
+/// The only value ever sent is [PushEvent.type] — a category byte. Text,
+/// titles, senders and package names never exist in a [PushEvent], so they
+/// cannot leak even by accident.
+class BandPushBridge {
+  BandPushBridge({required this.send});
+
+  /// Writes the category frame over the band link; true when the write was
+  /// accepted by the GATT stack.
+  final Future<bool> Function(int type) send;
+
+  Future<void> handle(PushEvent event) async {
+    if (!event.buzz) return;
+    final type = event.type;
+    if (type == null) return;
+    await send(type);
+  }
 }
 
 /// Snapshot of native permission / listener state returned by `getStatus`.

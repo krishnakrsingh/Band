@@ -42,10 +42,3 @@ android {
 flutter {
     source = "../.."
 }
-
-// Vendor QRing/QC wearable SDK. Still used by the notification-haptic bridge;
-// the OTA and watchface plugins that also needed it were removed.
-dependencies {
-    implementation(files("libs/qring_sdk_1.0.0.60.aar"))
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1")
-}

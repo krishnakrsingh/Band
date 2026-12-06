@@ -64,8 +64,10 @@ class H59NotificationListenerService : NotificationListenerService() {
                 "source" to PushTypes.label(type),
                 "ts" to stamp,
                 "dnd" to dnd,
+                // The Dart side sends the buzz over our own BLE link; this flag
+                // carries the master-switch / DND decision made here.
+                "buzz" to (!dnd && PushState.enabled),
             )
         )
-        if (!dnd) PushHaptics.buzz(type)
     }
 }

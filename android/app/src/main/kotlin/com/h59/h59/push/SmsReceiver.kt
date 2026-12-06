@@ -13,7 +13,13 @@ class SmsReceiver : BroadcastReceiver() {
         // Deliberately do NOT call getMessagesFromIntent(): no SMS text ever enters
         // our process memory. The "pdus" extra alone proves an SMS arrived (plan §2.6).
         if (!CategoryPrefs.isEnabled(context, PushTypes.SMS)) return
-        PushEventBus.emit(mapOf("kind" to "sms", "ts" to System.currentTimeMillis()))
-        PushHaptics.buzz(PushTypes.SMS)
+        PushEventBus.emit(
+            mapOf(
+                "kind" to "sms",
+                "type" to PushTypes.SMS,
+                "ts" to System.currentTimeMillis(),
+                "buzz" to PushState.enabled,
+            )
+        )
     }
 }

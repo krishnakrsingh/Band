@@ -24,18 +24,22 @@ object CallMonitor {
             else -> "idle"
         }
         // PRIVACY: no EXTRA_INCOMING_NUMBER is ever read (that needs READ_CALL_LOG).
-        PushEventBus.emit(
-            mapOf("kind" to "call", "state" to label, "ts" to System.currentTimeMillis())
-        )
-        when (state) {
+        val buzzType = when (state) {
             TelephonyManager.CALL_STATE_RINGING ->
-                if (CategoryPrefs.isEnabled(context, PushTypes.CALL)) {
-                    PushHaptics.buzz(PushTypes.CALL)
-                }
+                if (CategoryPrefs.isEnabled(context, PushTypes.CALL)) PushTypes.CALL else null
             TelephonyManager.CALL_STATE_IDLE ->
-                if (previous != TelephonyManager.CALL_STATE_IDLE) {
-                    PushHaptics.buzz(PushTypes.PHONE_ACTION)
-                }
+                if (previous != TelephonyManager.CALL_STATE_IDLE) PushTypes.PHONE_ACTION
+                else null
+            else -> null
         }
+        PushEventBus.emit(
+            mapOf(
+                "kind" to "call",
+                "state" to label,
+                "ts" to System.currentTimeMillis(),
+                "type" to buzzType,
+                "buzz" to (buzzType != null && PushState.enabled),
+            )
+        )
     }
 }

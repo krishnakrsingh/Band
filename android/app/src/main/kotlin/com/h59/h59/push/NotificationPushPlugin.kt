@@ -126,7 +126,6 @@ class NotificationPushPlugin :
                 val type = call.argument<Int>("type") ?: PushTypes.OTHER
                 val enabled = call.argument<Boolean>("enabled") ?: true
                 CategoryPrefs.setEnabled(ctx, type, enabled)
-                BandHaptics.impl.setCategoryEnabled(type, enabled)
                 result.success(null)
             }
             "sendQuickReply" -> {
