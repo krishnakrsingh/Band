@@ -44,9 +44,8 @@ flutter {
     source = "../.."
 }
 
-// Vendor QRing/QC wearable SDK (DfuHandle for OTA, FileHandle for watchface
-// transfer). The AAR is copied into app/libs so nothing references an absolute
-// path outside the project. See docs/WORK_OTA_WATCHFACE.md.
+// Vendor QRing/QC wearable SDK. Still used by the notification-haptic bridge;
+// the OTA and watchface plugins that also needed it were removed.
 dependencies {
     implementation(files("libs/qring_sdk_1.0.0.60.aar"))
     // Opt-in Health Connect export (write-only). Requires compileSdk 36, which

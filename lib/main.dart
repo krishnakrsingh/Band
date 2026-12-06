@@ -107,8 +107,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         ? null
         : SharedPreferencesAiReportStorage(widget.persistence!.prefs!),
   );
-  final OtaManager _otaManager = OtaManager();
-  final WatchfaceManager _watchfaceManager = WatchfaceManager();
   Timer? _focusTimer;
   DateTime? _focusUntil;
 
@@ -129,7 +127,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _focusTimer?.cancel();
-    _otaManager.dispose();
     _pushSub?.cancel();
     widget.store.onAiConsentRevoked = null;
     PushApi.stop();
@@ -213,8 +210,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       case 'devicectl':
         screen = DeviceControlScreen(
             store: widget.store,
-            otaManager: _otaManager,
-            watchfaceManager: _watchfaceManager,
             onCommand: (frame, label) async {
               final ok = await widget.store.sendRaw(frame);
               if (ok) widget.store.showMessage('Sent: $label');
