@@ -295,13 +295,27 @@ class _VitalsDetailScreenState extends State<VitalsDetailScreen> {
         'Stress', CupertinoIcons.waveform_path, IosColor.orange, '0–100 scale'),
     _VitalSpec(
         'HRV', CupertinoIcons.heart_circle, IosColor.indigo, 'milliseconds'),
-    _VitalSpec(
-        'Temperature', CupertinoIcons.thermometer, IosColor.orange, 'degrees'),
-    _VitalSpec('Body battery', CupertinoIcons.battery_100, IosColor.green,
-        'energy score'),
-    _VitalSpec('UV', CupertinoIcons.sun_max, IosColor.orange, 'UV index'),
-    _VitalSpec('Glucose', CupertinoIcons.drop, IosColor.purple, 'mg/dL'),
   ];
+
+  /// Capability string for each spec, in order. Heart rate is verified on this
+  /// band and always available; the others need the band's capability bitmap.
+  static const List<String> _specActions = <String>[
+    'hr',
+    'spo2',
+    'blood pressure',
+    'stress',
+    'hrv',
+  ];
+
+  bool _isSupported(int index) =>
+      widget.store.supports(_specActions[index]);
+
+  /// Original spec indices the band reports support for. Unknown metrics are
+  /// hidden rather than shown with a permanent "no data".
+  List<int> get _visible => <int>[
+        for (var i = 0; i < _specs.length; i++)
+          if (_isSupported(i)) i,
+      ];
 
   @override
   void initState() {
@@ -365,10 +379,16 @@ class _VitalsDetailScreenState extends State<VitalsDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final v = widget.store.vitals;
+    final visible = _visible;
+    if (!visible.contains(_selected)) _selected = visible.first;
+    final hidden = <String>[
+      for (var i = 0; i < _specs.length; i++)
+        if (!visible.contains(i)) _specs[i].label,
+    ];
     final spec = _specs[_selected];
     final series = _series(_selected, v);
     final hasChart = series.length >= 2;
-    final isReferenceOnly = _selected == 2 || _selected == 5 || _selected == 8;
+    final isReferenceOnly = _selected == 2;
     // The spot value may be history-derived. Label it honestly whenever the
     // optical sensor has not locked a live HR reading.
     final hrIsFallback = _selected == 0 &&
@@ -392,12 +412,19 @@ class _VitalsDetailScreenState extends State<VitalsDetailScreen> {
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: IosSpace.xs),
             child: _PillSelector(
-              labels: _specs.map((s) => s.label).toList(),
-              selected: _selected,
-              onChanged: (i) => setState(() => _selected = i),
+              labels: visible.map((i) => _specs[i].label).toList(),
+              selected: visible.indexOf(_selected),
+              onChanged: (pos) => setState(() => _selected = visible[pos]),
             ),
           ),
         ),
+        if (hidden.isNotEmpty)
+          SliverToBoxAdapter(
+            child: _Footnote(
+              'Hidden until the band reports support: ${hidden.join(', ')}. '
+              'The capability bitmap the band sends decides what is shown.',
+            ),
+          ),
         SliverToBoxAdapter(
           child: IosSection(
             child: MetricCard(
