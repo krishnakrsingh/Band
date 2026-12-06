@@ -7,12 +7,9 @@
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
-    <!-- Background GPS tracking (foreground service). No ACCESS_BACKGROUND_LOCATION:
-         tracking is user-initiated and visible via the ongoing notification. -->
+    <!-- Bluetooth scanning requires location on Android 11 and older. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
 
     <!-- Notification/call/SMS -> band haptic bridge (plan §5). POST_NOTIFICATIONS is for OUR
          own notifications only; it does NOT gate notification-listener access. -->
@@ -114,12 +111,6 @@
                 <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
             </intent-filter>
         </activity-alias>
-
-        <!-- User-initiated background GPS tracking. Type is required on API 34+. -->
-        <service
-            android:name=".gps.GpsForegroundService"
-            android:exported="false"
-            android:foregroundServiceType="location" />
 
         <receiver android:name=".push.BootReceiver" android:exported="false">
             <intent-filter>

@@ -7,7 +7,6 @@ import 'ai.dart';
 import 'ble.dart';
 import 'data_features.dart';
 import 'device_features.dart';
-import 'gps_tracking.dart';
 import 'health_connect.dart';
 import 'models.dart';
 import 'protocol.dart';
@@ -923,12 +922,9 @@ const Map<int, String> kSportTypes = <int, String>{
 };
 
 class SportScreen extends StatefulWidget {
-  const SportScreen({super.key, required this.store, this.onOpenGps});
+  const SportScreen({super.key, required this.store});
 
   final AppStore store;
-
-  /// Optional host callback. When absent the GPS tracking screen is pushed.
-  final VoidCallback? onOpenGps;
 
   @override
   State<SportScreen> createState() => _SportScreenState();
@@ -1141,19 +1137,6 @@ class _SportScreenState extends State<SportScreen> {
                             ? 'Starts with the session when connected'
                             : 'Band not connected — phone stopwatch only'),
                 value: _bandSent ? 'Sent' : 'Idle',
-              ),
-              IosRow(
-                icon: CupertinoIcons.location,
-                iconColor: CupertinoColors.black,
-                title: 'GPS run tracking',
-                subtitle:
-                    'Phone GPS needs location permission / native service',
-                value: 'Open',
-                showChevron: true,
-                onTap: widget.onOpenGps ??
-                    () => Navigator.of(context).push(CupertinoPageRoute<void>(
-                          builder: (_) => const GpsTrackingScreen(),
-                        )),
               ),
               IosRow(
                 icon: CupertinoIcons.heart_fill,
