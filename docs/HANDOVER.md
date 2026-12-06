@@ -82,10 +82,15 @@ bc 0x3E naps=1 (3×), bc 0x27 sleep 2 nights, bc 0x41→0x42 sessions=0, live HR
 polls with RRI, connect handshake, alarms ACK (0xA3 0xEE) earlier session, band alert
 rules screen persisted on device.
 
+## Verified on air (7 Dec 2026, docs/evidence/h59_onair_2026-12-07.md)
+Post-audit build installed: connect + capability response + sleep/naps/stress/live HR
+sync. Push category byte written over our own BLE link (`TX [114, 14, …]`, no vendor
+AAR in the APK); the ring's actual buzz is not confirmable from the phone.
+
 ## NOT yet verified on air (phone currently disconnected)
 cmd 0x77 ACK/effect, bc 0x44/0x45 (needs a recorded workout), cmd 0x11 button press,
-find-band buzz, SpO₂ spot, auto-reconnect, alarm firing, and the new push path
-(0x72 category byte → buzz).
+find-band buzz, SpO₂ spot, auto-reconnect, alarm firing, and the ring buzz for the
+push category frame.
 
 ## When the phone IS connected — verification recipe
 ```
