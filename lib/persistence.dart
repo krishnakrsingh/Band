@@ -365,6 +365,12 @@ class AppPersistence {
   /// Band-side heart-rate sampling interval in MINUTES (cmd 0x16/22).
   /// Default 5; persisted and re-applied on connect. Clamped by the store.
   int get hrIntervalMin => readInt(_settings, 'hrIntervalMin', 5);
+
+  /// Max gap between two presses of one burst, in MILLISECONDS. The band sends
+  /// a cmd 0x02 frame per press with no count (captured for gaps of 750 ms+),
+  /// so this is the only disambiguation we have. Persisted; clamped to
+  /// 400..2000 by the store.
+  int get tapWindowMs => readInt(_settings, 'tapWindowMs', 1000);
   /// 0 = forever, otherwise days of history to keep.
   int get retentionDays => readInt(_settings, 'retentionDays', 0);
   bool get hrAlerts => readBool(_settings, 'hrAlerts', false);
@@ -427,6 +433,23 @@ class AppPersistence {
         .map((m) => m.map((k, v) => MapEntry(k.toString(), v)))
         .toList();
   }
+
+  /// Action-button mapping: burst name (`single`/`double`/`triple`) → encoded
+  /// `TapAction`. Missing entries fall back to the store defaults.
+  Map<String, String> loadTapActions() {
+    final raw = _settings['tapActions'];
+    if (raw is! Map) return const <String, String>{};
+    return raw.map(
+      (Object? key, Object? value) =>
+          MapEntry(key.toString(), value.toString()),
+    );
+  }
+
+  Future<void> saveTapActions(Map<String, String> actions) =>
+      _saveSetting('tapActions', Map<String, String>.from(actions));
+
+  Future<void> saveTapWindowMs(int milliseconds) =>
+      _saveSetting('tapWindowMs', milliseconds);
 
   // ---- Health cache -------------------------------------------------------
 

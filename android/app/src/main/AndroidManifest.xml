@@ -18,20 +18,21 @@
     <!-- Band-button answer/reject of incoming calls (TelecomManager). Runtime
          permission: requested only when the user enables call control. -->
     <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
-    <!-- Deliberately NO READ_SMS, NO READ_CALL_LOG, NO CALL_PHONE. -->
+    <!-- Optional, only for the user-mapped "Emergency call" action. Requested
+         at runtime the first time that action is used; without it the app
+         opens the dialer instead of placing the call. No call log access. -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <!-- Deliberately NO READ_SMS, NO READ_CALL_LOG. -->
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.SEND_SMS" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- Ring camera gesture: in-app camera page. Requested at runtime. -->
-    <uses-permission android:name="android.permission.CAMERA" />
-    <uses-permission
-        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
-        android:maxSdkVersion="28" />
 
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
+    <!-- The torch action needs a flash unit; the camera action opens whichever
+         camera app the phone already has, which this app never touches itself. -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
@@ -60,12 +61,6 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-
-        <!-- Camera page the ring's shutter gesture drives (preview always on). -->
-        <activity
-            android:name=".camera.CameraCaptureActivity"
-            android:exported="false"
-            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
 
         <!-- System-bound listener. Never declare BIND_NOTIFICATION_LISTENER_SERVICE as a
              uses-permission: it is signature/privileged and enforced on the service element. -->
@@ -122,6 +117,11 @@
         <!-- Quick-reply target visibility (plan §5). -->
         <intent>
             <action android:name="android.provider.Telephony.SMS_DELIVER" />
+        </intent>
+        <!-- Action button: list launcher apps so the user can map one. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
         </intent>
     </queries>
 </manifest>

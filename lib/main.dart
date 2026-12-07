@@ -64,10 +64,14 @@ class _H59AppState extends State<H59App> {
             primaryColor: CupertinoColors.black,
             primaryContrastingColor: CupertinoColors.white,
             scaffoldBackgroundColor: CupertinoColors.white,
-            textTheme: const CupertinoTextThemeData(
+            textTheme: CupertinoTextThemeData(
               primaryColor: CupertinoColors.black,
-              textStyle: IosType.body,
-              actionTextStyle: IosType.body,
+              // Without an explicit colour the inherited default is white,
+              // which is invisible on the forced-white canvas. All rows that
+              // do not set a colour (Settings titles etc.) depend on this.
+              textStyle: IosType.body.copyWith(color: CupertinoColors.black),
+              actionTextStyle:
+                  IosType.body.copyWith(color: CupertinoColors.black),
               navTitleTextStyle: IosType.headline,
               navLargeTitleTextStyle: IosType.largeTitle,
             ),

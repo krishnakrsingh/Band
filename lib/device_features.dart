@@ -13,12 +13,14 @@
 /// callers write the returned frames over the BLE link they already own.
 library;
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/cupertino.dart';
 
 import 'call_control.dart';
 import 'band_actions.dart';
+import 'band_taps.dart';
 import 'protocol.dart';
 import 'store.dart';
 import 'theme.dart';
@@ -461,6 +463,7 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
     super.initState();
     _hrInterval = widget.store.hrIntervalMin.toDouble();
     _control = widget.control ?? DeviceControl();
+    unawaited(widget.store.loadActionApps());
   }
 
   Future<void> _send(Uint8List frame, String label) async {
@@ -505,6 +508,389 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
     if (confirmed == true && mounted) onConfirm();
   }
 
+  /// Test the call action without waiting for a band burst.
+  Future<void> _testCall(String number) async {
+    final String result = await ActionButtonApi.quickCall(number);
+    if (!mounted) return;
+    widget.store.showMessage(switch (result) {
+      'called' => 'Call sent to $number',
+      'dialer' => 'Dialer opened for $number — tap call to place it',
+      'no-number' => 'Enter a number first',
+      _ => 'Call failed on this phone',
+    });
+  }
+
+  String _windowLabel() =>
+      '${(widget.store.tapWindowMs / 1000).toStringAsFixed(1)} s';
+
+  /// Live explanation of what the phone recognised. It names the burst, the
+  /// press count, the largest gap and the action, so a slow double that split
+  /// into two singles is visible instead of being guessed at.
+  String _tapStatus(AppStore store) {
+    if (store.pendingTapCount > 0) {
+      final int count = store.pendingTapCount;
+      return 'Listening… $count ${count == 1 ? 'press' : 'presses'} so far · '
+          'closes after ${_windowLabel()} of silence';
+    }
+    final TapBurst? burst = store.lastBurst;
+    if (burst == null) {
+      return 'No band press yet. Press the band button once and watch this '
+          'line — it names the burst the phone actually recognised.';
+    }
+    final List<int> gaps = store.lastBurstGapsMs;
+    final int presses = gaps.length + 1;
+    final int maxGap =
+        gaps.isEmpty ? 0 : gaps.reduce((int a, int b) => a > b ? a : b);
+    final TapAction action = store.lastBurstAction ?? TapAction.nothing;
+    final String actionText = action.kind == TapActionKind.nothing
+        ? 'nothing mapped'
+        : store.actionLabel(action);
+    return 'Last: ${burst.label} · $presses '
+        '${presses == 1 ? 'press' : 'presses'}'
+        '${maxGap > 0 ? ' · $maxGap ms max gap' : ''} → $actionText';
+  }
+
+  /// Slider for the burst boundary, with a live readout of real presses.
+  Future<void> _showTapWindowSheet() async {
+    int valueMs = widget.store.tapWindowMs;
+    await showCupertinoModalPopup<void>(
+      context: context,
+      builder: (BuildContext outer) => StatefulBuilder(
+        builder: (BuildContext ctx, StateSetter setSheet) => Container(
+          height: 360,
+          color: IosColor.background(ctx),
+          child: Column(
+            children: <Widget>[
+              _actionSheetHeader(ctx, 'Tap window'),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: IosSpace.md),
+                child: Text(
+                  'How long the phone waits for another press before it '
+                  'decides single, double or triple. Longer catches slower '
+                  'taps and makes single-tap actions wait longer.',
+                  style: IosType.footnote
+                      .copyWith(color: IosColor.secondary(ctx)),
+                ),
+              ),
+              const SizedBox(height: IosSpace.sm),
+              Text('${(valueMs / 1000).toStringAsFixed(1)} s',
+                  style: IosType.title2),
+              CupertinoSlider(
+                value: valueMs.toDouble(),
+                min: 400,
+                max: 2000,
+                divisions: 16,
+                onChanged: (double v) =>
+                    setSheet(() => valueMs = (v / 100).round() * 100),
+                onChangeEnd: (double v) =>
+                    widget.store.setTapWindowMs((v / 100).round() * 100),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: IosSpace.md),
+                child: Text(
+                  'Press the band button now. The line below updates on every '
+                  'press, so you can see exactly where the boundary falls.',
+                  style: IosType.footnote
+                      .copyWith(color: IosColor.secondary(ctx)),
+                ),
+              ),
+              const SizedBox(height: IosSpace.sm),
+              Expanded(
+                child: AnimatedBuilder(
+                  animation: widget.store,
+                  builder: (BuildContext c, Widget? _) => Padding(
+                    padding: const EdgeInsets.all(IosSpace.md),
+                    child: Text(
+                      _tapStatus(widget.store),
+                      style: IosType.body,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  /// Action picker for one tap burst. Three views share one sheet: the action
+  /// list, the launchable-app list and the emergency-call number form.
+  Future<void> _showActionPicker(TapBurst burst) async {
+    debugPrint('[TAP] picker open burst=${burst.name}');
+    await widget.store.loadActionApps();
+    if (!mounted) return;
+    final TapAction existing = widget.store.tapAction(burst);
+    final TextEditingController number = TextEditingController(
+      text: existing.kind == TapActionKind.quickCall ? existing.argument : '',
+    );
+    int view = 0; // 0 = actions, 1 = apps, 2 = call number
+    final String burstLabel = switch (burst) {
+      TapBurst.single => 'Single tap',
+      TapBurst.double => 'Double tap',
+      TapBurst.triple => 'Triple tap',
+    };
+    try {
+      await showCupertinoModalPopup<void>(
+        context: context,
+        builder: (BuildContext outer) => StatefulBuilder(
+          builder: (BuildContext ctx, StateSetter setSheet) {
+            final TapAction current = widget.store.tapAction(burst);
+            void choose(TapAction action) {
+              debugPrint('[TAP] picker burst=${burst.name} '
+                  'chosen=${action.encode()}');
+              widget.store.setTapAction(burst, action);
+              Navigator.pop(ctx);
+            }
+
+            final List<Widget> body;
+            if (view == 1) {
+              final apps = widget.store.actionApps;
+              body = <Widget>[
+                _actionSheetHeader(ctx, 'Open app',
+                    onBack: () => setSheet(() => view = 0)),
+                Expanded(
+                  child: apps.isEmpty
+                      ? Center(
+                          child: Text('No launchable apps found',
+                              style: IosType.subhead
+                                  .copyWith(color: IosColor.secondary(ctx))),
+                        )
+                      : ListView(
+                          children: <Widget>[
+                            for (final app in apps)
+                              _actionSheetOption(
+                                ctx,
+                                title: app.label,
+                                subtitle: app.package,
+                                selected: current.kind == TapActionKind.openApp &&
+                                    current.argument == app.package,
+                                onTap: () => choose(TapAction(
+                                    TapActionKind.openApp,
+                                    argument: app.package)),
+                              ),
+                          ],
+                        ),
+                ),
+              ];
+            } else if (view == 2) {
+              body = <Widget>[
+                _actionSheetHeader(ctx, 'Emergency call',
+                    onBack: () => setSheet(() => view = 0)),
+                Padding(
+                  padding: const EdgeInsets.all(IosSpace.md),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      Text(
+                        'The number dialled when this burst is recognised. '
+                        'The first save asks for the phone-call permission; '
+                        'without it the dialer opens instead. Use Test call '
+                        'to check it now.',
+                        style: IosType.footnote
+                            .copyWith(color: IosColor.secondary(ctx)),
+                      ),
+                      const SizedBox(height: IosSpace.sm),
+                      CupertinoTextField(
+                        controller: number,
+                        keyboardType: TextInputType.phone,
+                        placeholder: 'Phone number',
+                        padding: const EdgeInsets.all(12),
+                        style: IosType.body,
+                      ),
+                      const SizedBox(height: IosSpace.md),
+                      CupertinoButton.filled(
+                        onPressed: () {
+                          final String raw = number.text.trim();
+                          if (raw.isEmpty) return;
+                          // Ask now so a later burst can place the call
+                          // directly; the dialer remains the fallback.
+                          unawaited(ActionButtonApi.ensureCallPermission());
+                          choose(TapAction(TapActionKind.quickCall,
+                              argument: raw));
+                        },
+                        child: const Text('Save number'),
+                      ),
+                      const SizedBox(height: IosSpace.xs),
+                      CupertinoButton(
+                        onPressed: () {
+                          final String raw = number.text.trim();
+                          if (raw.isEmpty) return;
+                          unawaited(_testCall(raw));
+                        },
+                        child: const Text('Test call'),
+                      ),
+                    ],
+                  ),
+                ),
+              ];
+            } else {
+              body = <Widget>[
+                _actionSheetHeader(ctx, '$burstLabel action'),
+                Expanded(
+                  child: ListView(
+                    children: <Widget>[
+                      _actionSheetOption(
+                        ctx,
+                        title: 'Band default',
+                        subtitle: 'Run the gesture the band sent '
+                            '(camera, heart rate…)',
+                        selected: current.kind == TapActionKind.followBand,
+                        onTap: () => choose(TapAction.followBand),
+                      ),
+                      _actionSheetOption(
+                        ctx,
+                        title: 'Nothing',
+                        selected: current.kind == TapActionKind.nothing,
+                        onTap: () => choose(TapAction.nothing),
+                      ),
+                      _actionSheetOption(
+                        ctx,
+                        title: 'Camera app',
+                        subtitle: 'Open the camera app already on this phone',
+                        selected: current.kind == TapActionKind.camera,
+                        onTap: () => choose(TapAction.camera),
+                      ),
+                      _actionSheetOption(
+                        ctx,
+                        title: 'Manual heart rate',
+                        selected:
+                            current.kind == TapActionKind.manualHeartRate,
+                        onTap: () => choose(TapAction.manualHeartRate),
+                      ),
+                      _actionSheetOption(
+                        ctx,
+                        title: 'Flashlight',
+                        selected: current.kind == TapActionKind.flashlight,
+                        onTap: () => choose(TapAction.flashlight),
+                      ),
+                      _actionSheetOption(
+                        ctx,
+                        title: 'Play / pause media',
+                        selected:
+                            current.kind == TapActionKind.mediaPlayPause,
+                        onTap: () => choose(TapAction.mediaPlayPause),
+                      ),
+                      _actionSheetOption(
+                        ctx,
+                        title: 'Open app…',
+                        subtitle:
+                            current.kind == TapActionKind.openApp
+                                ? widget.store.actionLabel(current)
+                                : 'Pick any installed launcher app',
+                        selected: false,
+                        onTap: () => setSheet(() => view = 1),
+                      ),
+                      _actionSheetOption(
+                        ctx,
+                        title: 'Emergency call…',
+                        subtitle: current.kind == TapActionKind.quickCall
+                            ? current.argument
+                            : 'Call a number you choose',
+                        selected: false,
+                        onTap: () => setSheet(() => view = 2),
+                      ),
+                    ],
+                  ),
+                ),
+              ];
+            }
+
+            return Padding(
+              padding: EdgeInsets.only(
+                  bottom: MediaQuery.of(ctx).viewInsets.bottom),
+              child: Container(
+                height: 440,
+                color: IosColor.background(ctx),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: body,
+                ),
+              ),
+            );
+          },
+        ),
+      );
+    } finally {
+      number.dispose();
+    }
+    // The store emits, but this screen is not an AnimatedBuilder, so refresh
+    // the row value explicitly after a mapping change.
+    if (mounted) setState(() {});
+  }
+
+  Widget _actionSheetHeader(BuildContext ctx, String title,
+          {VoidCallback? onBack}) =>
+      Row(
+        children: <Widget>[
+          CupertinoButton(
+            onPressed: onBack ?? () => Navigator.pop(ctx),
+            child: Text(onBack != null ? 'Back' : 'Done',
+                style: IosType.body.copyWith(color: IosColor.label(ctx))),
+          ),
+          Expanded(
+            child: Text(
+              title,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: IosType.headline.copyWith(color: IosColor.label(ctx)),
+            ),
+          ),
+          const SizedBox(width: 64),
+        ],
+      );
+
+  Widget _actionSheetOption(
+    BuildContext ctx, {
+    required String title,
+    String? subtitle,
+    required bool selected,
+    required VoidCallback onTap,
+  }) =>
+      CupertinoButton(
+        padding: EdgeInsets.zero,
+        onPressed: onTap,
+        child: Container(
+          width: double.infinity,
+          constraints: const BoxConstraints(minHeight: 48),
+          padding:
+              const EdgeInsets.symmetric(horizontal: IosSpace.md, vertical: 8),
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                  color: IosColor.separator(ctx).withOpacity(0.35),
+                  width: 0.5),
+            ),
+          ),
+          child: Row(
+            children: <Widget>[
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text(title,
+                        style:
+                            IosType.body.copyWith(color: IosColor.label(ctx))),
+                    if (subtitle != null)
+                      Text(subtitle,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: IosType.footnote
+                              .copyWith(color: IosColor.secondary(ctx))),
+                  ],
+                ),
+              ),
+              if (selected)
+                const Icon(CupertinoIcons.check_mark,
+                    size: 20, color: CupertinoColors.activeBlue),
+            ],
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     return IosPage(
@@ -537,6 +923,66 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
               value: 'Buzz',
               showChevron: true,
               onTap: () => _send(_control.findBand(), 'Find band'),
+            ),
+          ],
+        ).let(),
+        IosSection(
+          title: 'Action button',
+          children: <Widget>[
+            IosRow(
+              title: 'Single tap',
+              subtitle: 'One press of the band button',
+              value: widget.store
+                  .actionLabel(widget.store.tapAction(TapBurst.single)),
+              showChevron: true,
+              onTap: () => _showActionPicker(TapBurst.single),
+            ),
+            IosRow(
+              title: 'Double tap',
+              subtitle: 'Two presses inside ${_windowLabel()}',
+              value: widget.store
+                  .actionLabel(widget.store.tapAction(TapBurst.double)),
+              showChevron: true,
+              onTap: () => _showActionPicker(TapBurst.double),
+            ),
+            IosRow(
+              title: 'Triple tap',
+              subtitle: 'Three presses inside ${_windowLabel()}',
+              value: widget.store
+                  .actionLabel(widget.store.tapAction(TapBurst.triple)),
+              showChevron: true,
+              onTap: () => _showActionPicker(TapBurst.triple),
+            ),
+            IosRow(
+              title: 'Tap window',
+              subtitle: 'Single tap fires after this much silence',
+              value: _windowLabel(),
+              showChevron: true,
+              onTap: _showTapWindowSheet,
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: IosSpace.xs),
+              child: Text(
+                'The H59 sends a cmd 0x02 frame per press (captured for gaps of '
+                '750 ms+; faster gaps not captured), so the phone measures the '
+                'gap itself. A burst resolves after '
+                '${_windowLabel()} without another press — single tap fires '
+                'only after that wait. Long press and motion gestures are not '
+                'reported by this firmware.',
+                style: IosType.footnote
+                    .copyWith(color: IosColor.secondary(context)),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: IosSpace.sm),
+              child: AnimatedBuilder(
+                animation: widget.store,
+                builder: (BuildContext context, Widget? _) => Text(
+                  _tapStatus(widget.store),
+                  style: IosType.footnote
+                      .copyWith(color: IosColor.secondary(context)),
+                ),
+              ),
             ),
           ],
         ).let(),
@@ -659,29 +1105,58 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
           ],
         ).let(),
         IosSection(
-          title: 'Touch & gestures',
+          title: 'Band firmware button',
           children: <Widget>[
             IosRow(
-              title: 'Gesture action',
-              subtitle: 'appType table is verified; write payload is inferred',
+              title: 'Firmware gesture',
+              subtitle: 'Vendor appType table; write payload is inferred',
               value: _touchLabel(_touchApp),
               showChevron: true,
               onTap: () => showCupertinoModalPopup<void>(
                 context: context,
-                builder: (BuildContext ctx) => SizedBox(
-                  height: 240,
-                  child: CupertinoPicker(
-                    itemExtent: 36,
-                    scrollController:
-                        FixedExtentScrollController(initialItem: _touchApp),
-                    onSelectedItemChanged: (i) => setState(() => _touchApp = i),
-                    children: List<Widget>.generate(
-                        _touchLabels.length,
-                        (i) => Center(
-                              child: Text(_touchLabels[i],
-                                  style: IosType.body
-                                      .copyWith(color: IosColor.label(ctx))),
-                            )),
+                builder: (BuildContext ctx) => Container(
+                  height: 280,
+                  color: IosColor.background(ctx),
+                  child: Column(
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          CupertinoButton(
+                            onPressed: () => Navigator.pop(ctx),
+                            child: Text('Done',
+                                style: IosType.body
+                                    .copyWith(color: IosColor.label(ctx))),
+                          ),
+                          Expanded(
+                            child: Text(
+                              'Firmware gesture',
+                              textAlign: TextAlign.center,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: IosType.headline
+                                  .copyWith(color: IosColor.label(ctx)),
+                            ),
+                          ),
+                          const SizedBox(width: 64),
+                        ],
+                      ),
+                      Expanded(
+                        child: CupertinoPicker(
+                          itemExtent: 36,
+                          scrollController: FixedExtentScrollController(
+                              initialItem: _touchApp),
+                          onSelectedItemChanged: (i) =>
+                              setState(() => _touchApp = i),
+                          children: List<Widget>.generate(
+                              _touchLabels.length,
+                              (i) => Center(
+                                    child: Text(_touchLabels[i],
+                                        style: IosType.body.copyWith(
+                                            color: IosColor.label(ctx))),
+                                  )),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),

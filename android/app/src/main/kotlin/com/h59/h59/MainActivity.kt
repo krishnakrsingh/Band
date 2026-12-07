@@ -1,7 +1,7 @@
 package com.h59.h59
 
 import com.h59.h59.call.CallControlPlugin
-import com.h59.h59.camera.CameraPlugin
+import com.h59.h59.actions.ActionButtonPlugin
 import com.h59.h59.phone.FindPhonePlugin
 import com.h59.h59.push.NotificationPushPlugin
 import io.flutter.embedding.android.FlutterActivity
@@ -20,8 +20,10 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             this,
         )
-        // Ring-triggered phone actions: find phone (ringtone) and camera shutter.
+        // Band-triggered phone actions: find phone (ringtone).
         FindPhonePlugin(this).attach(flutterEngine.dartExecutor.binaryMessenger)
-        CameraPlugin(this).attach(flutterEngine.dartExecutor.binaryMessenger)
+        // Action-button bursts: torch, app launch, phone camera app, media key,
+        // quick call, app list.
+        ActionButtonPlugin(this).attach(flutterEngine.dartExecutor.binaryMessenger)
     }
 }

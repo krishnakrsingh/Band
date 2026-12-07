@@ -10,6 +10,7 @@ import 'models.dart';
 import 'persistence.dart';
 import 'protocol.dart';
 import 'band_actions.dart';
+import 'band_taps.dart';
 
 /// Max retained live (cmd-105) heart-rate samples kept in memory. Real samples
 /// are never fabricated; only the oldest are dropped when this bound is hit.
@@ -31,10 +32,15 @@ class AppStore extends ChangeNotifier {
       {BandSource? source,
       bool demo = true,
       AppPersistence? persistence,
-      CallControlApi? callControl}) {
+      CallControlApi? callControl,
+      Duration? tapWindow}) {
     _source = source;
     _persistence = persistence;
     _callControl = callControl ?? MethodChannelCallControl();
+    final int? windowOverride = tapWindow?.inMilliseconds;
+    _tapWindowMs = windowOverride ??
+        (persistence?.tapWindowMs ?? 1000).clamp(400, 2000);
+    _tapCounter = _newTapCounter();
     if (persistence != null) {
       _stepGoal = persistence.stepGoal;
       _sleepGoalMinutes = persistence.sleepGoalMinutes.clamp(60, 1440);
@@ -49,6 +55,11 @@ class AppStore extends ChangeNotifier {
       _hrIntervalMin = persistence.hrIntervalMin.clamp(1, 60);
       _onboarded = persistence.onboarded;
       _aiOptedIn = persistence.aiOptedIn;
+      final savedTaps = persistence.loadTapActions();
+      for (final TapBurst burst in TapBurst.values) {
+        final String? raw = savedTaps[burst.name];
+        if (raw != null) _tapActions[burst] = TapAction.decode(raw);
+      }
       final cached = persistence.loadHealthData();
       if (cached != null) {
         _vitals = Vitals(
@@ -191,6 +202,35 @@ class AppStore extends ChangeNotifier {
   DateTime? _lastErrorAt;
   DeviceCapabilities? _capabilities;
   String? _boundDeviceId;
+
+  /// Band button burst → phone action. Single tap defaults to the band's own
+  /// gesture behaviour, so the verified on-air camera flow needs no setup.
+  final Map<TapBurst, TapAction> _tapActions = _defaultTapActions();
+  late TapCounter _tapCounter;
+
+  /// Max gap between two presses of one burst, persisted. 1 s by default: a
+  /// 650 ms window split real double taps, and the band sends no count, so the
+  /// user can tune this until their own taps land in one burst.
+  int _tapWindowMs = 1000;
+  int _pendingTapCount = 0;
+  int _lastTapGapMs = 0;
+  final List<int> _pendingGapsMs = <int>[];
+  int? _lastTouchGesture;
+  TapBurst? _lastBurst;
+  List<int> _lastBurstGapsMs = const <int>[];
+  TapAction? _lastBurstAction;
+  DateTime? _lastBurstAt;
+
+  /// Launchable apps, loaded lazily the first time the action picker opens.
+  List<LaunchableApp> _actionApps = const <LaunchableApp>[];
+  bool _actionAppsLoading = false;
+
+  static Map<TapBurst, TapAction> _defaultTapActions() =>
+      <TapBurst, TapAction>{
+        TapBurst.single: TapAction.followBand,
+        TapBurst.double: TapAction.nothing,
+        TapBurst.triple: TapAction.nothing,
+      };
   HrAlertEvent? _activeHrAlert;
   DateTime? _lastHrAlertAt;
   final StreamController<HrAlertEvent> _hrAlertController =
@@ -233,6 +273,49 @@ class AppStore extends ChangeNotifier {
 
   /// Bound remote id (MAC on Android), or null when unbound.
   String? get boundDeviceId => _boundDeviceId;
+
+  /// Mapping for one band-button burst.
+  TapAction tapAction(TapBurst burst) =>
+      _tapActions[burst] ?? TapAction.nothing;
+
+  /// Max gap (ms) between two presses of the same burst.
+  int get tapWindowMs => _tapWindowMs;
+
+  /// Presses counted in the burst that is still waiting for the window.
+  int get pendingTapCount => _pendingTapCount;
+
+  /// Gap (ms) before the most recent press; 0 for the first press of a burst.
+  int get lastTapGapMs => _lastTapGapMs;
+
+  /// Last burst the phone actually recognised, or null before the first one.
+  TapBurst? get lastBurst => _lastBurst;
+  List<int> get lastBurstGapsMs => _lastBurstGapsMs;
+  TapAction? get lastBurstAction => _lastBurstAction;
+  DateTime? get lastBurstAt => _lastBurstAt;
+
+  TapCounter _newTapCounter() => TapCounter(
+        onBurst: _onTapBurst,
+        onTap: _onTapHeard,
+        window: Duration(milliseconds: _tapWindowMs),
+      );
+
+  /// One press was counted: keep the live UI and the calibration log honest.
+  void _onTapHeard(int count, int gapMs) {
+    _pendingTapCount = count;
+    _lastTapGapMs = gapMs;
+    if (count == 1) {
+      _pendingGapsMs.clear();
+    } else {
+      _pendingGapsMs.add(gapMs);
+    }
+    debugPrint('[TAP] press=$count gap=${gapMs}ms '
+        'window=${_tapWindowMs}ms');
+    if (_haptics && !_quietHours) HapticFeedback.selectionClick();
+    _emit();
+  }
+
+  /// Apps available for the `openApp` action (empty until loaded).
+  List<LaunchableApp> get actionApps => _actionApps;
 
   int get hrLow => _hrLow;
   int get hrHigh => _hrHigh;
@@ -331,11 +414,27 @@ class AppStore extends ChangeNotifier {
         }
       }));
     }
+    // The band's button press arrives as cmd 0x02 action 1 on the NUS channel.
+    // On-air capture produced one such frame per press for gaps of 750 ms and
+    // 988 ms; faster gaps were not captured, so if the firmware itself debounces
+    // very fast taps the app cannot recover them from this channel alone. The
+    // 0x73 type-40 "touch" frame is only a mirror of a press on the bulk
+    // channel: it updates the gesture label and never the count, so counting
+    // both would double every press and any same-channel time dedupe would
+    // merge genuinely rapid taps into one.
     if (reading.touchGesture != null) {
-      unawaited(_handleTouchGesture(reading.touchGesture!));
+      _lastTouchGesture = reading.touchGesture;
     }
     if (reading.cameraAction != null) {
-      unawaited(_handleCameraAction(reading.cameraAction!));
+      final int action = reading.cameraAction!;
+      if (action == CameraAction.intoCameraUi) {
+        _tapCounter.tap(gesture: _lastTouchGesture ?? TouchAppState.camera);
+      } else {
+        // 2 = shoot, 3 = finish from the band's own camera mode. The phone's
+        // camera app owns its shutter now, so there is no in-app page to drive.
+        debugPrint('[CAM] band camera action=$action ignored '
+            '(the phone camera app owns the shutter)');
+      }
     }
     if (reading.capabilities != null) _capabilities = reading.capabilities;
     if (reading.deviceId != null && reading.deviceId!.isNotEmpty) {
@@ -791,24 +890,97 @@ class AppStore extends ChangeNotifier {
     return ok;
   }
 
-  /// True while the in-app camera page is open.
-  bool _cameraOpen = false;
+  Map<String, String> get _appLabels => <String, String>{
+        for (final LaunchableApp app in _actionApps) app.package: app.label,
+      };
 
-  /// Gesture app state (0x73 type 40) → phone action. Only states with a
-  /// real action do something; anything else is reported as what it is.
-  Future<void> _handleTouchGesture(int state) async {
+  /// A burst window closed: run the mapped phone action.
+  void _onTapBurst(TapBurst burst, int? gesture) {
+    final TapAction action = tapAction(burst);
+    final List<int> gaps = List<int>.unmodifiable(_pendingGapsMs);
+    _lastBurst = burst;
+    _lastBurstGapsMs = gaps;
+    _lastBurstAction = action;
+    _lastBurstAt = DateTime.now();
+    _pendingTapCount = 0;
+    _pendingGapsMs.clear();
+    debugPrint('[TAP] burst=${burst.name} presses=${gaps.length + 1} '
+        'gaps=${gaps.join(',')}ms action=${action.encode()}');
+    _emit();
+    unawaited(_runTapAction(action, burst, gesture));
+  }
+
+  Future<void> _runTapAction(
+      TapAction action, TapBurst burst, int? gesture) async {
+    switch (action.kind) {
+      case TapActionKind.followBand:
+        await _handleTouchGesture(gesture ?? TouchAppState.camera, burst);
+        return;
+      case TapActionKind.nothing:
+        if (_quietHours) return;
+        _setToast('${burst.label} → nothing mapped');
+        _emit();
+        return;
+      case TapActionKind.camera:
+        await _openCamera(burst);
+        return;
+      case TapActionKind.manualHeartRate:
+        await _measureFromBand(burst);
+        return;
+      case TapActionKind.flashlight:
+        final bool? on = await ActionButtonApi.toggleFlashlight();
+        if (_quietHours) return;
+        _setToast(on == null
+            ? '${burst.label} → flashlight unavailable on this phone'
+            : '${burst.label} → flashlight ${on ? 'on' : 'off'}');
+        _emit();
+        return;
+      case TapActionKind.mediaPlayPause:
+        final bool ok = await ActionButtonApi.mediaPlayPause();
+        if (_quietHours) return;
+        _setToast(ok
+            ? '${burst.label} → play/pause sent'
+            : '${burst.label} → media control unavailable');
+        _emit();
+        return;
+      case TapActionKind.openApp:
+        final bool ok = await ActionButtonApi.openApp(action.argument);
+        if (_quietHours) return;
+        _setToast(ok
+            ? '${burst.label} → opening ${action.label(_appLabels)}'
+            : '${burst.label} → ${action.label(_appLabels)} is not installed');
+        _emit();
+        return;
+      case TapActionKind.quickCall:
+        final String result = await ActionButtonApi.quickCall(action.argument);
+        if (_quietHours) return;
+        _setToast(switch (result) {
+          'called' => '${burst.label} → calling ${action.argument}',
+          'dialer' => '${burst.label} → dialer opened for ${action.argument}',
+          'no-number' => '${burst.label} → no number saved for this action',
+          _ => '${burst.label} → call failed',
+        });
+        _emit();
+        return;
+    }
+  }
+
+  /// Gesture app state (0x73 type 40) → phone action. Reached through the
+  /// "Band default" mapping, so an explicit user mapping always wins.
+  Future<void> _handleTouchGesture(int state, TapBurst burst) async {
     if (state == TouchAppState.camera) {
-      await _openCamera();
+      await _openCamera(burst);
       return;
     }
     if (state == TouchAppState.manualHeartRate) {
-      await _measureFromRing();
+      await _measureFromBand(burst);
       return;
     }
     // Call gestures already run through cmd 0x11 / the type-6 path.
     if (state == TouchAppState.answerCall) return;
     if (!_quietHours) {
-      _setToast('Gesture: ${_touchStateLabel(state)}');
+      _setToast('${burst.label} → ${_touchStateLabel(state)}');
+      _emit();
     }
   }
 
@@ -827,59 +999,33 @@ class AppStore extends ChangeNotifier {
         _ => 'state $state',
       };
 
-  /// Opens the native camera page (preview + capture) and tells the band we
-  /// are in camera mode. Does nothing if it is already open.
-  Future<void> _openCamera() async {
-    if (_cameraOpen) return;
-    _cameraOpen = true;
-    final ok = await CameraApi.open();
-    if (!ok) {
-      _cameraOpen = false;
-      _fail('Camera is not available on this phone');
-      return;
-    }
-    if (_connected) {
-      unawaited(sendRaw(buildCameraActionPacket(CameraAction.enter)));
-    }
+  /// Opens the phone's own camera app. The band gesture is only a launcher
+  /// now: the system camera owns preview, shutter and gallery.
+  Future<void> _openCamera(TapBurst burst) async {
+    final bool ok = await ActionButtonApi.openCamera();
+    if (!ok) _fail('${burst.label} → no camera app found on this phone');
   }
 
-  /// Band→phone camera actions (cmd 0x02): open, shoot, close.
-  Future<void> _handleCameraAction(int action) async {
-    if (action == CameraAction.intoCameraUi) {
-      await _openCamera();
-      return;
-    }
-    if (action == CameraAction.takePhoto) {
-      if (!_cameraOpen) return;
-      final ok = await CameraApi.capture();
-      if (!ok && !_quietHours) _setToast('Photo not taken');
-      return;
-    }
-    if (action == CameraAction.finish) {
-      if (!_cameraOpen) return;
-      _cameraOpen = false;
-      await CameraApi.finish();
-      if (_connected) {
-        unawaited(sendRaw(buildCameraActionPacket(CameraAction.exit)));
-      }
-    }
-  }
-
-  /// Manual heart-rate gesture: one spot measurement, reported honestly.
-  Future<void> _measureFromRing() async {
+  /// Manual heart-rate action: one spot measurement, reported honestly.
+  Future<void> _measureFromBand(TapBurst burst) async {
     if (!_connected) {
       if (!_quietHours) {
-        _setToast('Gesture: connect the band to measure heart rate');
+        _setToast('${burst.label} → connect the band to measure heart rate');
+        _emit();
       }
       return;
     }
-    if (!_quietHours) _setToast('Gesture: measuring heart rate…');
+    if (!_quietHours) {
+      _setToast('${burst.label} → measuring heart rate…');
+      _emit();
+    }
     final reading = await measure(OpenH59Rt.heartRate);
     final bpm = reading.heartRate;
     if (_quietHours) return;
     _setToast(bpm != null && bpm > 0
-        ? 'Gesture: heart rate $bpm bpm'
-        : 'Gesture: no heart rate received');
+        ? '${burst.label} → heart rate $bpm bpm'
+        : '${burst.label} → no heart rate received');
+    _emit();
   }
 
   /// "Delete all data on this phone": wipes every persisted blob (settings,
@@ -910,6 +1056,11 @@ class AppStore extends ChangeNotifier {
     _quietHours = p?.quietHours ?? false;
     _onboarded = p?.onboarded ?? false;
     _aiOptedIn = p?.aiOptedIn ?? false;
+    _tapActions
+      ..clear()
+      ..addAll(_defaultTapActions());
+    _actionApps = const <LaunchableApp>[];
+    _tapCounter.cancel();
     _boundDeviceId = null;
     _source?.preferredDeviceId = null; // wiped binding must not auto-reconnect
     _capabilities = null;
@@ -1101,12 +1252,53 @@ class AppStore extends ChangeNotifier {
     _emit();
   }
 
+  /// Persist one burst → action mapping.
+  void setTapAction(TapBurst burst, TapAction action) {
+    _tapActions[burst] = action;
+    _persistence?.saveTapActions(<String, String>{
+      for (final MapEntry<TapBurst, TapAction> entry in _tapActions.entries)
+        entry.key.name: entry.value.encode(),
+    });
+    _emit();
+  }
+
+  /// Change the burst window. Anything still waiting is dropped: it was
+  /// measured against the old boundary, so resolving it under the new one
+  /// would be a guess.
+  void setTapWindowMs(int milliseconds) {
+    final int next = milliseconds.clamp(400, 2000);
+    if (next == _tapWindowMs) return;
+    _tapWindowMs = next;
+    _tapCounter.dispose();
+    _tapCounter = _newTapCounter();
+    _pendingTapCount = 0;
+    _pendingGapsMs.clear();
+    _persistence?.saveTapWindowMs(next);
+    debugPrint('[TAP] window=${next}ms');
+    _emit();
+  }
+
+  /// Load the launchable-app list once (or force a refresh). Never throws:
+  /// an unavailable plugin yields an empty list.
+  Future<void> loadActionApps({bool force = false}) async {
+    if (_actionAppsLoading) return;
+    if (_actionApps.isNotEmpty && !force) return;
+    _actionAppsLoading = true;
+    _actionApps = await ActionButtonApi.launchableApps();
+    _actionAppsLoading = false;
+    _emit();
+  }
+
+  /// Label for an action, using the loaded app names when available.
+  String actionLabel(TapAction action) => action.label(_appLabels);
+
   @override
   void dispose() {
     _ticker?.cancel();
     _persistTimer?.cancel();
     _syncTimer?.cancel();
     _toastTimer?.cancel();
+    _tapCounter.dispose();
     _statusSub?.cancel();
     _readingSub?.cancel();
     _hrAlertController.close();

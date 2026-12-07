@@ -1066,10 +1066,20 @@ class BleBandSource implements BandSource {
     } catch (_) {}
   }
 
+  /// Hex of the payload bytes (type excluded, checksum excluded) so unknown
+  /// band events can be decoded from a logcat capture instead of guessed.
+  static String _notifyPayloadHex(Uint8List f) {
+    if (f.length < 3) return '';
+    final end = f.length > 2 ? (f.length >= 16 ? 15 : f.length) : 2;
+    return f
+        .sublist(2, end)
+        .map((int b) => b.toRadixString(16).padLeft(2, '0'))
+        .join(' ');
+  }
+
   /// Label for band-side alert/reminder events (0x73 types 49/58/50/51).
   /// Data-report types return null — they flow through typed fields instead.
-  static String? _notifyLabel(DeviceNotifyEvent ev) {
-    if (ev.isHrAlertHigh) {
+  static String? _notifyLabel(DeviceNotifyEvent ev) {    if (ev.isHrAlertHigh) {
       return 'Band alert: high heart rate ${ev.hrAlertBpm} bpm';
     }
     if (ev.isHrAlertLow) {
@@ -1140,7 +1150,8 @@ class BleBandSource implements BandSource {
           _readings.add(BandReading(touchGesture: gesture));
         }
         debugPrint('[BLE] 0x73 notify type=${ev.type}'
-            '${label != null ? ' — $label' : ''}');
+            '${label != null ? ' — $label' : ''}'
+            ' payload=${_notifyPayloadHex(f)}');
       }
       return;
     }
@@ -1158,8 +1169,10 @@ class BleBandSource implements BandSource {
       return;
     }
 
-    // Camera page events (cmd 0x02, band→phone `CameraNotifyRsp`):
-    // 1 = into camera UI, 2 = take photo, 3 = finish.
+    // Band camera action frames (cmd 0x02, band→phone `CameraNotifyRsp`):
+    // 1 = the button was pressed while the camera gesture is active,
+    // 2 = shoot, 3 = finish. The phone camera app owns the shutter now, so the
+    // store only counts action 1 and ignores 2/3.
     if (cmd == 0x02) {
       final action = parseCameraNotifyAction(f);
       if (action != null && action >= CameraAction.intoCameraUi && action <= CameraAction.finish) {

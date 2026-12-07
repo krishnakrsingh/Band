@@ -4,14 +4,14 @@
 
 ```powershell
 flutter analyze --no-pub     # No issues found!
-flutter test --no-pub        # 190 tests, All tests passed!
+flutter test --no-pub        # 207 tests, All tests passed!
 ```
 
 Both commands were run after the slop-audit removal phases (watch/display stack,
 GPS run, Health Connect, file transfer, duplicate device screen, push rewire,
-Data merge, Vitals capability gating). The test count is **190 tests across
-27 files**; the exact count is emitted by `flutter test --no-pub` and changes as
-tests are added/removed.
+Data merge, Vitals capability gating) and after the action-button / phone-camera
+change. The test count is **207 tests across 29 files**; the exact count is
+emitted by `flutter test --no-pub` and changes as tests are added/removed.
 
 `--no-pub` avoids a network fetch; dependencies are pinned in `pubspec.lock`.
 
@@ -28,7 +28,8 @@ tests are added/removed.
 | `data_screen_test.dart` | The single Data screen: sync hero, retention, and merged export/import rows. |
 | `persisted_ai_consent_test.dart` | AI opt-in consent survives a restart and defaults to off. |
 | `band_push_bridge_test.dart` | Only a push category byte is ever sent, only when the native event says buzz; no category → nothing; the 0x72 frame carries the type byte alone. |
-| `band_actions_test.dart` | Band events: find-phone on/off, touch-gesture kind + app state, camera realtime, cmd 0x02 camera actions and control frames; store dispatch to the native find-phone/camera channels; manual-HR gesture measures once and only while connected. |
+| `band_actions_test.dart` | Band events: find-phone on/off, touch-gesture kind + app state, camera realtime, cmd 0x02 camera action decode; action-1 bursts open the phone camera app while actions 2/3 are ignored; store dispatch to the native find-phone/action-button channels; quick call; manual-HR gesture measures once and only while connected. |
+| `band_taps_test.dart` | Action-button burst counting: single/double/triple, >3 = triple, window boundary, two decode paths count one press, per-press count/gap, action encode/decode and labels. |
 | `push_rules_test.dart` | Band-alerts rules screen: master switch, notification-access row and one switch per category through the injectable gateway. |
 | `device_notify_test.dart` | DEVICE_NOTIFY (0x73) decode from captured frames; store toast / quiet-hours behaviour. |
 | `call_control_test.dart` | Band call control: cmd 0x11 action mapping, 0x73 type 6 gesture, `BleBandSource` routing, store → `CallControlApi` with honest toasts. |

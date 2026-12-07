@@ -9,15 +9,27 @@ Make every user flow of the app work end-to-end with the best UX, verified on th
 phone (`RZGL325K28P`) + band (`H59_BA06`), with **strict honesty**: no fabricated data,
 real command output as evidence, unverified items explicitly labeled. The H59 is a
 **screenless band** (no display, speaker, camera, ECG or GPS), so watch-only features
-are deliberately not built. The user is currently **NOT connecting the phone** —
-verify on VM (analyze/tests/build); on-air checks wait for the phone to be re-plugged.
+are deliberately not built. On-air checks need the phone connected; stop
+`com.qcwireless.qcwatch` first because the band is single-central. Without the phone,
+verify on VM (analyze/tests/build).
 
 ## Current state (7 Dec 2026) — all green
 ```
 flutter analyze --no-pub   → No issues found!
-flutter test --no-pub      → 190 tests, All tests passed!  (27 files in test/)
+flutter test --no-pub      → 207 tests, All tests passed!  (29 files in test/)
 flutter build apk --debug --no-pub → √ Built build\app\outputs\flutter-apk\app-debug.apk
 ```
+**Local build environment caveat (8 Dec 2026).** This machine's Android NDK installs
+are damaged: `ndk\27.0.12077973\build\cmake\` is missing every packaged support file
+(`abis.cmake`, `platforms.cmake`, `flags.cmake`, `hooks/*`), which made AGP's empty
+native-plugin CMake stub fail with `CMAKE_C_COMPILER not set, after EnableLanguage`.
+Builds work again only because a hand-written, machine-local
+`…\ndk\27.0.12077973\build\cmake\android.toolchain.cmake` now just seeds
+`CMAKE_ANDROID_ARCH_ABI` / `CMAKE_ANDROID_NDK` and lets CMake's built-in Android
+support pick the NDK clang wrappers. That file is **outside the repo** and is not a
+real NDK toolchain — reinstall the NDK (SDK Manager) to get the vendor files back
+before trusting native builds on another machine.
+
 Docs: `docs/TEST_PLAN.md` (counts), `docs/REALNESS.md` (verified vs unverified list —
 read this before claiming anything), `docs/RE_H59_PROTOCOL.md` (wire protocol RE notes),
 `docs/evidence/h59_onair_2026-12-06.md` (on-air logcat proof).
@@ -30,7 +42,7 @@ kept analyze/tests/build green after each phase:
    the ECG stack, and permission rows that said "not implemented".
 2. Duplicate `DeviceSettingsScreen` (a second "Device" page with local-only toggles);
    `DeviceControlScreen` already sends the real frames.
-3. Watch/display stack: brightness, 24-hour clock, camera page, music control,
+3. Watch/display stack: brightness, 24-hour clock, music control,
    weather + contacts sync, watchface and OTA managers, and native `DfuPlugin` /
    `WatchfacePlugin`.
 4. Phone-GPS run subsystem (Dart screen + `GpsForegroundService` + manifest entries).
@@ -46,18 +58,28 @@ Not removed (kept on purpose): the Gemini AI feature, the 176-sport catalog, ala
 call answer/reject, sport-plus history, naps, push rules.
 
 Band-side actions added after the audit: find-my-phone (0x73 type 62 → native
-ringtone + vibration), camera shutter (gesture appType 5 + cmd 0x02 → in-app
-camera page), manual heart rate (gesture appType 8 → one spot measurement), and
-gesture handling (0x73 type 40) with a named touch-config picker. Tests:
-`test/band_actions_test.dart`. Device control has a **Phone alerts → Test
+ringtone + vibration), the action button (presses are counted per cmd 0x02
+action-1 frame — separate frames were captured for gaps of 750 ms and 988 ms,
+faster gaps not captured; single/double/triple tap → band default, phone
+camera app, flashlight, play/pause, installed app, quick call; tap window
+0.4–2.0 s, default 1.0 s), manual heart rate (gesture appType 8
+→ one spot measurement), and gesture handling (0x73 type 40) with a named
+touch-config picker. The camera action now launches the phone's own camera app;
+the in-app camera page (`CameraCaptureActivity`, `com.h59.h59/camera`, CAMERA
+permission) was removed on 7 Dec at the user's request. Tests:
+`test/band_taps_test.dart`, `test/band_actions_test.dart`,
+`test/devicectl_picker_test.dart`. Device control has a **Phone alerts → Test
 find-phone alert** row so the alert can be checked without the band.
 
 Verified on the phone (07 Dec, `docs/evidence/h59_onair_2026-12-07_band_actions.md`):
-camera page opened and wrote a real 4080×3060 JPEG to `Pictures/H59`; find-phone
-played a real audio track and stopped on the second tap. Everything that the
-band has to *initiate* is still unverified.
+a single band press drove the mapped flashlight
+(`[TAP] burst=single … action=flashlight`, `H59ActionButton: torch=true`); earlier
+the now-removed in-app camera page wrote a real 4080×3060 JPEG to
+`Pictures/H59`; find-phone played a real audio track. The phone-camera-app launch
+is unit-tested but not yet verified on air. Everything that the band has to
+*initiate* (type 40 gestures, type 62 find-phone) is still unverified.
 
-Current size: `lib/` 16 files / ~14.4k Dart lines; native Kotlin 13 files / ~690 lines.
+Current size: `lib/` 18 files / ~14.5k Dart lines; native Kotlin 15 files / ~917 lines.
 
 ## Architecture in one paragraph
 - `lib/protocol.dart` — pure wire protocol: 16-byte NUS frames (CRC8 = sum(b[0..14])&0xFF

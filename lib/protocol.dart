@@ -199,7 +199,9 @@ class CameraAction {
   static const int takePhoto = 2;
   static const int finish = 3;
 
-  // Phone→band direction (what our app writes).
+  // Phone→band direction, recovered from the vendor AAR. The app no longer
+  // writes these: the phone camera app owns preview and shutter, so there is
+  // no in-app camera session to enter, keep awake or exit.
   static const int enter = 4;
   static const int keepAwake = 5;
   static const int exit = 6;
@@ -213,7 +215,8 @@ int? parseCameraNotifyAction(Uint8List f) {
   return action == 0 ? null : action;
 }
 
-/// Camera page control frame the phone writes to the band (cmd 0x02).
+/// Recovered cmd 0x02 control frame. Kept for the golden-frame protocol test;
+/// the app itself no longer writes it now that it opens the phone camera app.
 Uint8List buildCameraActionPacket(int action) =>
     makeH59Packet(0x02, <int>[action & 0xFF]);
 

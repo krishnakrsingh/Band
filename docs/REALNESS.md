@@ -3,43 +3,56 @@
 Full vendor decompile + gap analysis: [DECOMPILE_QWATCH_APP.md](DECOMPILE_QWATCH_APP.md)
 (evidence in `docs/evidence/qcwatch/`).
 
-This documents the tested "everything absolutely real" pass. It does **not**
-claim hardware verification; on-wrist behavior is not verifiable in this
-environment. `flutter test --no-pub` → **190 passed**; `flutter analyze
---no-pub` → **no issues** (7 Dec 2026). Additive, no schema destructive changes.
+This documents the tested "everything absolutely real" pass. It separates what
+was verified on the real phone/band from what is still unverified.
+`flutter test --no-pub` → **207 passed**; `flutter analyze --no-pub` → **no
+issues** (7 Dec 2026). Additive, no schema destructive changes.
 
-## 07 Dec 2026 — band-side actions added
+## 07 Dec 2026 — action button, tap window, phone camera app
 
-Four vendor events the app used to ignore are now handled. All are decoded from
-`DeviceNotifyRsp` (types 62 find phone, 40 touch gesture, 38 camera realtime)
-and `CameraNotifyRsp` (cmd 0x02 band→phone actions 1/2/3):
+The band button is now a configurable action button. The H59 sends exactly one
+frame per physical press (60 s on-air capture: 11 frames, all cmd 0x02 action 1),
+so the phone counts presses itself and runs a user-mapped action per burst.
 
-- **Find my phone** (0x73 type 62, payload 1 = start ringing / 0 = stop): native
-  `FindPhonePlugin` plays the alarm ringtone and vibrates, with a 60 s safety
-  timeout and an explicit stop event. Band-triggered: on-air trigger not yet
-  observed.
-- **Camera shutter** (gesture appType 5 and cmd 0x02): opens our own camera
-  page (`CameraCaptureActivity`, framework camera, always-visible preview),
-  shoots on action 2, closes on action 3; the phone answers the band with
-  cmd 0x02 actions 4 (enter) / 6 (exit). No silent capture is possible.
-- **Manual heart rate** (gesture appType 8): one spot HR measurement through
-  the existing `measure` path, reported as a toast with the real bpm or an
-  honest "no heart rate received".
-- **Gesture switch** (0x73 type 40): the reported app state drives the actions
-  above; the Device control screen's touch picker now uses the vendor gesture
-  names and can write the band's gesture config.
+- **Mappings**: single/double/triple tap → band default, nothing, camera app,
+  manual heart rate, flashlight, play/pause, launch an installed app, or call a
+  saved number. Stored in settings and editable in Device control → Action
+  button. Single tap defaults to the band's own gesture (the verified camera
+  flow); multi-tap defaults to nothing; the emergency call is never a default.
+- **Tap window**: the burst boundary is configurable 0.4–2.0 s (default 1.0 s)
+  and persisted. Presses are counted per cmd-0x02 action-1 frame — on-air gaps
+  of 750 ms and 988 ms each produced a separate frame — while the 0x73 type-40
+  "touch" frame is only a mirror of the same press on the bulk channel, used for
+  the gesture label and never for the count, so rapid taps are not merged and
+  not doubled. **Honest limit:** gaps faster than 750 ms were not captured; if
+  the firmware itself debounces those into one frame, no phone-side window can
+  split them again. The phone logs every press (`[TAP] press=N gap=…ms`), names
+  the recognised burst in a toast, and shows the last burst, press count,
+  largest gap and action in Device control. A single tap fires only after the
+  window closes; that delay is unavoidable without a count from the firmware.
+- **Camera**: the in-app camera page, its `CameraCaptureActivity`, the
+  `com.h59.h59/camera` channel and the CAMERA permission were **removed**. The
+  camera action now launches the phone's own camera app (still-image intent,
+  fallback camera category). The app no longer writes cmd 0x02 actions 4/6 and
+  ignores band actions 2/3: the system camera owns preview and shutter, so
+  remote shutter from the band is **not supported**.
+- **Manual heart rate** (gesture appType 8) and **find phone** (type 62) are
+  unchanged.
+- **Still not supported**: long press and IMU/motion gestures. The capture
+  showed no distinct long-press frame and no motion frames, so none are offered.
 
-Wire layouts are from the vendor AAR constants/classes. Tests:
-`test/band_actions_test.dart` (decode, camera frames, store dispatch). On-air
-gesture verification still needs the band to send the events.
+Tests: `test/band_taps_test.dart` (burst counting, dedupe, window, gaps) and
+`test/band_actions_test.dart` (mapping dispatch, camera-app launch, quick call).
 
-Verified on air 07 Dec 2026 (evidence `docs/evidence/h59_onair_2026-12-07_band_actions.md`):
-the camera page opened on the phone and saved a real 4080×3060 JPEG into
-`Pictures/H59` (page was briefly re-exported to launch it from adb, then reverted),
-and the find-phone path played a real audio track (audio_flinger: 1 active track)
-and released it on stop. Band-initiated gestures (type 40), band find-phone
-(type 62) and cmd 0x02 actions are **still unverified** — they need the band to
-send them; nothing here fakes that.
+Verified on air earlier on 07 Dec (evidence
+`docs/evidence/h59_onair_2026-12-07_band_actions.md`): the **now-removed**
+in-app camera page opened and wrote a real 4080×3060 JPEG to `Pictures/H59`, and
+find-phone played a real audio track and released it. A single band press was
+later observed driving the mapped flashlight action
+(`[TAP] burst=single … action=flashlight`, `H59ActionButton: torch=true`).
+The phone-camera-app launch itself is built and unit-tested but **not yet
+verified on air**; band-initiated type 40 gestures and type 62 find-phone remain
+unobserved.
 
 ## 07 Dec 2026 — slop audit removals (supersedes later claims)
 
@@ -47,9 +60,9 @@ The H59 is a screenless band, so watch-only and generic-phone features were
 removed rather than kept as dead UI. Sections below that describe them are
 historical. Removed, each phase green (analyze / tests / APK build):
 
-- **Watch/display stack**: brightness, 24-hour clock, camera page, music
-  control, weather + contacts sync, watchface manager and OTA/DFU manager
-  (Dart and native `DfuPlugin`/`WatchfacePlugin`).
+- **Watch/display stack**: brightness, 24-hour clock, music control, weather +
+  contacts sync, watchface manager and OTA/DFU manager (Dart and native
+  `DfuPlugin`/`WatchfacePlugin`).
 - **ECG** (`lib/ecg.dart`, Vitals entry), **phone-GPS run tracking**
   (`lib/gps_tracking.dart`, `GpsForegroundService`), **Health Connect export**
   (Dart API + native plugin + dependency), **band file transfer**
