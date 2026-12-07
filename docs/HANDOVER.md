@@ -15,7 +15,7 @@ verify on VM (analyze/tests/build); on-air checks wait for the phone to be re-pl
 ## Current state (7 Dec 2026) — all green
 ```
 flutter analyze --no-pub   → No issues found!
-flutter test --no-pub      → 180 tests, All tests passed!  (26 files in test/)
+flutter test --no-pub      → 190 tests, All tests passed!  (27 files in test/)
 flutter build apk --debug --no-pub → √ Built build\app\outputs\flutter-apk\app-debug.apk
 ```
 Docs: `docs/TEST_PLAN.md` (counts), `docs/REALNESS.md` (verified vs unverified list —
@@ -44,6 +44,12 @@ kept analyze/tests/build green after each phase:
 
 Not removed (kept on purpose): the Gemini AI feature, the 176-sport catalog, alarms,
 call answer/reject, sport-plus history, naps, push rules.
+
+Ring-side actions added after the audit: find-my-phone (0x73 type 62 → native
+ringtone + vibration), camera shutter (gesture appType 5 + cmd 0x02 → in-app
+camera page), manual heart rate (gesture appType 8 → one spot measurement), and
+gesture handling (0x73 type 40) with a named touch-config picker. Tests:
+`test/ring_actions_test.dart`.
 
 Current size: `lib/` 16 files / ~14.4k Dart lines; native Kotlin 13 files / ~690 lines.
 

@@ -132,6 +132,24 @@ class DeviceNotifyEvent {
   /// .TOUCH_GESTURE_STATE_ANSWER_CALL`). Routed to phone call control.
   bool get isAnswerCallGesture => type == 6;
 
+  /// Type 40 (0x28) — ring touch gesture. frame[2] = gesture kind
+  /// (0 = touch, 1 = gesture), frame[3] = app state, using the vendor
+  /// `TouchApp` codes (1 music, 5 camera, 6 answer call, 8 manual heart rate,
+  /// 9 touch report …). Layout per `DeviceNotifyRsp` aa/bb fields.
+  bool get isTouchGesture => type == 40;
+  int? get gestureKind => isTouchGesture ? _b(2) : null;
+  int? get gestureState => isTouchGesture ? _b(3) : null;
+
+  /// Type 62 (0x3E) — the ring asks the phone to ring or stop
+  /// (`FindPhoneRsp`: payload[0] = 1 start, 0 stop).
+  bool get isFindPhone => type == 62;
+  bool? get findPhoneOn => isFindPhone ? _b(2) != 0 : null;
+
+  /// Type 38 (0x26) — camera realtime control: frame[2] =
+  /// 0 preview / 1 result (`CAMERA_REALTIME_CONTROL_*`).
+  bool get isCameraRealtime => type == 38;
+  int? get cameraRealtimeAction => isCameraRealtime ? _b(2) : null;
+
   /// Type 50 — drink-water reminder fired on the band.
   bool get isDrinkReminder => type == 50;
 
@@ -147,11 +165,57 @@ class DeviceNotifyEvent {
       isHrReport ||
       isSpo2Report ||
       isAnswerCallGesture ||
+      isTouchGesture ||
+      isFindPhone ||
+      isCameraRealtime ||
       type == 49 ||
       type == 58 ||
       isDrinkReminder ||
       isSedentaryReminder;
 }
+
+/// App-state codes the ring reports in a touch gesture (vendor `TouchApp`).
+class RingAppState {
+  const RingAppState._();
+
+  static const int close = 0;
+  static const int music = 1;
+  static const int shortVideo = 2;
+  static const int muslimPraise = 3;
+  static const int ebook = 4;
+  static const int camera = 5;
+  static const int answerCall = 6;
+  static const int game = 7;
+  static const int manualHeartRate = 8;
+  static const int touchReport = 9;
+  static const int lover = 10;
+}
+
+/// Band→phone camera actions on cmd 0x02 (`CameraNotifyRsp`).
+class CameraAction {
+  const CameraAction._();
+
+  static const int intoCameraUi = 1;
+  static const int takePhoto = 2;
+  static const int finish = 3;
+
+  // Phone→band direction (what our app writes).
+  static const int enter = 4;
+  static const int keepAwake = 5;
+  static const int exit = 6;
+}
+
+/// Decodes a band→phone camera action (cmd 0x02). Returns null for other
+/// commands or when no action byte is present (0 = no action).
+int? parseCameraNotifyAction(Uint8List f) {
+  if (f.isEmpty || (f[0] & 0x7F) != 0x02 || f.length < 2) return null;
+  final action = f[1];
+  return action == 0 ? null : action;
+}
+
+/// Camera page control frame the phone writes to the band (cmd 0x02).
+Uint8List buildCameraActionPacket(int action) =>
+    makeH59Packet(0x02, <int>[action & 0xFF]);
 
 /// Decodes a cmd 0x73 frame. Returns null for any other cmd or a frame too
 /// short to carry a type byte — never invents an event.

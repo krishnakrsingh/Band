@@ -131,6 +131,9 @@ class BandReading {
     this.workouts,
     this.naps,
     this.callAction,
+    this.findPhone,
+    this.ringGesture,
+    this.cameraAction,
   });
 
   /// Human label for a band-side DEVICE_NOTIFY (0x73) alert/reminder event
@@ -227,6 +230,17 @@ class BandReading {
   /// Call-control request from the band (cmd 0x11 action, or 0x73 touch
   /// gesture type 6). Null = no such event.
   final PhoneCallAction? callAction;
+
+  /// Ring find-phone request (0x73 type 62): true = ring the phone,
+  /// false = stop. Null = no such event.
+  final bool? findPhone;
+
+  /// Ring touch-gesture app state (0x73 type 40, frame[3], vendor `TouchApp`
+  /// codes: 5 camera, 6 answer call, 8 manual heart rate …). Null = none.
+  final int? ringGesture;
+
+  /// Band→phone camera action (cmd 0x02: 1 into UI / 2 take photo / 3 finish).
+  final int? cameraAction;
 }
 
 abstract class BandSource {
@@ -1117,6 +1131,14 @@ class BleBandSource implements BandSource {
         if (ev.isAnswerCallGesture) {
           _readings.add(BandReading(callAction: PhoneCallAction.answer));
         }
+        // Ring-side phone actions: find phone, gesture app state, camera.
+        if (ev.isFindPhone) {
+          _readings.add(BandReading(findPhone: ev.findPhoneOn));
+        }
+        final gesture = ev.gestureState;
+        if (gesture != null) {
+          _readings.add(BandReading(ringGesture: gesture));
+        }
         debugPrint('[BLE] 0x73 notify type=${ev.type}'
             '${label != null ? ' — $label' : ''}');
       }
@@ -1132,6 +1154,17 @@ class BleBandSource implements BandSource {
         final pa = phoneCallAction(action);
         _readings.add(BandReading(callAction: pa));
         debugPrint('[BLE] 0x11 phone notify action=$action -> $pa');
+      }
+      return;
+    }
+
+    // Camera page events (cmd 0x02, band→phone `CameraNotifyRsp`):
+    // 1 = into camera UI, 2 = take photo, 3 = finish.
+    if (cmd == 0x02) {
+      final action = parseCameraNotifyAction(f);
+      if (action != null && action >= CameraAction.intoCameraUi && action <= CameraAction.finish) {
+        _readings.add(BandReading(cameraAction: action));
+        debugPrint('[BLE] 0x02 camera action=$action');
       }
       return;
     }

@@ -9,6 +9,7 @@ import 'call_control.dart';
 import 'models.dart';
 import 'persistence.dart';
 import 'protocol.dart';
+import 'ring_actions.dart';
 
 /// Max retained live (cmd-105) heart-rate samples kept in memory. Real samples
 /// are never fabricated; only the oldest are dropped when this bound is hit.
@@ -320,6 +321,21 @@ class AppStore extends ChangeNotifier {
         if (!_quietHours) _setToast(msg);
         debugPrint('[CALL] $msg');
       }));
+    }
+    // Ring-triggered phone actions (0x73 types 62/40, cmd 0x02 camera).
+    if (reading.findPhone != null) {
+      final on = reading.findPhone!;
+      unawaited((on ? FindPhoneApi.start() : FindPhoneApi.stop()).then((_) {
+        if (!_quietHours) {
+          _setToast(on ? 'Find phone: ringing' : 'Find phone: stopped');
+        }
+      }));
+    }
+    if (reading.ringGesture != null) {
+      unawaited(_handleRingGesture(reading.ringGesture!));
+    }
+    if (reading.cameraAction != null) {
+      unawaited(_handleCameraAction(reading.cameraAction!));
     }
     if (reading.capabilities != null) _capabilities = reading.capabilities;
     if (reading.deviceId != null && reading.deviceId!.isNotEmpty) {
@@ -773,6 +789,97 @@ class AppStore extends ChangeNotifier {
     if (!ok) _fail('Band did not acknowledge the command');
     _emit();
     return ok;
+  }
+
+  /// True while the in-app camera page is open.
+  bool _cameraOpen = false;
+
+  /// Ring gesture app state (0x73 type 40) → phone action. Only states with a
+  /// real action do something; anything else is reported as what it is.
+  Future<void> _handleRingGesture(int state) async {
+    if (state == RingAppState.camera) {
+      await _openCamera();
+      return;
+    }
+    if (state == RingAppState.manualHeartRate) {
+      await _measureFromRing();
+      return;
+    }
+    // Call gestures already run through cmd 0x11 / the type-6 path.
+    if (state == RingAppState.answerCall) return;
+    if (!_quietHours) {
+      _setToast('Ring gesture: ${_ringStateLabel(state)}');
+    }
+  }
+
+  static String _ringStateLabel(int state) => switch (state) {
+        RingAppState.close => 'touch off',
+        RingAppState.music => 'music control',
+        RingAppState.shortVideo => 'short video',
+        RingAppState.muslimPraise => 'tasbih',
+        RingAppState.ebook => 'ebook',
+        RingAppState.camera => 'camera',
+        RingAppState.answerCall => 'call',
+        RingAppState.game => 'game',
+        RingAppState.manualHeartRate => 'manual heart rate',
+        RingAppState.touchReport => 'touch',
+        RingAppState.lover => 'couple',
+        _ => 'state $state',
+      };
+
+  /// Opens the native camera page (preview + capture) and tells the band we
+  /// are in camera mode. Does nothing if it is already open.
+  Future<void> _openCamera() async {
+    if (_cameraOpen) return;
+    _cameraOpen = true;
+    final ok = await CameraApi.open();
+    if (!ok) {
+      _cameraOpen = false;
+      _fail('Camera is not available on this phone');
+      return;
+    }
+    if (_connected) {
+      unawaited(sendRaw(buildCameraActionPacket(CameraAction.enter)));
+    }
+  }
+
+  /// Band→phone camera actions (cmd 0x02): open, shoot, close.
+  Future<void> _handleCameraAction(int action) async {
+    if (action == CameraAction.intoCameraUi) {
+      await _openCamera();
+      return;
+    }
+    if (action == CameraAction.takePhoto) {
+      if (!_cameraOpen) return;
+      final ok = await CameraApi.capture();
+      if (!ok && !_quietHours) _setToast('Photo not taken');
+      return;
+    }
+    if (action == CameraAction.finish) {
+      if (!_cameraOpen) return;
+      _cameraOpen = false;
+      await CameraApi.finish();
+      if (_connected) {
+        unawaited(sendRaw(buildCameraActionPacket(CameraAction.exit)));
+      }
+    }
+  }
+
+  /// Manual heart-rate gesture: one spot measurement, reported honestly.
+  Future<void> _measureFromRing() async {
+    if (!_connected) {
+      if (!_quietHours) {
+        _setToast('Ring gesture: connect the band to measure heart rate');
+      }
+      return;
+    }
+    if (!_quietHours) _setToast('Ring gesture: measuring heart rate…');
+    final reading = await measure(OpenH59Rt.heartRate);
+    final bpm = reading.heartRate;
+    if (_quietHours) return;
+    _setToast(bpm != null && bpm > 0
+        ? 'Ring gesture: heart rate $bpm bpm'
+        : 'Ring gesture: no heart rate received');
   }
 
   /// "Delete all data on this phone": wipes every persisted blob (settings,

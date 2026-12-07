@@ -5,8 +5,33 @@ Full vendor decompile + gap analysis: [DECOMPILE_QWATCH_APP.md](DECOMPILE_QWATCH
 
 This documents the tested "everything absolutely real" pass. It does **not**
 claim hardware verification; on-wrist behavior is not verifiable in this
-environment. `flutter test --no-pub` → **180 passed**; `flutter analyze
+environment. `flutter test --no-pub` → **190 passed**; `flutter analyze
 --no-pub` → **no issues** (7 Dec 2026). Additive, no schema destructive changes.
+
+## 07 Dec 2026 — ring-side actions added
+
+Four vendor events the app used to ignore are now handled. All are decoded from
+`DeviceNotifyRsp` (types 62 find phone, 40 touch gesture, 38 camera realtime)
+and `CameraNotifyRsp` (cmd 0x02 band→phone actions 1/2/3):
+
+- **Find my phone** (0x73 type 62, payload 1 = ring / 0 = stop): native
+  `FindPhonePlugin` plays the alarm ringtone and vibrates, with a 60 s safety
+  timeout and an explicit stop event. Ring-triggered: on-air trigger not yet
+  observed.
+- **Camera shutter** (gesture appType 5 and cmd 0x02): opens our own camera
+  page (`CameraCaptureActivity`, framework camera, always-visible preview),
+  shoots on action 2, closes on action 3; the phone answers the band with
+  cmd 0x02 actions 4 (enter) / 6 (exit). No silent capture is possible.
+- **Manual heart rate** (gesture appType 8): one spot HR measurement through
+  the existing `measure` path, reported as a toast with the real bpm or an
+  honest "no heart rate received".
+- **Gesture switch** (0x73 type 40): the reported app state drives the actions
+  above; the Device control screen's touch picker now uses the vendor gesture
+  names and can write the ring's gesture config.
+
+Wire layouts are from the vendor AAR constants/classes. Tests:
+`test/ring_actions_test.dart` (decode, camera frames, store dispatch). On-air
+gesture verification still needs the ring to send the events.
 
 ## 07 Dec 2026 — slop audit removals (supersedes later claims)
 

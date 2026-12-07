@@ -430,6 +430,26 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
   double _hrInterval = 10;
   double _sitInterval = 60;
   int _touchApp = TouchApp.touchEventReport;
+
+  /// Vendor `TouchApp` names in appType order.
+  static const List<String> _touchLabels = <String>[
+    'Off',
+    'Music control',
+    'Short video',
+    'Tasbih',
+    'Ebook',
+    'Camera',
+    'Answer call',
+    'Game',
+    'Manual heart rate',
+    'Touch report',
+    'Couple',
+  ];
+
+  static String _touchLabel(int appType) =>
+      appType >= 0 && appType < _touchLabels.length
+          ? _touchLabels[appType]
+          : 'appType $appType';
   final int _alarmSlot = 1;
   final int _alarmHour = 7;
   final int _alarmMinute = 30;
@@ -640,9 +660,9 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
           title: 'Touch & gestures',
           children: <Widget>[
             IosRow(
-              title: 'Button action',
-              subtitle: 'appType codes are verified; payload is inferred',
-              value: '$_touchApp',
+              title: 'Ring gesture action',
+              subtitle: 'appType table is verified; write payload is inferred',
+              value: _touchLabel(_touchApp),
               showChevron: true,
               onTap: () => showCupertinoModalPopup<void>(
                 context: context,
@@ -654,9 +674,9 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
                         FixedExtentScrollController(initialItem: _touchApp),
                     onSelectedItemChanged: (i) => setState(() => _touchApp = i),
                     children: List<Widget>.generate(
-                        11,
+                        _touchLabels.length,
                         (i) => Center(
-                              child: Text('$i',
+                              child: Text(_touchLabels[i],
                                   style: IosType.body
                                       .copyWith(color: IosColor.label(ctx))),
                             )),
