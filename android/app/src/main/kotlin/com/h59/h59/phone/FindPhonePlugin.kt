@@ -10,6 +10,7 @@ import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.util.Log
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -35,10 +36,16 @@ class FindPhonePlugin(private val context: Context) :
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "start" -> {
+                if (ringtone?.isPlaying == true) {
+                    Log.i(TAG, "find-phone start ignored: already ringing")
+                } else {
+                    Log.i(TAG, "find-phone start: alarm ringtone + vibration")
+                }
                 start()
                 result.success(true)
             }
             "stop" -> {
+                Log.i(TAG, "find-phone stop")
                 stop()
                 result.success(null)
             }
@@ -89,6 +96,7 @@ class FindPhonePlugin(private val context: Context) :
 
     companion object {
         const val CHANNEL = "com.h59.h59/findphone"
+        private const val TAG = "H59FindPhone"
         private const val TIMEOUT_MS = 60_000L
     }
 }

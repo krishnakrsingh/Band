@@ -132,7 +132,7 @@ class DeviceNotifyEvent {
   /// .TOUCH_GESTURE_STATE_ANSWER_CALL`). Routed to phone call control.
   bool get isAnswerCallGesture => type == 6;
 
-  /// Type 40 (0x28) — ring touch gesture. frame[2] = gesture kind
+  /// Type 40 (0x28) — band touch gesture. frame[2] = gesture kind
   /// (0 = touch, 1 = gesture), frame[3] = app state, using the vendor
   /// `TouchApp` codes (1 music, 5 camera, 6 answer call, 8 manual heart rate,
   /// 9 touch report …). Layout per `DeviceNotifyRsp` aa/bb fields.
@@ -140,7 +140,7 @@ class DeviceNotifyEvent {
   int? get gestureKind => isTouchGesture ? _b(2) : null;
   int? get gestureState => isTouchGesture ? _b(3) : null;
 
-  /// Type 62 (0x3E) — the ring asks the phone to ring or stop
+  /// Type 62 (0x3E) — the band asks the phone to ring or stop
   /// (`FindPhoneRsp`: payload[0] = 1 start, 0 stop).
   bool get isFindPhone => type == 62;
   bool? get findPhoneOn => isFindPhone ? _b(2) != 0 : null;
@@ -174,9 +174,9 @@ class DeviceNotifyEvent {
       isSedentaryReminder;
 }
 
-/// App-state codes the ring reports in a touch gesture (vendor `TouchApp`).
-class RingAppState {
-  const RingAppState._();
+/// App-state codes the band reports in a touch gesture (vendor `TouchApp`).
+class TouchAppState {
+  const TouchAppState._();
 
   static const int close = 0;
   static const int music = 1;

@@ -28,7 +28,7 @@ tests are added/removed.
 | `data_screen_test.dart` | The single Data screen: sync hero, retention, and merged export/import rows. |
 | `persisted_ai_consent_test.dart` | AI opt-in consent survives a restart and defaults to off. |
 | `band_push_bridge_test.dart` | Only a push category byte is ever sent, only when the native event says buzz; no category → nothing; the 0x72 frame carries the type byte alone. |
-| `ring_actions_test.dart` | Ring events: find-phone on/off, touch-gesture kind + app state, camera realtime, cmd 0x02 camera actions and control frames; store dispatch to the native find-phone/camera channels; manual-HR gesture measures once and only while connected. |
+| `band_actions_test.dart` | Band events: find-phone on/off, touch-gesture kind + app state, camera realtime, cmd 0x02 camera actions and control frames; store dispatch to the native find-phone/camera channels; manual-HR gesture measures once and only while connected. |
 | `push_rules_test.dart` | Band-alerts rules screen: master switch, notification-access row and one switch per category through the injectable gateway. |
 | `device_notify_test.dart` | DEVICE_NOTIFY (0x73) decode from captured frames; store toast / quiet-hours behaviour. |
 | `call_control_test.dart` | Band call control: cmd 0x11 action mapping, 0x73 type 6 gesture, `BleBandSource` routing, store → `CallControlApi` with honest toasts. |
@@ -55,7 +55,7 @@ tests are added/removed.
 - **No live Gemini network test.** `lib/ai.dart` is exercised through typed
   failure paths; a real key and endpoint are required for an end-to-end report.
 - **No push buzz test on hardware.** The native decision (`buzz` flag) and the
-  Dart frame are unit-tested; the ring's actual buzz is unverified.
+  Dart frame are unit-tested; the band's actual buzz is unverified.
 
 ## Adding tests
 

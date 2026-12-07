@@ -1,6 +1,6 @@
 # H59 Ã¢â‚¬â€ Flutter companion app (current state)
 
-A Flutter companion for the screenless **H59 / Colmi / QWatch Pro** fitness ring.
+A Flutter companion for the screenless **H59 / Colmi / QWatch Pro** fitness band.
 It talks to the band over real BLE, decodes the recovered wire protocol, and
 shows health data on a borderless white canvas: **black text and buttons,
 colour reserved for health data** (`lib/main.dart`, `lib/ui.dart`,
@@ -32,7 +32,7 @@ not in this README. Its captured bytes are golden fixtures in
   (`docs/HARDWARE_GATE.md:97-102`).
 - **Gemini health report needs a valid, API-enabled key**; with no key the
   client fails explicitly instead of inventing a report (`lib/ai.dart`).
-- **Deliberately not built:** watch-only features for a screenless ring
+- **Deliberately not built:** watch-only features for a screenless band
   (watchfaces, OTA/DFU, brightness, camera, music, weather, contacts), ECG,
   phone-GPS runs, Health Connect export, band file transfer, and
   social/prayer/community content. The 7 Dec 2026 slop audit removed them; see

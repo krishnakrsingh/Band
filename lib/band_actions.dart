@@ -1,10 +1,10 @@
 import 'package:flutter/services.dart';
 
-/// Phone-side actions the ring can trigger.
+/// Phone-side actions the band can trigger.
 ///
 /// Each API is a thin, graceful facade over a native MethodChannel: on a
 /// platform without the plugin the call reports failure instead of throwing,
-/// so ring events can never crash the app.
+/// so band events can never crash the app.
 class FindPhoneApi {
   FindPhoneApi._();
 
@@ -32,8 +32,8 @@ class FindPhoneApi {
   }
 }
 
-/// Camera page the ring's shutter gesture drives. The native side owns the
-/// preview; the ring only asks to open, shoot and close.
+/// Camera page the band's shutter gesture drives. The native side owns the
+/// preview; the band only asks to open, shoot and close.
 class CameraApi {
   CameraApi._();
 

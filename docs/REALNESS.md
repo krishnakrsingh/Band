@@ -8,15 +8,15 @@ claim hardware verification; on-wrist behavior is not verifiable in this
 environment. `flutter test --no-pub` → **190 passed**; `flutter analyze
 --no-pub` → **no issues** (7 Dec 2026). Additive, no schema destructive changes.
 
-## 07 Dec 2026 — ring-side actions added
+## 07 Dec 2026 — band-side actions added
 
 Four vendor events the app used to ignore are now handled. All are decoded from
 `DeviceNotifyRsp` (types 62 find phone, 40 touch gesture, 38 camera realtime)
 and `CameraNotifyRsp` (cmd 0x02 band→phone actions 1/2/3):
 
-- **Find my phone** (0x73 type 62, payload 1 = ring / 0 = stop): native
+- **Find my phone** (0x73 type 62, payload 1 = start ringing / 0 = stop): native
   `FindPhonePlugin` plays the alarm ringtone and vibrates, with a 60 s safety
-  timeout and an explicit stop event. Ring-triggered: on-air trigger not yet
+  timeout and an explicit stop event. Band-triggered: on-air trigger not yet
   observed.
 - **Camera shutter** (gesture appType 5 and cmd 0x02): opens our own camera
   page (`CameraCaptureActivity`, framework camera, always-visible preview),
@@ -27,15 +27,23 @@ and `CameraNotifyRsp` (cmd 0x02 band→phone actions 1/2/3):
   honest "no heart rate received".
 - **Gesture switch** (0x73 type 40): the reported app state drives the actions
   above; the Device control screen's touch picker now uses the vendor gesture
-  names and can write the ring's gesture config.
+  names and can write the band's gesture config.
 
 Wire layouts are from the vendor AAR constants/classes. Tests:
-`test/ring_actions_test.dart` (decode, camera frames, store dispatch). On-air
-gesture verification still needs the ring to send the events.
+`test/band_actions_test.dart` (decode, camera frames, store dispatch). On-air
+gesture verification still needs the band to send the events.
+
+Verified on air 07 Dec 2026 (evidence `docs/evidence/h59_onair_2026-12-07_band_actions.md`):
+the camera page opened on the phone and saved a real 4080×3060 JPEG into
+`Pictures/H59` (page was briefly re-exported to launch it from adb, then reverted),
+and the find-phone path played a real audio track (audio_flinger: 1 active track)
+and released it on stop. Band-initiated gestures (type 40), band find-phone
+(type 62) and cmd 0x02 actions are **still unverified** — they need the band to
+send them; nothing here fakes that.
 
 ## 07 Dec 2026 — slop audit removals (supersedes later claims)
 
-The H59 is a screenless ring, so watch-only and generic-phone features were
+The H59 is a screenless band, so watch-only and generic-phone features were
 removed rather than kept as dead UI. Sections below that describe them are
 historical. Removed, each phase green (analyze / tests / APK build):
 

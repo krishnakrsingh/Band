@@ -32,6 +32,8 @@ class CameraCaptureActivity : Activity(), SurfaceHolder.Callback {
         instance = this
         val preview = SurfaceView(this)
         preview.holder.addCallback(this)
+        // Tap the preview to shoot as well, so the page is usable without the band.
+        preview.setOnClickListener { takePhoto() }
         setContentView(preview)
         if (Build.VERSION.SDK_INT >= 23 &&
             checkSelfPermission(Manifest.permission.CAMERA) !=

@@ -18,6 +18,7 @@ import 'dart:typed_data';
 import 'package:flutter/cupertino.dart';
 
 import 'call_control.dart';
+import 'band_actions.dart';
 import 'protocol.dart';
 import 'store.dart';
 import 'theme.dart';
@@ -29,7 +30,7 @@ import 'ui.dart';
 /// Recovered command keys (RE_VENDOR_SDK.md §4.5, javap_c.txt). Display-only
 /// keys (brightness 0x1B, time format 0x0A, camera 0x02, music 0x1C/0x1D,
 /// weather 0x1A, watchface dial 0x75, OTA 0x0F) were removed with the
-/// watch-face feature stack — the H59 ring has no screen.
+/// watch-face feature stack — the H59 band has no screen.
 class DeviceCmd {
   const DeviceCmd._();
 
@@ -79,7 +80,7 @@ class TouchApp {
   static const int loverInteraction = 10;
 }
 
-/// Builds device-control command frames for the screenless H59 ring. Pure
+/// Builds device-control command frames for the screenless H59 band. Pure
 /// Dart: no BLE, no Flutter plugin — callers write the returned frames over
 /// the BLE link they already own.
 class DeviceControl {
@@ -229,7 +230,7 @@ class DeviceControl {
   Uint8List readHrSettings() => makeH59Packet(0x16, <int>[1]);
 
   /// Touch/gesture configuration. Key 0x3B and the `appType` table are
-  /// verified; the write payload byte order is INFERRED. On the ring this is
+  /// verified; the write payload byte order is INFERRED. On the band this is
   /// the gesture that fires phone-side actions (camera 5, call 6, manual HR 8).
   Uint8List setTouchConfig({
     required int appType,
@@ -393,7 +394,7 @@ class _ControlSlider extends StatelessWidget {
   }
 }
 
-/// Full device-control surface for the screenless ring. All transport writes
+/// Full device-control surface for the screenless band. All transport writes
 /// are optional callbacks: with none supplied the screen shows an honest
 /// "not wired" message rather than pretending the band changed. Destructive
 /// actions always confirm.
@@ -430,6 +431,7 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
   double _hrInterval = 10;
   double _sitInterval = 60;
   int _touchApp = TouchApp.touchEventReport;
+  bool _findPhoneTest = false;
 
   /// Vendor `TouchApp` names in appType order.
   static const List<String> _touchLabels = <String>[
@@ -660,7 +662,7 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
           title: 'Touch & gestures',
           children: <Widget>[
             IosRow(
-              title: 'Ring gesture action',
+              title: 'Gesture action',
               subtitle: 'appType table is verified; write payload is inferred',
               value: _touchLabel(_touchApp),
               showChevron: true,
@@ -689,6 +691,30 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
               label: 'Apply touch config',
               onPressed: () => _send(
                   _control.setTouchConfig(appType: _touchApp), 'Touch config'),
+            ),
+          ],
+        ).let(),
+        IosSection(
+          title: 'Phone alerts',
+          children: <Widget>[
+            IosRow(
+              title: 'Test find-phone alert',
+              subtitle: 'Same ringtone and vibration the band triggers',
+              value: _findPhoneTest ? 'Playing · tap to stop' : 'Tap to test',
+              showChevron: true,
+              onTap: () async {
+                if (_findPhoneTest) {
+                  await FindPhoneApi.stop();
+                  if (mounted) setState(() => _findPhoneTest = false);
+                  return;
+                }
+                final started = await FindPhoneApi.start();
+                if (!mounted) return;
+                setState(() => _findPhoneTest = started);
+                if (!started) {
+                  widget.store.showMessage('Phone alert unavailable on this device');
+                }
+              },
             ),
           ],
         ).let(),
@@ -773,7 +799,7 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
             child: Text(
               'Keys come from the recovered H59/vendor bytecode. Frames marked '
               'as inferred need one device-in-the-loop capture. Power off is a '
-              'stub. The H59 ring has no screen, so display, watchface, OTA, '
+              'stub. The H59 band has no screen, so display, watchface, OTA, '
               'weather, contacts and music-control features are not offered.',
               style: TextStyle(
                 fontFamily: kFont,

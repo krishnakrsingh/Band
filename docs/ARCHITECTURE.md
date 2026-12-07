@@ -8,7 +8,7 @@ honesty ledger is [REALNESS.md](REALNESS.md).
 ## 1. Layering at a glance
 
 ```
-Band (H59_BA06, screenless ring)
+Band (H59_BA06, screenless band)
   │  NUS 6e40fff0 / 6e400002 / 6e400003 and SPP de5bf728/29/2a
   ▼
 lib/ble.dart        BleBandSource: scan, GATT, decoders, live-HR lock, spot measure

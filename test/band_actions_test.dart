@@ -1,4 +1,4 @@
-// Ring-side actions: find phone (0x73 type 62), touch gestures (type 40),
+// Band-side actions: find phone (0x73 type 62), touch gestures (type 40),
 // camera realtime (type 38) and the camera page events on cmd 0x02.
 import 'dart:async';
 
@@ -80,10 +80,10 @@ void main() {
 
     test('touch gesture exposes kind and app state', () {
       final ev = parseDeviceNotify(
-          makeH59Packet(cmdDeviceNotifyH59, <int>[40, 1, RingAppState.camera]))!;
+          makeH59Packet(cmdDeviceNotifyH59, <int>[40, 1, TouchAppState.camera]))!;
       expect(ev.isTouchGesture, isTrue);
       expect(ev.gestureKind, 1);
-      expect(ev.gestureState, RingAppState.camera);
+      expect(ev.gestureState, TouchAppState.camera);
       expect(ev.isKnown, isTrue);
     });
 
@@ -159,7 +159,7 @@ void main() {
         () async {
       source.setConnected();
       await settle();
-      source.push(const BandReading(ringGesture: RingAppState.camera));
+      source.push(const BandReading(touchGesture: TouchAppState.camera));
       await settle();
       expect(calls, contains('com.h59.h59/camera:open'));
       // The band is told we entered camera mode (cmd 0x02 action 4).
@@ -187,7 +187,7 @@ void main() {
     test('manual heart-rate gesture runs one spot measurement', () async {
       source.setConnected();
       await settle();
-      source.push(const BandReading(ringGesture: RingAppState.manualHeartRate));
+      source.push(const BandReading(touchGesture: TouchAppState.manualHeartRate));
       await settle();
       expect(source.measureCalls, 1);
       expect(source.measures.single, OpenH59Rt.heartRate);
@@ -195,7 +195,7 @@ void main() {
 
     test('manual heart-rate gesture without the band does not measure',
         () async {
-      source.push(const BandReading(ringGesture: RingAppState.manualHeartRate));
+      source.push(const BandReading(touchGesture: TouchAppState.manualHeartRate));
       await settle();
       expect(source.measureCalls, 0);
     });

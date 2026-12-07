@@ -1,14 +1,14 @@
 # HANDOVER — H59 band companion app (`com.h59.h59`)
 
 **Read this first.** Repo root: `C:\Users\krish\Downloads\band`. Flutter app + native
-Kotlin plugins, targeting the screenless H59 smart ring (`H59_BA06`) over BLE. Working
+Kotlin plugins, targeting the screenless H59 smart band (`H59_BA06`) over BLE. Working
 dir is a git repo; all work is committed (see `git log`).
 
 ## Objective (from the user)
 Make every user flow of the app work end-to-end with the best UX, verified on the real
 phone (`RZGL325K28P`) + band (`H59_BA06`), with **strict honesty**: no fabricated data,
 real command output as evidence, unverified items explicitly labeled. The H59 is a
-**screenless ring** (no display, speaker, camera, ECG or GPS), so watch-only features
+**screenless band** (no display, speaker, camera, ECG or GPS), so watch-only features
 are deliberately not built. The user is currently **NOT connecting the phone** —
 verify on VM (analyze/tests/build); on-air checks wait for the phone to be re-plugged.
 
@@ -45,11 +45,17 @@ kept analyze/tests/build green after each phase:
 Not removed (kept on purpose): the Gemini AI feature, the 176-sport catalog, alarms,
 call answer/reject, sport-plus history, naps, push rules.
 
-Ring-side actions added after the audit: find-my-phone (0x73 type 62 → native
+Band-side actions added after the audit: find-my-phone (0x73 type 62 → native
 ringtone + vibration), camera shutter (gesture appType 5 + cmd 0x02 → in-app
 camera page), manual heart rate (gesture appType 8 → one spot measurement), and
 gesture handling (0x73 type 40) with a named touch-config picker. Tests:
-`test/ring_actions_test.dart`.
+`test/band_actions_test.dart`. Device control has a **Phone alerts → Test
+find-phone alert** row so the alert can be checked without the band.
+
+Verified on the phone (07 Dec, `docs/evidence/h59_onair_2026-12-07_band_actions.md`):
+camera page opened and wrote a real 4080×3060 JPEG to `Pictures/H59`; find-phone
+played a real audio track and stopped on the second tap. Everything that the
+band has to *initiate* is still unverified.
 
 Current size: `lib/` 16 files / ~14.4k Dart lines; native Kotlin 13 files / ~690 lines.
 
@@ -91,11 +97,11 @@ rules screen persisted on device.
 ## Verified on air (7 Dec 2026, docs/evidence/h59_onair_2026-12-07.md)
 Post-audit build installed: connect + capability response + sleep/naps/stress/live HR
 sync. Push category byte written over our own BLE link (`TX [114, 14, …]`, no vendor
-AAR in the APK); the ring's actual buzz is not confirmable from the phone.
+AAR in the APK); the band's actual buzz is not confirmable from the phone.
 
 ## NOT yet verified on air (phone currently disconnected)
 cmd 0x77 ACK/effect, bc 0x44/0x45 (needs a recorded workout), cmd 0x11 button press,
-find-band buzz, SpO₂ spot, auto-reconnect, alarm firing, and the ring buzz for the
+find-band buzz, SpO₂ spot, auto-reconnect, alarm firing, and the band buzz for the
 push category frame.
 
 ## When the phone IS connected — verification recipe

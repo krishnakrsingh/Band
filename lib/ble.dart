@@ -132,7 +132,7 @@ class BandReading {
     this.naps,
     this.callAction,
     this.findPhone,
-    this.ringGesture,
+    this.touchGesture,
     this.cameraAction,
   });
 
@@ -231,13 +231,13 @@ class BandReading {
   /// gesture type 6). Null = no such event.
   final PhoneCallAction? callAction;
 
-  /// Ring find-phone request (0x73 type 62): true = ring the phone,
+  /// Find-phone request (0x73 type 62): true = ring the phone,
   /// false = stop. Null = no such event.
   final bool? findPhone;
 
-  /// Ring touch-gesture app state (0x73 type 40, frame[3], vendor `TouchApp`
+  /// Band touch-gesture app state (0x73 type 40, frame[3], vendor `TouchApp`
   /// codes: 5 camera, 6 answer call, 8 manual heart rate …). Null = none.
-  final int? ringGesture;
+  final int? touchGesture;
 
   /// Band→phone camera action (cmd 0x02: 1 into UI / 2 take photo / 3 finish).
   final int? cameraAction;
@@ -1131,13 +1131,13 @@ class BleBandSource implements BandSource {
         if (ev.isAnswerCallGesture) {
           _readings.add(BandReading(callAction: PhoneCallAction.answer));
         }
-        // Ring-side phone actions: find phone, gesture app state, camera.
+        // Band-side phone actions: find phone, gesture app state, camera.
         if (ev.isFindPhone) {
           _readings.add(BandReading(findPhone: ev.findPhoneOn));
         }
         final gesture = ev.gestureState;
         if (gesture != null) {
-          _readings.add(BandReading(ringGesture: gesture));
+          _readings.add(BandReading(touchGesture: gesture));
         }
         debugPrint('[BLE] 0x73 notify type=${ev.type}'
             '${label != null ? ' — $label' : ''}');

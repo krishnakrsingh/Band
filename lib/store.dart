@@ -9,7 +9,7 @@ import 'call_control.dart';
 import 'models.dart';
 import 'persistence.dart';
 import 'protocol.dart';
-import 'ring_actions.dart';
+import 'band_actions.dart';
 
 /// Max retained live (cmd-105) heart-rate samples kept in memory. Real samples
 /// are never fabricated; only the oldest are dropped when this bound is hit.
@@ -322,7 +322,7 @@ class AppStore extends ChangeNotifier {
         debugPrint('[CALL] $msg');
       }));
     }
-    // Ring-triggered phone actions (0x73 types 62/40, cmd 0x02 camera).
+    // Band-triggered phone actions (0x73 types 62/40, cmd 0x02 camera).
     if (reading.findPhone != null) {
       final on = reading.findPhone!;
       unawaited((on ? FindPhoneApi.start() : FindPhoneApi.stop()).then((_) {
@@ -331,8 +331,8 @@ class AppStore extends ChangeNotifier {
         }
       }));
     }
-    if (reading.ringGesture != null) {
-      unawaited(_handleRingGesture(reading.ringGesture!));
+    if (reading.touchGesture != null) {
+      unawaited(_handleTouchGesture(reading.touchGesture!));
     }
     if (reading.cameraAction != null) {
       unawaited(_handleCameraAction(reading.cameraAction!));
@@ -794,36 +794,36 @@ class AppStore extends ChangeNotifier {
   /// True while the in-app camera page is open.
   bool _cameraOpen = false;
 
-  /// Ring gesture app state (0x73 type 40) → phone action. Only states with a
+  /// Gesture app state (0x73 type 40) → phone action. Only states with a
   /// real action do something; anything else is reported as what it is.
-  Future<void> _handleRingGesture(int state) async {
-    if (state == RingAppState.camera) {
+  Future<void> _handleTouchGesture(int state) async {
+    if (state == TouchAppState.camera) {
       await _openCamera();
       return;
     }
-    if (state == RingAppState.manualHeartRate) {
+    if (state == TouchAppState.manualHeartRate) {
       await _measureFromRing();
       return;
     }
     // Call gestures already run through cmd 0x11 / the type-6 path.
-    if (state == RingAppState.answerCall) return;
+    if (state == TouchAppState.answerCall) return;
     if (!_quietHours) {
-      _setToast('Ring gesture: ${_ringStateLabel(state)}');
+      _setToast('Gesture: ${_touchStateLabel(state)}');
     }
   }
 
-  static String _ringStateLabel(int state) => switch (state) {
-        RingAppState.close => 'touch off',
-        RingAppState.music => 'music control',
-        RingAppState.shortVideo => 'short video',
-        RingAppState.muslimPraise => 'tasbih',
-        RingAppState.ebook => 'ebook',
-        RingAppState.camera => 'camera',
-        RingAppState.answerCall => 'call',
-        RingAppState.game => 'game',
-        RingAppState.manualHeartRate => 'manual heart rate',
-        RingAppState.touchReport => 'touch',
-        RingAppState.lover => 'couple',
+  static String _touchStateLabel(int state) => switch (state) {
+        TouchAppState.close => 'touch off',
+        TouchAppState.music => 'music control',
+        TouchAppState.shortVideo => 'short video',
+        TouchAppState.muslimPraise => 'tasbih',
+        TouchAppState.ebook => 'ebook',
+        TouchAppState.camera => 'camera',
+        TouchAppState.answerCall => 'call',
+        TouchAppState.game => 'game',
+        TouchAppState.manualHeartRate => 'manual heart rate',
+        TouchAppState.touchReport => 'touch',
+        TouchAppState.lover => 'couple',
         _ => 'state $state',
       };
 
@@ -869,17 +869,17 @@ class AppStore extends ChangeNotifier {
   Future<void> _measureFromRing() async {
     if (!_connected) {
       if (!_quietHours) {
-        _setToast('Ring gesture: connect the band to measure heart rate');
+        _setToast('Gesture: connect the band to measure heart rate');
       }
       return;
     }
-    if (!_quietHours) _setToast('Ring gesture: measuring heart rate…');
+    if (!_quietHours) _setToast('Gesture: measuring heart rate…');
     final reading = await measure(OpenH59Rt.heartRate);
     final bpm = reading.heartRate;
     if (_quietHours) return;
     _setToast(bpm != null && bpm > 0
-        ? 'Ring gesture: heart rate $bpm bpm'
-        : 'Ring gesture: no heart rate received');
+        ? 'Gesture: heart rate $bpm bpm'
+        : 'Gesture: no heart rate received');
   }
 
   /// "Delete all data on this phone": wipes every persisted blob (settings,
