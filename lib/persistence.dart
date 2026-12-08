@@ -370,7 +370,7 @@ class AppPersistence {
   /// a cmd 0x02 frame per press with no count (captured for gaps of 750 ms+),
   /// so this is the only disambiguation we have. Persisted; clamped to
   /// 400..2000 by the store.
-  int get tapWindowMs => readInt(_settings, 'tapWindowMs', 1000);
+  int get tapWindowMs => readInt(_settings, 'tapWindowMs', 1500);
   /// 0 = forever, otherwise days of history to keep.
   int get retentionDays => readInt(_settings, 'retentionDays', 0);
   bool get hrAlerts => readBool(_settings, 'hrAlerts', false);

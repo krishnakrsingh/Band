@@ -8,6 +8,42 @@ was verified on the real phone/band from what is still unverified.
 `flutter test --no-pub` → **207 passed**; `flutter analyze --no-pub` → **no
 issues** (7 Dec 2026). Additive, no schema destructive changes.
 
+## 08 Dec 2026 — tap bursts verified on air; firmware press-rate limit measured
+
+Controlled on-air session (band `H59_BA06`, phone `RZGL325K28P`, app debug build
+with raw cmd-0x02 logging). Every press reached the phone as its own
+`[BLE] 0x02 raw [2, 1, 0, …] action=1` frame:
+
+| presses | measured gaps | burst the phone ran | action |
+| --- | --- | --- | --- |
+| 1 | – | `burst=single` | torch on (device log `torch=true`) |
+| 2 | 1331 ms | `burst=double` | torch off |
+| 3 | 778, 839 ms | `burst=triple` | torch off |
+| 5 | 761, 1602, 2220, 1757 ms | five singles | torch toggled each |
+
+Each burst fired **exactly one** action — a double tap no longer runs the
+single mapping and no burst fired twice (`H59ActionButton: torch=…` once per
+burst).
+
+**Honest limit — the firmware drops fast presses.** During the same session
+three intentional fast double taps plus a deliberate double produced **zero**
+cmd 0x02 frames, while heartbeat frames kept arriving on the same connection
+(link alive). Across every capture, the fastest press-to-press gap that ever
+arrived was 662 ms. So the button firmware reports nothing for presses faster
+than roughly 0.6 s: a fast double tap reaches the phone as a single press or not
+at all, and **no phone-side window can recover it**. This is reported in the UI;
+double/triple work when pressed deliberately, about 1 s apart.
+
+Consequence: the persisted tap window default is now **1.5 s** (measured
+presses arrived 0.66–1.33 s apart); a shorter window split real double taps, a
+2.0 s window merged three ordinary presses into a triple and made every single
+tap wait two seconds.
+
+Still unverified after this session: launching the phone camera app from a band
+tap, `openApp` other than the observed `com.openai.chatgpt`/`com.instagram.android`
+launches, and the `quickCall` dialer intent (observed earlier on 07 Dec only as
+the ACTION_DIAL path). Long press and motion gestures: still no distinct frame.
+
 ## 07 Dec 2026 — action button, tap window, phone camera app
 
 The band button is now a configurable action button. The H59 sends exactly one
@@ -19,17 +55,18 @@ so the phone counts presses itself and runs a user-mapped action per burst.
   saved number. Stored in settings and editable in Device control → Action
   button. Single tap defaults to the band's own gesture (the verified camera
   flow); multi-tap defaults to nothing; the emergency call is never a default.
-- **Tap window**: the burst boundary is configurable 0.4–2.0 s (default 1.0 s)
-  and persisted. Presses are counted per cmd-0x02 action-1 frame — on-air gaps
-  of 750 ms and 988 ms each produced a separate frame — while the 0x73 type-40
-  "touch" frame is only a mirror of the same press on the bulk channel, used for
-  the gesture label and never for the count, so rapid taps are not merged and
-  not doubled. **Honest limit:** gaps faster than 750 ms were not captured; if
-  the firmware itself debounces those into one frame, no phone-side window can
-  split them again. The phone logs every press (`[TAP] press=N gap=…ms`), names
-  the recognised burst in a toast, and shows the last burst, press count,
-  largest gap and action in Device control. A single tap fires only after the
-  window closes; that delay is unavoidable without a count from the firmware.
+- **Tap window**: the burst boundary is configurable 0.4–2.0 s (default 1.5 s
+  since 08 Dec, see the section above) and persisted. Presses are counted per
+  cmd-0x02 action-1 frame — on-air gaps of 662–1331 ms each produced a separate
+  frame — while the 0x73 type-40 "touch" frame is only a mirror of the same
+  press on the bulk channel, used for the gesture label and never for the count,
+  so rapid taps are not merged and not doubled. **Honest limit:** presses faster
+  than about 0.6 s produced no frame at all in the 08 Dec capture, so the
+  firmware drops them and no phone-side window can split them again. The phone
+  logs every press (`[TAP] press=N gap=…ms`), names the recognised burst in a
+  toast, and shows the last burst, press count, largest gap and action in Device
+  control. A single tap fires only after the window closes; that delay is
+  unavoidable without a count from the firmware.
 - **Camera**: the in-app camera page, its `CameraCaptureActivity`, the
   `com.h59.h59/camera` channel and the CAMERA permission were **removed**. The
   camera action now launches the phone's own camera app (still-image intent,
@@ -52,9 +89,7 @@ later observed driving the mapped flashlight action
 (`[TAP] burst=single … action=flashlight`, `H59ActionButton: torch=true`).
 The phone-camera-app launch itself is built and unit-tested but **not yet
 verified on air**; band-initiated type 40 gestures and type 62 find-phone remain
-unobserved.
-
-## 07 Dec 2026 — slop audit removals (supersedes later claims)
+unobserved.## 07 Dec 2026 — slop audit removals (supersedes later claims)
 
 The H59 is a screenless band, so watch-only and generic-phone features were
 removed rather than kept as dead UI. Sections below that describe them are

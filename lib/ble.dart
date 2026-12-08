@@ -1175,9 +1175,12 @@ class BleBandSource implements BandSource {
     // store only counts action 1 and ignores 2/3.
     if (cmd == 0x02) {
       final action = parseCameraNotifyAction(f);
+      // Log the raw bytes as well: the band reports 1/2/3 rapid presses with a
+      // single frame, so the tap count (if the firmware reports one at all) can
+      // only be found by diffing frames. Guessing it would be dishonest.
+      debugPrint('[BLE] 0x02 raw $f action=$action');
       if (action != null && action >= CameraAction.intoCameraUi && action <= CameraAction.finish) {
         _readings.add(BandReading(cameraAction: action));
-        debugPrint('[BLE] 0x02 camera action=$action');
       }
       return;
     }

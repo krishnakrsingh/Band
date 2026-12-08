@@ -566,8 +566,11 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: IosSpace.md),
                 child: Text(
                   'How long the phone waits for another press before it '
-                  'decides single, double or triple. Longer catches slower '
-                  'taps and makes single-tap actions wait longer.',
+                  'decides single, double or triple. 1.5 s matches this band: '
+                  'measured presses arrived 0.66–1.33 s apart. The firmware '
+                  'reports nothing for taps faster than about 0.6 s, so a very '
+                  'fast double tap arrives as a single press no matter what '
+                  'this is set to.',
                   style: IosType.footnote
                       .copyWith(color: IosColor.secondary(ctx)),
                 ),
@@ -939,7 +942,7 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
             ),
             IosRow(
               title: 'Double tap',
-              subtitle: 'Two presses inside ${_windowLabel()}',
+              subtitle: 'Two deliberate presses, about 1 s apart',
               value: widget.store
                   .actionLabel(widget.store.tapAction(TapBurst.double)),
               showChevron: true,
@@ -947,7 +950,7 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
             ),
             IosRow(
               title: 'Triple tap',
-              subtitle: 'Three presses inside ${_windowLabel()}',
+              subtitle: 'Three deliberate presses, about 1 s apart',
               value: widget.store
                   .actionLabel(widget.store.tapAction(TapBurst.triple)),
               showChevron: true,
@@ -963,12 +966,13 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
             Padding(
               padding: const EdgeInsets.only(top: IosSpace.xs),
               child: Text(
-                'The H59 sends a cmd 0x02 frame per press (captured for gaps of '
-                '750 ms+; faster gaps not captured), so the phone measures the '
-                'gap itself. A burst resolves after '
-                '${_windowLabel()} without another press — single tap fires '
-                'only after that wait. Long press and motion gestures are not '
-                'reported by this firmware.',
+                'The H59 sends one cmd 0x02 frame per press. Measured on air: '
+                'presses 0.66–1.33 s apart each arrived as their own frame, and '
+                'an intentional fast double tap sent nothing at all — the '
+                'firmware drops presses faster than about 0.6 s. So press with '
+                'about a second between presses for double and triple; a fast '
+                'double tap cannot be recovered by the phone. Long press and '
+                'motion gestures are not reported by this firmware.',
                 style: IosType.footnote
                     .copyWith(color: IosColor.secondary(context)),
               ),

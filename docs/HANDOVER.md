@@ -13,7 +13,7 @@ are deliberately not built. On-air checks need the phone connected; stop
 `com.qcwireless.qcwatch` first because the band is single-central. Without the phone,
 verify on VM (analyze/tests/build).
 
-## Current state (7 Dec 2026) — all green
+## Current state (8 Dec 2026) — all green
 ```
 flutter analyze --no-pub   → No issues found!
 flutter test --no-pub      → 207 tests, All tests passed!  (29 files in test/)
@@ -58,11 +58,13 @@ Not removed (kept on purpose): the Gemini AI feature, the 176-sport catalog, ala
 call answer/reject, sport-plus history, naps, push rules.
 
 Band-side actions added after the audit: find-my-phone (0x73 type 62 → native
-ringtone + vibration), the action button (presses are counted per cmd 0x02
-action-1 frame — separate frames were captured for gaps of 750 ms and 988 ms,
-faster gaps not captured; single/double/triple tap → band default, phone
+ringtone + vibration), the action button (one cmd 0x02 action-1 frame per press;
+on air 08 Dec single/double/triple bursts each resolved correctly and ran their
+own mapping — measured press gaps 662–1331 ms; presses faster than ~0.6 s
+produce **no** frame at all, so fast double taps are a firmware limit;
+single/double/triple tap → band default, phone
 camera app, flashlight, play/pause, installed app, quick call; tap window
-0.4–2.0 s, default 1.0 s), manual heart rate (gesture appType 8
+0.4–2.0 s, default 1.5 s), manual heart rate (gesture appType 8
 → one spot measurement), and gesture handling (0x73 type 40) with a named
 touch-config picker. The camera action now launches the phone's own camera app;
 the in-app camera page (`CameraCaptureActivity`, `com.h59.h59/camera`, CAMERA

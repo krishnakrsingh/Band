@@ -39,7 +39,7 @@ class AppStore extends ChangeNotifier {
     _callControl = callControl ?? MethodChannelCallControl();
     final int? windowOverride = tapWindow?.inMilliseconds;
     _tapWindowMs = windowOverride ??
-        (persistence?.tapWindowMs ?? 1000).clamp(400, 2000);
+        (persistence?.tapWindowMs ?? 1500).clamp(400, 2000);
     _tapCounter = _newTapCounter();
     if (persistence != null) {
       _stepGoal = persistence.stepGoal;
@@ -208,10 +208,12 @@ class AppStore extends ChangeNotifier {
   final Map<TapBurst, TapAction> _tapActions = _defaultTapActions();
   late TapCounter _tapCounter;
 
-  /// Max gap between two presses of one burst, persisted. 1 s by default: a
-  /// 650 ms window split real double taps, and the band sends no count, so the
-  /// user can tune this until their own taps land in one burst.
-  int _tapWindowMs = 1000;
+  /// Max gap between two presses of one burst, persisted. 1.5 s by default,
+  /// from on-air frames: the band reported presses 662-1331 ms apart, and
+  /// anything faster than roughly 0.6 s is swallowed by the firmware, so a
+  /// shorter window only splits the double taps this hardware can actually
+  /// send.
+  int _tapWindowMs = 1500;
   int _pendingTapCount = 0;
   int _lastTapGapMs = 0;
   final List<int> _pendingGapsMs = <int>[];
