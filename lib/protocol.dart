@@ -125,8 +125,7 @@ class DeviceNotifyEvent {
   /// ("Your current heart rate is too low/high").
   bool get isHrAlertHigh => type == 49 || (type == 58 && _b(2) == 2);
   bool get isHrAlertLow => type == 58 && _b(2) == 1;
-  int? get hrAlertBpm =>
-      type == 49 ? _b(2) : (type == 58 ? _b(3) : null);
+  int? get hrAlertBpm => type == 49 ? _b(2) : (type == 58 ? _b(3) : null);
 
   /// Type 6 — touch-gesture "answer call" (vendor `DeviceNotifyRsp
   /// .TOUCH_GESTURE_STATE_ANSWER_CALL`). Routed to phone call control.
@@ -666,7 +665,8 @@ List<SportDetailSample> parseSportDetailsBody(
 ///   beginDetails() → send buildSportDetailRequest(type, start) →
 ///   waitDetails() → feed() the 0x44/0x45 frames as they arrive.
 class SportPlusSync {
-  final Completer<List<SportSession>> _summary = Completer<List<SportSession>>();
+  final Completer<List<SportSession>> _summary =
+      Completer<List<SportSession>>();
   List<SportSession> sessions = const <SportSession>[];
 
   SportDetailLayout? _layout;
@@ -704,7 +704,9 @@ class SportPlusSync {
           if (rate != null && rate > 0) _hrSeries.add(rate);
         }
         final d = _details;
-        if (d != null && !_gotPackage.isNegative && _gotPackage >= _expectedPackages) {
+        if (d != null &&
+            !_gotPackage.isNegative &&
+            _gotPackage >= _expectedPackages) {
           if (!d.isCompleted) d.complete(List<int>.of(_hrSeries));
           _details = null;
         }
@@ -760,8 +762,8 @@ List<NapSession> parseSleepLunchBody(Uint8List body, {DateTime? now}) {
     final rec = body.sublist(pos, pos + recLen);
     final startMin = _le16(rec, 2) & 0xFFFF;
     final endMin = _le16(rec, 4) & 0xFFFF;
-    final zeroMs = h59MidnightForOffset(dayIndex, now: now)
-        .millisecondsSinceEpoch;
+    final zeroMs =
+        h59MidnightForOffset(dayIndex, now: now).millisecondsSinceEpoch;
     final stages = <NapStage>[];
     for (var i = 6; i + 1 < rec.length; i += 2) {
       stages.add(NapStage(type: rec[i] & 0xFF, minutes: rec[i + 1] & 0xFF));
@@ -1092,6 +1094,61 @@ const List<int> kAllRealtimeTypes = <int>[
 List<Uint8List> buildUnbindFrames() => <Uint8List>[
       for (final rtype in kAllRealtimeTypes) buildStopMeasurePacket(rtype),
     ];
+
+/// Sedentary-reminder schedule (cmd 0x25). Key VERIFIED, payload INFERRED.
+Uint8List buildSedentaryReminderPacket({
+  required bool enabled,
+  int startHour = 9,
+  int startMinute = 0,
+  int endHour = 18,
+  int endMinute = 0,
+  int daysMask = 0x7F,
+  int intervalMinutes = 60,
+}) =>
+    makeH59Packet(0x25, <int>[
+      2,
+      enabled ? 1 : 0,
+      byteToBcd(startHour.clamp(0, 23).toInt()),
+      byteToBcd(startMinute.clamp(0, 59).toInt()),
+      byteToBcd(endHour.clamp(0, 23).toInt()),
+      byteToBcd(endMinute.clamp(0, 59).toInt()),
+      daysMask & 0xFF,
+      intervalMinutes.clamp(0, 255).toInt(),
+    ]);
+
+/// Drink-water reminder (cmd 0x27). Key VERIFIED, payload INFERRED.
+Uint8List buildDrinkReminderPacket({
+  required bool enabled,
+  int hour = 9,
+  int minute = 0,
+  int daysMask = 0x7F,
+}) =>
+    makeH59Packet(0x27, <int>[
+      2,
+      enabled ? 1 : 0,
+      byteToBcd(hour.clamp(0, 23).toInt()),
+      byteToBcd(minute.clamp(0, 59).toInt()),
+      daysMask & 0xFF,
+    ]);
+
+/// Extended HR settings including alert thresholds (cmd 0x16/22). The
+/// three-byte `[2, 1, interval]` form is the VERIFIED `set_hr_logging`
+/// payload; the trailing threshold bytes are INFERRED from
+/// `HeartRateSettingReq.getWriteInstance(enable, interval, start, low, high)`.
+Uint8List buildHrAlertPacket({
+  required int lowBpm,
+  required int highBpm,
+  int intervalMinutes = 10,
+  bool enabled = true,
+}) =>
+    makeH59Packet(cmdHrLogH59, <int>[
+      2,
+      // 1/2 enable/disable mirrors the VERIFIED 3-byte set_hr_logging form.
+      enabled ? 1 : 2,
+      intervalMinutes.clamp(0, 255).toInt(),
+      lowBpm.clamp(0, 255).toInt(),
+      highBpm.clamp(0, 255).toInt(),
+    ]);
 
 /// Decode one real-time reply frame: `69 <type> <err> <b3> <b4> <b5> ...`.
 RealtimeSample parseRealtimeSample(Uint8List p, int rtype) {

@@ -43,18 +43,42 @@ class FakeGateway implements PushRulesGateway {
     openSettingsCalls++;
     return true;
   }
+
+  @override
+  Future<bool> requestPhonePermissions() async => false;
+
+  @override
+  Future<bool> openAppSettings() async => true;
 }
 
 void main() {
   test('category list matches the vendor PushTypes order and defaults', () {
     expect(kPushCategories.map((c) => c.type).toList(), <int>[
-      0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b,
-      0x0c, 0x0d, 0x0e,
+      0x00,
+      0x01,
+      0x02,
+      0x03,
+      0x04,
+      0x05,
+      0x06,
+      0x07,
+      0x08,
+      0x09,
+      0x0a,
+      0x0b,
+      0x0c,
+      0x0d,
+      0x0e,
     ]);
     // Mirrors CategoryPrefs.DEFAULT_ENABLED on the native side.
     expect(kPushDefaultEnabled, <int>{
-      PushType.call, PushType.sms, PushType.qq, PushType.wechat,
-      PushType.facebook, PushType.whatsapp, PushType.other,
+      PushType.call,
+      PushType.sms,
+      PushType.qq,
+      PushType.wechat,
+      PushType.facebook,
+      PushType.whatsapp,
+      PushType.other,
     });
   });
 
@@ -128,7 +152,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpAndSettle();
 
-    expect(find.text('Needed'), findsOneWidget); // access not granted
+    expect(find.text('Needed'), findsAtLeastNWidgets(1)); // access not granted
     expect(find.text('Buzz the band for alerts'), findsOneWidget);
 
     // Master switch is the first switch on the page.

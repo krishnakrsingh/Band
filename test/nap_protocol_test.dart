@@ -25,7 +25,8 @@ Uint8List lunchBody(List<List<int>> records) {
   for (final rec in records) {
     final payload = rec.sublist(1); // start/end/pairs
     body.add(rec[0]); // dayIndex
-    body.add(payload.length); // dayLength: wire recLen = 2 + payload = dayLength + 2
+    body.add(
+        payload.length); // dayLength: wire recLen = 2 + payload = dayLength + 2
     body.addAll(payload);
   }
   return Uint8List.fromList(body);
@@ -60,22 +61,46 @@ void main() {
   });
 
   test('parseSleepLunchBody walks multiple day records', () {
-    final r0 = <int>[0, 12 * 60 & 0xFF, (12 * 60) >> 8, (12 * 60 + 45) & 0xFF, (12 * 60 + 45) >> 8, 2, 45];
-    final r1 = <int>[1, 14 * 60 & 0xFF, (14 * 60) >> 8, 15 * 60 & 0xFF, (15 * 60) >> 8, 2, 30, 4, 30];
+    final r0 = <int>[
+      0,
+      12 * 60 & 0xFF,
+      (12 * 60) >> 8,
+      (12 * 60 + 45) & 0xFF,
+      (12 * 60 + 45) >> 8,
+      2,
+      45
+    ];
+    final r1 = <int>[
+      1,
+      14 * 60 & 0xFF,
+      (14 * 60) >> 8,
+      15 * 60 & 0xFF,
+      (15 * 60) >> 8,
+      2,
+      30,
+      4,
+      30
+    ];
     final naps = parseSleepLunchBody(lunchBody(<List<int>>[r0, r1]), now: now);
     expect(naps.length, 2);
     expect(naps[0].dayIndex, 0);
     expect(naps[1].dayIndex, 1);
-    expect(naps[1].start, midnight.subtract(const Duration(days: 1)).add(const Duration(hours: 14)));
+    expect(
+        naps[1].start,
+        midnight
+            .subtract(const Duration(days: 1))
+            .add(const Duration(hours: 14)));
     expect(naps[1].totalMinutes, 60);
   });
 
   test('parseSleepLunchBody: totalDay=0 → empty; truncated record is safe', () {
-    expect(parseSleepLunchBody(Uint8List.fromList(<int>[0]), now: now), isEmpty);
+    expect(
+        parseSleepLunchBody(Uint8List.fromList(<int>[0]), now: now), isEmpty);
     expect(parseSleepLunchBody(Uint8List(0), now: now), isEmpty);
     // claims 1 day but the record is cut off — must not throw or invent
     expect(
-        parseSleepLunchBody(Uint8List.fromList(<int>[1, 0, 40, 1, 2]), now: now),
+        parseSleepLunchBody(Uint8List.fromList(<int>[1, 0, 40, 1, 2]),
+            now: now),
         isEmpty);
   });
 
@@ -107,7 +132,8 @@ void main() {
     expect(find.text('Reported by the band'), findsWidgets);
   });
 
-  testWidgets('Track with no naps shows the honest empty state', (tester) async {
+  testWidgets('Track with no naps shows the honest empty state',
+      (tester) async {
     final store = AppStore(source: _FakeSource(), demo: false);
     addTearDown(store.dispose);
     store.setSyncIntervalMinutes(0);
@@ -139,6 +165,9 @@ class _FakeSource implements BandSource {
   String? get lastSyncDetail => null;
 
   @override
+  bool get lastSyncHadData => false;
+
+  @override
   Future<void> connect() async {}
 
   @override
@@ -158,7 +187,6 @@ class _FakeSource implements BandSource {
     Duration timeout = const Duration(seconds: 45),
   }) async =>
       const <SportSession>[];
-
 
   @override
   Future<bool> sendRaw(List<int> bytes) async => true;

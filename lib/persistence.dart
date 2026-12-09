@@ -358,9 +358,9 @@ class AppPersistence {
   int get sleepGoalMinutes => readInt(_settings, 'sleepGoalMinutes', 480);
   bool get haptics => readBool(_settings, 'haptics', true);
   bool get autoSync => readBool(_settings, 'autoSync', true);
+
   /// Minutes between automatic health syncs while connected. 0 = manual only.
-  int get syncIntervalMinutes =>
-      readInt(_settings, 'syncIntervalMinutes', 15);
+  int get syncIntervalMinutes => readInt(_settings, 'syncIntervalMinutes', 15);
 
   /// Band-side heart-rate sampling interval in MINUTES (cmd 0x16/22).
   /// Default 5; persisted and re-applied on connect. Clamped by the store.
@@ -371,6 +371,7 @@ class AppPersistence {
   /// so this is the only disambiguation we have. Persisted; clamped to
   /// 400..2000 by the store.
   int get tapWindowMs => readInt(_settings, 'tapWindowMs', 1500);
+
   /// 0 = forever, otherwise days of history to keep.
   int get retentionDays => readInt(_settings, 'retentionDays', 0);
   bool get hrAlerts => readBool(_settings, 'hrAlerts', false);
@@ -409,8 +410,7 @@ class AppPersistence {
   Future<void> saveReminders(bool value) => _saveSetting('reminders', value);
   Future<void> saveQuietHours(bool value) => _saveSetting('quietHours', value);
   Future<void> saveOnboarded(bool value) => _saveSetting('onboarded', value);
-  Future<void> saveAiOptedIn(bool value) =>
-      _saveSetting('aiOptedIn', value);
+  Future<void> saveAiOptedIn(bool value) => _saveSetting('aiOptedIn', value);
   Future<void> saveApiKey(String value) => _saveSetting('apiKey', value);
   Future<void> saveSelectedDeviceId(String value) =>
       _saveSetting('selectedDeviceId', value);
@@ -636,7 +636,9 @@ Map<String, List<int>> readDayHr(Map<String, dynamic> json, String key) {
   value.forEach((k, v) {
     if (k is! String) return;
     if (v is! List) return;
-    out[k] = v.map((e) => e is num ? e.round() : 0).toList(growable: false);
+    final rows =
+        v.whereType<num>().map((e) => e.round()).toList(growable: false);
+    if (rows.isNotEmpty) out[k] = rows;
   });
   return out;
 }
@@ -644,9 +646,7 @@ Map<String, List<int>> readDayHr(Map<String, dynamic> json, String key) {
 List<int> readIntList(Map<String, dynamic> json, String key) {
   final value = json[key];
   if (value is! List) return const <int>[];
-  return value
-      .map((dynamic e) => e is num ? e.round() : 0)
-      .toList(growable: false);
+  return value.whereType<num>().map((e) => e.round()).toList(growable: false);
 }
 
 List<PersistedDay> readDays(Map<String, dynamic> json, String key) {

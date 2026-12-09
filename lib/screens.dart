@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/cupertino.dart';
 
 import 'ai.dart';
+import 'app_info.dart';
 import 'ble.dart';
 import 'data_features.dart';
 import 'models.dart';
@@ -116,9 +117,15 @@ class TodayScreen extends StatelessWidget {
           CupertinoButton(
             padding: const EdgeInsets.symmetric(horizontal: 4),
             minSize: 0,
-            onPressed: () => store.sync(),
+            onPressed: store.connected
+                ? () => store.sync()
+                : () => store.showMessage('Connect the band before syncing'),
             child: Text(store.syncing ? 'Syncing' : 'Sync',
-                style: IosType.body.copyWith(color: IosColor.label(context))),
+                style: IosType.body.copyWith(
+                  color: store.connected
+                      ? IosColor.label(context)
+                      : IosColor.secondary(context),
+                )),
           ),
         ],
       ),
@@ -370,11 +377,16 @@ class _InsightsScreenState extends State<InsightsScreen> {
         AiSummaryBuilder(enabled: true).buildPrompt(widget.store.vitals);
 
     setState(() => _aiBusy = true);
-    _ai.config.enable();
-    final result = await _ai.analyzeSafe(summary);
-    // Consent here is per tap; do not leave the shared config enabled so other
-    // screens can't send without their own explicit opt-in.
-    _ai.config.disable();
+    // Consent here is per tap, so allow this one request — but restore the
+    // previous state afterwards instead of clobbering the persisted opt-in.
+    final previous = widget.aiConfig.enabled;
+    widget.aiConfig.enable();
+    late final AiResult result;
+    try {
+      result = await _ai.analyzeSafe(summary);
+    } finally {
+      widget.aiConfig.enabled = previous;
+    }
     if (!context.mounted) return;
     setState(() => _aiBusy = false);
 
@@ -515,9 +527,15 @@ class _InsightsScreenState extends State<InsightsScreen> {
       trailing: CupertinoButton(
         padding: const EdgeInsets.symmetric(horizontal: 4),
         minSize: 0,
-        onPressed: () => widget.store.sync(),
+        onPressed: widget.store.connected
+            ? () => widget.store.sync()
+            : () => widget.store.showMessage('Connect the band before syncing'),
         child: Text('Sync',
-            style: IosType.body.copyWith(color: IosColor.label(context))),
+            style: IosType.body.copyWith(
+              color: widget.store.connected
+                  ? IosColor.label(context)
+                  : IosColor.secondary(context),
+            )),
       ),
       slivers: <Widget>[
         SliverToBoxAdapter(
@@ -753,12 +771,10 @@ class TrackScreen extends StatelessWidget {
         v.hrTimeline.where((r) => !r.time.isBefore(dayStart)).toList();
     final live = v.liveHr.isEmpty ? null : v.liveHr.last;
     final latestHr = live ?? (hrToday.isEmpty ? null : hrToday.last);
-    final hrMin = hrToday.isEmpty
-        ? 0
-        : hrToday.map((r) => r.value).reduce(math.min);
-    final hrMax = hrToday.isEmpty
-        ? 0
-        : hrToday.map((r) => r.value).reduce(math.max);
+    final hrMin =
+        hrToday.isEmpty ? 0 : hrToday.map((r) => r.value).reduce(math.min);
+    final hrMax =
+        hrToday.isEmpty ? 0 : hrToday.map((r) => r.value).reduce(math.max);
 
     final sleep = v.lastSleep;
 
@@ -977,9 +993,15 @@ class BandScreen extends StatelessWidget {
       trailing: CupertinoButton(
         padding: const EdgeInsets.symmetric(horizontal: 4),
         minSize: 0,
-        onPressed: () => store.sync(),
+        onPressed: store.connected
+            ? () => store.sync()
+            : () => store.showMessage('Connect the band before syncing'),
         child: Text(store.syncing ? 'Syncing' : 'Sync',
-            style: IosType.body.copyWith(color: IosColor.label(context))),
+            style: IosType.body.copyWith(
+              color: store.connected
+                  ? IosColor.label(context)
+                  : IosColor.secondary(context),
+            )),
       ),
       slivers: <Widget>[
         SliverToBoxAdapter(
@@ -1137,6 +1159,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final store = widget.store;
+    final rawName = store.vitals.deviceName;
+    final bandName = rawName.isEmpty || rawName == 'Unknown band'
+        ? 'No band bound'
+        : rawName;
     return IosPage(
       title: 'Settings',
       slivers: <Widget>[
@@ -1152,7 +1178,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      Text(store.vitals.deviceName, style: IosType.title3),
+                      Text(bandName, style: IosType.title3),
                       const SizedBox(height: 2),
                       Text(
                           store.connected
@@ -1277,7 +1303,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: IosSection(
             title: 'About',
             children: <Widget>[
-              const IosRow(title: 'Version', value: '1.0.0'),
+              const IosRow(title: 'Version', value: kAppVersion),
               IosRow(
                   title: 'Firmware',
                   value: store.vitals.firmware,

@@ -19,6 +19,14 @@ flutter analyze --no-pub   → No issues found!
 flutter test --no-pub      → 207 tests, All tests passed!  (29 files in test/)
 flutter build apk --debug --no-pub → √ Built build\app\outputs\flutter-apk\app-debug.apk
 ```
+**09 Dec 2026 audit pass — Flutter re-verified.** A batch of static fixes
+landed (see the top section of `docs/REALNESS.md`): permissions wiring, sync
+truth, connect cleanup, frame retention, export v2, release signing/backup
+config, onboarding/UX honesty. **Flutter 3.35.7 (matching `.metadata`):**
+`flutter analyze --no-pub` → no issues; `flutter test --no-pub` → **207 tests,
+all passed**. An Android debug APK build against the checked-in Gradle template
+is pending in this environment. No on-air retest. Re-run all three commands on
+your machine before treating the tree as green.
 **Local build environment caveat (8 Dec 2026).** This machine's Android NDK installs
 are damaged: `ndk\27.0.12077973\build\cmake\` is missing every packaged support file
 (`abis.cmake`, `platforms.cmake`, `flags.cmake`, `hooks/*`), which made AGP's empty

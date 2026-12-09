@@ -27,22 +27,23 @@ class IosPage extends StatelessWidget {
     return ColoredBox(
       color: dark ? const Color(0xFF000000) : CupertinoColors.white,
       child: CustomScrollView(
-      slivers: <Widget>[
-        CupertinoSliverNavigationBar(
-          largeTitle: Text(title,
-              style: IosType.largeTitle
-                  .copyWith(color: IosColor.label(context))),
-          middle: Text(title,
-              style: IosType.headline.copyWith(color: IosColor.label(context))),
-          alwaysShowMiddle: false,
-          trailing: trailing,
-          leading: leading,
-          backgroundColor: IosColor.background(context),
-          border: null,
-        ),
-        ...slivers,
-        const SliverToBoxAdapter(child: SizedBox(height: 160)),
-      ],
+        slivers: <Widget>[
+          CupertinoSliverNavigationBar(
+            largeTitle: Text(title,
+                style: IosType.largeTitle
+                    .copyWith(color: IosColor.label(context))),
+            middle: Text(title,
+                style:
+                    IosType.headline.copyWith(color: IosColor.label(context))),
+            alwaysShowMiddle: false,
+            trailing: trailing,
+            leading: leading,
+            backgroundColor: IosColor.background(context),
+            border: null,
+          ),
+          ...slivers,
+          const SliverToBoxAdapter(child: SizedBox(height: 160)),
+        ],
       ),
     );
   }
@@ -138,9 +139,7 @@ class IosRow extends StatelessWidget {
       child: Row(
         children: <Widget>[
           if (icon != null) ...<Widget>[
-            Icon(icon,
-                size: 21,
-                color: iconColor ?? IosColor.label(context)),
+            Icon(icon, size: 21, color: iconColor ?? IosColor.label(context)),
             const SizedBox(width: IosSpace.sm),
           ],
           Expanded(
@@ -149,8 +148,8 @@ class IosRow extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 Text(title,
-                    style: IosType.body
-                        .copyWith(color: IosColor.label(context))),
+                    style:
+                        IosType.body.copyWith(color: IosColor.label(context))),
                 if (subtitle != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 1),
@@ -227,8 +226,8 @@ class MetricCard extends StatelessWidget {
           Icon(icon, size: 19, color: color),
           const SizedBox(height: IosSpace.sm),
           Text(label,
-              style:
-                  IosType.footnote.copyWith(color: IosColor.secondary(context))),
+              style: IosType.footnote
+                  .copyWith(color: IosColor.secondary(context))),
           const SizedBox(height: 2),
           Text(value,
               style: (empty ? IosType.title2 : IosType.metric).copyWith(
@@ -269,6 +268,7 @@ class SparkBars extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (values.isEmpty) return const SizedBox(height: 14);
     final max = values.reduce(math.max);
     if (max <= 0) return const SizedBox(height: 14);
     return SizedBox(
@@ -364,9 +364,12 @@ class SleepStageBar extends StatelessWidget {
   static List<SleepStageSlice> slicesFor(SleepSession s) => s.stages.isNotEmpty
       ? s.stages
       : <SleepStageSlice>[
-          SleepStageSlice(stage: 'light', startMinute: 0, minutes: s.lightMinutes),
           SleepStageSlice(
-              stage: 'deep', startMinute: s.lightMinutes, minutes: s.deepMinutes),
+              stage: 'light', startMinute: 0, minutes: s.lightMinutes),
+          SleepStageSlice(
+              stage: 'deep',
+              startMinute: s.lightMinutes,
+              minutes: s.deepMinutes),
           SleepStageSlice(
               stage: 'rem',
               startMinute: s.lightMinutes + s.deepMinutes,
@@ -399,8 +402,8 @@ class SleepStageBar extends StatelessWidget {
                 'Sleep stages through the night',
                 textAlign: TextAlign.center,
                 overflow: TextOverflow.ellipsis,
-                style: IosType.caption
-                    .copyWith(color: IosColor.tertiary(context)),
+                style:
+                    IosType.caption.copyWith(color: IosColor.tertiary(context)),
               ),
             ),
             Text(_hm(session.end.hour, session.end.minute),
@@ -812,10 +815,13 @@ class _RingPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final r = size.width / 2 - 4;
     final c = Offset(size.width / 2, size.height / 2);
-    canvas.drawCircle(c, r, Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 5
-      ..color = CupertinoColors.systemGrey5);
+    canvas.drawCircle(
+        c,
+        r,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 5
+          ..color = CupertinoColors.systemGrey5);
     if (pct <= 0) return;
     canvas.drawArc(
       Rect.fromCircle(center: c, radius: r),
@@ -829,6 +835,7 @@ class _RingPainter extends CustomPainter {
         ..color = IosColor.green,
     );
   }
+
   @override
   bool shouldRepaint(covariant _RingPainter old) => old.pct != pct;
 }
@@ -853,7 +860,11 @@ class FloatingTabBar extends StatelessWidget {
     CupertinoIcons.gear_alt_fill,
   ];
   static const List<String> labels = <String>[
-    'Today', 'Insights', 'Track', 'Band', 'Settings'
+    'Today',
+    'Insights',
+    'Track',
+    'Band',
+    'Settings'
   ];
 
   @override
@@ -866,7 +877,8 @@ class FloatingTabBar extends StatelessWidget {
         height: 62 + bottomInset,
         padding: EdgeInsets.only(bottom: bottomInset),
         decoration: BoxDecoration(
-          color: adaptive(context, CupertinoColors.white, CupertinoColors.black),
+          color:
+              adaptive(context, CupertinoColors.white, CupertinoColors.black),
         ),
         child: Row(
           children: List<Widget>.generate(icons.length, (i) {
@@ -883,7 +895,8 @@ class FloatingTabBar extends StatelessWidget {
                   children: <Widget>[
                     Icon(icons[i], size: 21, color: color),
                     const SizedBox(height: 2),
-                    Text(labels[i], style: IosType.caption.copyWith(color: color)),
+                    Text(labels[i],
+                        style: IosType.caption.copyWith(color: color)),
                   ],
                 ),
               ),

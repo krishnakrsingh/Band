@@ -25,8 +25,10 @@ Uint8List summaryBody({
   int rateAvg = 0,
   int steps = 0,
 }) {
-  List<int> tlv(int key, List<int> value) => <int>[2 + value.length, key, ...value];
-  List<int> le32(int v) => <int>[v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF, (v >> 24) & 0xFF];
+  List<int> tlv(int key, List<int> value) =>
+      <int>[2 + value.length, key, ...value];
+  List<int> le32(int v) =>
+      <int>[v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF, (v >> 24) & 0xFF];
   List<int> le16(int v) => <int>[v & 0xFF, (v >> 8) & 0xFF];
   final entries = <int>[
     ...tlv(1, le32(start)),
@@ -62,7 +64,13 @@ void main() {
 
   test('parseSportSummaryBody decodes the vendor record/TLV layout', () {
     final body = summaryBody(
-        sportType: 7, start: 1765000000, duration: 1800, distance: 5230, calories: 412, rateAvg: 141, steps: 6100);
+        sportType: 7,
+        start: 1765000000,
+        duration: 1800,
+        distance: 5230,
+        calories: 412,
+        rateAvg: 141,
+        steps: 6100);
     final sessions = parseSportSummaryBody(body);
     expect(sessions.length, 1);
     final s = sessions.single;
@@ -82,10 +90,12 @@ void main() {
     expect(parseSportSummaryBody(Uint8List.fromList(<int>[1, 40, 7])), isEmpty);
   });
 
-  test('layout + details parse per SportPlusHandle.parseRequest/parseDetails', () {
+  test('layout + details parse per SportPlusHandle.parseRequest/parseDetails',
+      () {
     // layout body: [0][pkgCount le16][x][sampleSec][len,key]*
     // keys 15=lon(4) 16=lat(4) 17=rate_real(1) → recordLength 9
-    final layoutBody = Uint8List.fromList(<int>[0, 2, 0, 1, 4, 15, 4, 16, 1, 17]);
+    final layoutBody =
+        Uint8List.fromList(<int>[0, 2, 0, 1, 4, 15, 4, 16, 1, 17]);
     final layout = parseSportLayoutBody(layoutBody);
     expect(layout, isNotNull);
     expect(layout!.packageCount, 2);
@@ -97,7 +107,8 @@ void main() {
 
     // details body: [pkgId le16][records of 9B each]; pkgId 2 >= pkgCount 2 → done
     final rec = <int>[0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 120];
-    final detailsBody = Uint8List.fromList(<int>[2, 0, ...rec, ...rec.map((b) => b == 120 ? 125 : b)]);
+    final detailsBody = Uint8List.fromList(
+        <int>[2, 0, ...rec, ...rec.map((b) => b == 120 ? 125 : b)]);
     final samples = parseSportDetailsBody(detailsBody, layout);
     expect(samples.length, 2);
     expect(samples.first.packageId, 2);
@@ -116,10 +127,10 @@ void main() {
     expect(c.summaryDone, isTrue);
 
     final detFut = c.beginDetails();
-    c.feed(BcFrame(bcSportLayoutRsp,
-        Uint8List.fromList(<int>[0, 1, 0, 1, 1, 17]), true));
-    c.feed(BcFrame(bcSportDetailsRsp,
-        Uint8List.fromList(<int>[1, 0, 130]), true)); // pkgId 1 >= count 1
+    c.feed(BcFrame(
+        bcSportLayoutRsp, Uint8List.fromList(<int>[0, 1, 0, 1, 1, 17]), true));
+    c.feed(BcFrame(bcSportDetailsRsp, Uint8List.fromList(<int>[1, 0, 130]),
+        true)); // pkgId 1 >= count 1
     final hr = await detFut.timeout(const Duration(seconds: 1));
     expect(hr, <int>[130]);
   });
@@ -127,7 +138,8 @@ void main() {
   test('SportPlusSync: layout with no data completes details empty', () async {
     final c = SportPlusSync();
     final detFut = c.beginDetails();
-    c.feed(BcFrame(bcSportLayoutRsp, Uint8List.fromList(<int>[0, 0, 0, 0]), true));
+    c.feed(
+        BcFrame(bcSportLayoutRsp, Uint8List.fromList(<int>[0, 0, 0, 0]), true));
     final hr = await detFut.timeout(const Duration(seconds: 1));
     expect(hr, isEmpty);
   });
@@ -177,7 +189,6 @@ void main() {
 }
 
 class _FakeSource implements BandSource {
-
   @override
   Future<List<SportSession>> syncSportPlus({
     Duration timeout = const Duration(seconds: 45),
@@ -198,6 +209,9 @@ class _FakeSource implements BandSource {
 
   @override
   String? get lastSyncDetail => null;
+
+  @override
+  bool get lastSyncHadData => false;
 
   @override
   String? preferredDeviceId;

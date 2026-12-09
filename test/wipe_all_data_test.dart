@@ -14,7 +14,6 @@ import 'package:h59/screens.dart';
 import 'package:h59/store.dart';
 
 class FakeSource implements BandSource {
-
   @override
   Future<List<SportSession>> syncSportPlus({
     Duration timeout = const Duration(seconds: 45),
@@ -35,6 +34,9 @@ class FakeSource implements BandSource {
 
   @override
   String? get lastSyncDetail => null;
+
+  @override
+  bool get lastSyncHadData => false;
 
   @override
   Future<void> connect() async {}
@@ -76,11 +78,10 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{
       'h59.settings':
           '{"schemaVersion":1,"stepGoal":25000,"aiOptedIn":true,"onboarded":true,'
-          '"selectedDeviceId":"AA:BB:CC:DD:EE:FF","alarms":[{"slot":0,"hour":7,'
-          '"minute":0,"repeat":0,"enabled":true}]}',
+              '"selectedDeviceId":"AA:BB:CC:DD:EE:FF","alarms":[{"slot":0,"hour":7,'
+              '"minute":0,"repeat":0,"enabled":true}]}',
       'h59.schemaVersion': 1,
-      'h59.health':
-          '{"schemaVersion":1,"steps":9999,"battery":88,"heartRate":77.0,'
+      'h59.health': '{"schemaVersion":1,"steps":9999,"battery":88,"heartRate":77.0,'
           '"hrHistory":[60,70],"days":[],"sleep":[],"hrSamples":[],"hrvSamples":[],'
           '"stressSamples":[],"spo2Series":[],"spo2MinSeries":[],"spo2HourKeys":[],'
           '"spo2SeriesWithGaps":[],"spo2MinSeriesWithGaps":[],"stressSlots":[],'
@@ -113,7 +114,8 @@ void main() {
     expect(store.toast, 'All data on this phone deleted');
 
     // Persistence really is empty after a reload.
-    final reloaded = AppPersistence(prefs: await SharedPreferences.getInstance());
+    final reloaded =
+        AppPersistence(prefs: await SharedPreferences.getInstance());
     await reloaded.init();
     expect(reloaded.loadHealthData(), isNull);
     expect(reloaded.loadAlarms(), isEmpty);
@@ -150,7 +152,8 @@ void main() {
 
     expect(store.stepGoal, 10000);
     expect(store.toast, 'All data on this phone deleted');
-    final reloaded = AppPersistence(prefs: await SharedPreferences.getInstance());
+    final reloaded =
+        AppPersistence(prefs: await SharedPreferences.getInstance());
     await reloaded.init();
     expect(reloaded.stepGoal, 10000); // 20000 is gone from disk
 
@@ -178,7 +181,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(store.stepGoal, 20000); // untouched
-    final reloaded = AppPersistence(prefs: await SharedPreferences.getInstance());
+    final reloaded =
+        AppPersistence(prefs: await SharedPreferences.getInstance());
     await reloaded.init();
     expect(reloaded.stepGoal, 20000); // still on disk
 

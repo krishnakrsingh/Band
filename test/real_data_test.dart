@@ -30,8 +30,14 @@ void main() {
 
       // verified cmd 0x16 key + [2,1,interval] sub-byte, MINUTES
       final sent = src.sent;
-      expect(sent.any((f) => f.length == 16 && f[0] == 0x16 &&
-          f[1] == 2 && f[2] == 1 && f[3] == 7), isTrue);
+      expect(
+          sent.any((f) =>
+              f.length == 16 &&
+              f[0] == 0x16 &&
+              f[1] == 2 &&
+              f[2] == 1 &&
+              f[3] == 7),
+          isTrue);
 
       store.setHrIntervalMin(999); // clamped
       expect(store.hrIntervalMin, 60);
@@ -56,8 +62,8 @@ void main() {
       final reqDay1 = buildHrHistoryPacket(1);
       expect(reqDay1[0], cmdHrHistoryH59);
       // and today base differs from yesterday base
-      expect(h59BandTimestampForDay(1),
-          isNot(equals(h59BandTimestampForDay(0))));
+      expect(
+          h59BandTimestampForDay(1), isNot(equals(h59BandTimestampForDay(0))));
 
       // simulate a past-day reading arriving from transport
       src.emit(BandReading(hrDay: 1, hrDaySamples: const <int>[60, 61, 0, 63]));
@@ -141,7 +147,8 @@ void main() {
         totalMinutes: 480,
         deepMinutes: 90,
         remMinutes: 100,
-        stages: night().stages
+        stages: night()
+            .stages
             .map((x) => PersistedSleepStage(
                 stage: x.stage, startMinute: x.startMinute, minutes: x.minutes))
             .toList(),
@@ -154,7 +161,11 @@ void main() {
       final v = Vitals(
         sleep: <SleepSession>[night()],
         days: <DayRecord>[
-          DayRecord(date: DateTime(2026, 1, 2), steps: 1, activeMinutes: 1, distanceKm: 0.001),
+          DayRecord(
+              date: DateTime(2026, 1, 2),
+              steps: 1,
+              activeMinutes: 1,
+              distanceKm: 0.001),
         ],
       );
       final summary = buildAiSummary(
@@ -178,7 +189,6 @@ void main() {
 }
 
 class _CapturingSource implements BandSource {
-
   @override
   Future<List<SportSession>> syncSportPlus({
     Duration timeout = const Duration(seconds: 45),
@@ -200,6 +210,9 @@ class _CapturingSource implements BandSource {
   String? preferredDeviceId;
   @override
   String? get lastSyncDetail => null;
+
+  @override
+  bool get lastSyncHadData => false;
   @override
   Future<void> connect() async {}
   @override
@@ -215,6 +228,7 @@ class _CapturingSource implements BandSource {
     sent.add(List<int>.from(bytes));
     return true;
   }
+
   @override
   Future<BandReading> measure(int rtype, {int count = 10}) async =>
       const BandReading();
@@ -239,6 +253,7 @@ class _ReadingController {
       _l.add(controller.add);
     });
   }
+
   void add(BandReading r) {
     _buffer.add(r);
     for (final f in List<void Function(BandReading)>.from(_l)) {

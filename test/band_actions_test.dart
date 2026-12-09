@@ -26,6 +26,9 @@ class _FakeSource implements BandSource {
   String? preferredDeviceId;
   @override
   String? get lastSyncDetail => null;
+
+  @override
+  bool get lastSyncHadData => false;
   @override
   Future<void> connect() async {}
   @override
@@ -63,8 +66,7 @@ class _FakeSource implements BandSource {
   }
 
   void push(BandReading reading) => _readings.add(reading);
-  void setConnected() =>
-      _status.add(const BandStatus(BandLinkState.connected));
+  void setConnected() => _status.add(const BandStatus(BandLinkState.connected));
 }
 
 void main() {
@@ -72,16 +74,18 @@ void main() {
 
   group('0x73 decode', () {
     test('find-phone request carries its on/off byte', () {
-      final on = parseDeviceNotify(makeH59Packet(cmdDeviceNotifyH59, <int>[62, 1]))!;
+      final on =
+          parseDeviceNotify(makeH59Packet(cmdDeviceNotifyH59, <int>[62, 1]))!;
       expect(on.isFindPhone, isTrue);
       expect(on.findPhoneOn, isTrue);
-      final off = parseDeviceNotify(makeH59Packet(cmdDeviceNotifyH59, <int>[62, 0]))!;
+      final off =
+          parseDeviceNotify(makeH59Packet(cmdDeviceNotifyH59, <int>[62, 0]))!;
       expect(off.findPhoneOn, isFalse);
     });
 
     test('touch gesture exposes kind and app state', () {
-      final ev = parseDeviceNotify(
-          makeH59Packet(cmdDeviceNotifyH59, <int>[40, 1, TouchAppState.camera]))!;
+      final ev = parseDeviceNotify(makeH59Packet(
+          cmdDeviceNotifyH59, <int>[40, 1, TouchAppState.camera]))!;
       expect(ev.isTouchGesture, isTrue);
       expect(ev.gestureKind, 1);
       expect(ev.gestureState, TouchAppState.camera);
@@ -89,7 +93,8 @@ void main() {
     });
 
     test('camera realtime control exposes its action', () {
-      final ev = parseDeviceNotify(makeH59Packet(cmdDeviceNotifyH59, <int>[38, 0]))!;
+      final ev =
+          parseDeviceNotify(makeH59Packet(cmdDeviceNotifyH59, <int>[38, 0]))!;
       expect(ev.isCameraRealtime, isTrue);
       expect(ev.cameraRealtimeAction, 0);
     });
@@ -179,8 +184,7 @@ void main() {
       source.push(const BandReading(touchGesture: TouchAppState.camera));
       source.push(const BandReading(cameraAction: CameraAction.intoCameraUi));
       await burst();
-      expect(
-          calls.where((String c) => c.endsWith(':openCamera')).length, 1);
+      expect(calls.where((String c) => c.endsWith(':openCamera')).length, 1);
       // No camera handshake is written any more: the system camera app owns
       // preview and shutter, so cmd 0x02 is only decoded from the band.
       expect(source.sent.any((List<int> f) => f[0] == 0x02), isFalse);
@@ -209,8 +213,8 @@ void main() {
     test('manual heart-rate gesture runs one spot measurement', () async {
       source.setConnected();
       await settle();
-      source.push(
-          const BandReading(touchGesture: TouchAppState.manualHeartRate));
+      source
+          .push(const BandReading(touchGesture: TouchAppState.manualHeartRate));
       source.push(const BandReading(cameraAction: CameraAction.intoCameraUi));
       await burst();
       expect(source.measureCalls, 1);
@@ -219,8 +223,8 @@ void main() {
 
     test('manual heart-rate gesture without the band does not measure',
         () async {
-      source.push(
-          const BandReading(touchGesture: TouchAppState.manualHeartRate));
+      source
+          .push(const BandReading(touchGesture: TouchAppState.manualHeartRate));
       source.push(const BandReading(cameraAction: CameraAction.intoCameraUi));
       await burst();
       expect(source.measureCalls, 0);
@@ -233,8 +237,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 10));
       source.push(const BandReading(cameraAction: CameraAction.intoCameraUi));
       await burst();
-      expect(
-          calls, contains('com.h59.h59/actionbutton:toggleFlashlight'));
+      expect(calls, contains('com.h59.h59/actionbutton:toggleFlashlight'));
       expect(store.toast, 'Double tap → flashlight on');
       // The band default (camera) must not also fire for the burst.
       expect(calls.where((c) => c.endsWith(':open')), isEmpty);
@@ -247,8 +250,7 @@ void main() {
             argument: 'com.instagram.android'),
       );
       for (int i = 0; i < 3; i++) {
-        source.push(
-            const BandReading(cameraAction: CameraAction.intoCameraUi));
+        source.push(const BandReading(cameraAction: CameraAction.intoCameraUi));
         await Future<void>.delayed(const Duration(milliseconds: 10));
       }
       await burst();

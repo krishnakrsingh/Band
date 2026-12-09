@@ -24,6 +24,9 @@ class _FakeSource implements BandSource {
   String? preferredDeviceId;
   @override
   String? get lastSyncDetail => null;
+
+  @override
+  bool get lastSyncHadData => false;
   @override
   Future<void> connect() async {}
   @override
@@ -75,7 +78,8 @@ Future<AppStore> _pumpScreen(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('action picker maps a burst and closes', (WidgetTester tester) async {
+  testWidgets('action picker maps a burst and closes',
+      (WidgetTester tester) async {
     final store = await _pumpScreen(tester);
 
     await tester.scrollUntilVisible(find.text('Single tap'), 200,
@@ -130,10 +134,12 @@ void main() {
     expect(find.text('Manual heart rate'), findsWidgets);
 
     final sheet = tester.widget<Container>(
-      find.ancestor(
-        of: find.byType(CupertinoPicker),
-        matching: find.byType(Container),
-      ).first,
+      find
+          .ancestor(
+            of: find.byType(CupertinoPicker),
+            matching: find.byType(Container),
+          )
+          .first,
     );
     expect(sheet.color, isNotNull,
         reason: 'the picker sheet must not be transparent over the page');

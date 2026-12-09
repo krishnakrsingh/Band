@@ -48,6 +48,7 @@ class DeviceCmd {
   static const int pushMsg = 0x72;
   static const int closeBluetooth = 0x54;
   static const int batterySaving = 0x76;
+
   /// Band-side sport session control. Recovered from QWatch Pro: MMI key
   /// `AU_MMI_RWS_POWER_OFF` = 119 (0x77), payload `[sub, sportType]` sent via
   /// `V6.a(sub, sportType)` in `SportRunningActivity` (sub 1=start, 2=pause,
@@ -174,16 +175,15 @@ class DeviceControl {
     int daysMask = 0x7F,
     int intervalMinutes = 60,
   }) =>
-      makeH59Packet(DeviceCmd.sitLong, <int>[
-        2,
-        enabled ? 1 : 0,
-        byteToBcd(startHour.clamp(0, 23).toInt()),
-        byteToBcd(startMinute.clamp(0, 59).toInt()),
-        byteToBcd(endHour.clamp(0, 23).toInt()),
-        byteToBcd(endMinute.clamp(0, 59).toInt()),
-        daysMask & 0xFF,
-        intervalMinutes.clamp(0, 255).toInt(),
-      ]);
+      buildSedentaryReminderPacket(
+        enabled: enabled,
+        startHour: startHour,
+        startMinute: startMinute,
+        endHour: endHour,
+        endMinute: endMinute,
+        daysMask: daysMask,
+        intervalMinutes: intervalMinutes,
+      );
 
   /// Drink-water reminder. Key 0x27 VERIFIED, payload INFERRED.
   Uint8List setDrinkReminder({
@@ -192,13 +192,12 @@ class DeviceControl {
     int minute = 0,
     int daysMask = 0x7F,
   }) =>
-      makeH59Packet(DeviceCmd.drinkTime, <int>[
-        2,
-        enabled ? 1 : 0,
-        byteToBcd(hour.clamp(0, 23).toInt()),
-        byteToBcd(minute.clamp(0, 59).toInt()),
-        daysMask & 0xFF,
-      ]);
+      buildDrinkReminderPacket(
+        enabled: enabled,
+        hour: hour,
+        minute: minute,
+        daysMask: daysMask,
+      );
 
   /// Heart-rate sampling interval. The three-byte form is the VERIFIED
   /// `band.py set_hr_logging` payload (`cmd 22`, key 0x16).
@@ -219,14 +218,14 @@ class DeviceControl {
     required int lowBpm,
     required int highBpm,
     int intervalMinutes = 10,
+    bool enabled = true,
   }) =>
-      makeH59Packet(0x16, <int>[
-        2,
-        1,
-        intervalMinutes.clamp(0, 255).toInt(),
-        lowBpm.clamp(0, 255).toInt(),
-        highBpm.clamp(0, 255).toInt(),
-      ]);
+      buildHrAlertPacket(
+        lowBpm: lowBpm,
+        highBpm: highBpm,
+        intervalMinutes: intervalMinutes,
+        enabled: enabled,
+      );
 
   /// Read current HR settings (`[1]` read variant from the SDK docs).
   Uint8List readHrSettings() => makeH59Packet(0x16, <int>[1]);
@@ -414,7 +413,8 @@ class DeviceControlScreen extends StatefulWidget {
   final DeviceControl? control;
 
   /// Called with the exact frame and a human label whenever a control is used.
-  /// Returns true only when the band acknowledged the write.
+  /// Returns true only when the phone's GATT stack accepted the write
+  /// (NOT band-side acknowledgement; this firmware never acks these opcodes).
   final Future<bool> Function(Uint8List frame, String label)? onCommand;
   final VoidCallback? onFactoryReset;
   final VoidCallback? onPowerOff;
@@ -462,6 +462,7 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
   void initState() {
     super.initState();
     _hrInterval = widget.store.hrIntervalMin.toDouble();
+    _hrAlerts = widget.store.hrAlerts;
     _control = widget.control ?? DeviceControl();
     unawaited(widget.store.loadActionApps());
   }
@@ -474,8 +475,9 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
       return;
     }
     final ok = await callback(frame, label);
-    // The callback is responsible for user feedback; do not add a second toast.
-    if (!ok) widget.store.showMessage('$label was not sent — see Last error');
+    // The callback owns user feedback (it knows whether the write was accepted);
+    // a second toast here would double-report the same failure.
+    if (!ok) debugPrint('[DEVICECTL] $label write was not sent');
   }
 
   Future<void> _confirm({
@@ -483,6 +485,7 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
     required String message,
     required String actionLabel,
     required VoidCallback onConfirm,
+    bool destructive = false,
   }) async {
     final confirmed = await showCupertinoDialog<bool>(
       context: context,
@@ -498,7 +501,7 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
             child: const Text('Cancel'),
           ),
           CupertinoDialogAction(
-            isDestructiveAction: true,
+            isDestructiveAction: destructive,
             onPressed: () => Navigator.pop(ctx, true),
             child: Text(actionLabel),
           ),
@@ -571,8 +574,8 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
                   'reports nothing for taps faster than about 0.6 s, so a very '
                   'fast double tap arrives as a single press no matter what '
                   'this is set to.',
-                  style: IosType.footnote
-                      .copyWith(color: IosColor.secondary(ctx)),
+                  style:
+                      IosType.footnote.copyWith(color: IosColor.secondary(ctx)),
                 ),
               ),
               const SizedBox(height: IosSpace.sm),
@@ -593,8 +596,8 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
                 child: Text(
                   'Press the band button now. The line below updates on every '
                   'press, so you can see exactly where the boundary falls.',
-                  style: IosType.footnote
-                      .copyWith(color: IosColor.secondary(ctx)),
+                  style:
+                      IosType.footnote.copyWith(color: IosColor.secondary(ctx)),
                 ),
               ),
               const SizedBox(height: IosSpace.sm),
@@ -667,8 +670,9 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
                                 ctx,
                                 title: app.label,
                                 subtitle: app.package,
-                                selected: current.kind == TapActionKind.openApp &&
-                                    current.argument == app.package,
+                                selected:
+                                    current.kind == TapActionKind.openApp &&
+                                        current.argument == app.package,
                                 onTap: () => choose(TapAction(
                                     TapActionKind.openApp,
                                     argument: app.package)),
@@ -758,8 +762,7 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
                       _actionSheetOption(
                         ctx,
                         title: 'Manual heart rate',
-                        selected:
-                            current.kind == TapActionKind.manualHeartRate,
+                        selected: current.kind == TapActionKind.manualHeartRate,
                         onTap: () => choose(TapAction.manualHeartRate),
                       ),
                       _actionSheetOption(
@@ -771,17 +774,15 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
                       _actionSheetOption(
                         ctx,
                         title: 'Play / pause media',
-                        selected:
-                            current.kind == TapActionKind.mediaPlayPause,
+                        selected: current.kind == TapActionKind.mediaPlayPause,
                         onTap: () => choose(TapAction.mediaPlayPause),
                       ),
                       _actionSheetOption(
                         ctx,
                         title: 'Open app…',
-                        subtitle:
-                            current.kind == TapActionKind.openApp
-                                ? widget.store.actionLabel(current)
-                                : 'Pick any installed launcher app',
+                        subtitle: current.kind == TapActionKind.openApp
+                            ? widget.store.actionLabel(current)
+                            : 'Pick any installed launcher app',
                         selected: false,
                         onTap: () => setSheet(() => view = 1),
                       ),
@@ -801,8 +802,8 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
             }
 
             return Padding(
-              padding: EdgeInsets.only(
-                  bottom: MediaQuery.of(ctx).viewInsets.bottom),
+              padding:
+                  EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
               child: Container(
                 height: 440,
                 color: IosColor.background(ctx),
@@ -863,8 +864,7 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
           decoration: BoxDecoration(
             border: Border(
               bottom: BorderSide(
-                  color: IosColor.separator(ctx).withOpacity(0.35),
-                  width: 0.5),
+                  color: IosColor.separator(ctx).withOpacity(0.35), width: 0.5),
             ),
           ),
           child: Row(
@@ -1026,6 +1026,7 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
                 title: 'Clear alarm',
                 message: 'The alarm in slot $_alarmSlot will be erased.',
                 actionLabel: 'Clear',
+                destructive: true,
                 onConfirm: () =>
                     _send(_control.clearAlarm(_alarmSlot), 'Clear alarm'),
               ),
@@ -1092,17 +1093,15 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
             ),
             _ControlSwitch(
               title: 'High / low alerts',
-              subtitle: 'Writes inferred thresholds 50–120 bpm',
+              subtitle:
+                  'Writes the ${widget.store.hrLow}–${widget.store.hrHigh} '
+                  'bpm thresholds from Settings',
               value: _hrAlerts,
               onChanged: (value) {
                 setState(() => _hrAlerts = value);
-                _send(
-                    _control.setHrAlerts(
-                      lowBpm: 50,
-                      highBpm: 120,
-                      intervalMinutes: _hrInterval.round(),
-                    ),
-                    'HR alerts');
+                // The store persists the switch/thresholds and writes the
+                // single inferred cmd 0x16 frame; don't send a second copy.
+                widget.store.setHrAlerts(value);
               },
               isLast: true,
             ),
@@ -1191,7 +1190,8 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
                 if (!mounted) return;
                 setState(() => _findPhoneTest = started);
                 if (!started) {
-                  widget.store.showMessage('Phone alert unavailable on this device');
+                  widget.store
+                      .showMessage('Phone alert unavailable on this device');
                 }
               },
             ),
@@ -1225,6 +1225,7 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
                 title: 'Close Bluetooth',
                 message: 'The band link will be closed and need reconnecting.',
                 actionLabel: 'Close',
+                destructive: true,
                 onConfirm: () =>
                     _send(_control.closeBluetooth(), 'Close Bluetooth'),
               ),
@@ -1239,6 +1240,7 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
                 message: 'No power-off wire command was recovered. This action '
                     'needs the vendor MethodChannel; nothing will be sent.',
                 actionLabel: 'Continue',
+                destructive: true,
                 onConfirm: () {
                   final callback = widget.onPowerOff;
                   if (callback != null) {
@@ -1259,6 +1261,7 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
                 message: 'This erases everything on the band and cannot be '
                     'undone. A verified 0xFF frame will be sent.',
                 actionLabel: 'Reset',
+                destructive: true,
                 onConfirm: () {
                   final callback = widget.onFactoryReset;
                   if (callback != null) {
@@ -1351,4 +1354,3 @@ class _CallControlSectionState extends State<_CallControlSection> {
     ).let();
   }
 }
-

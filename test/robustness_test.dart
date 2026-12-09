@@ -18,7 +18,6 @@ import 'package:h59/screens.dart';
 import 'package:h59/store.dart';
 
 class ThrowingSource implements BandSource {
-
   @override
   Future<List<SportSession>> syncSportPlus({
     Duration timeout = const Duration(seconds: 45),
@@ -37,7 +36,11 @@ class ThrowingSource implements BandSource {
   @override
   String? get lastSyncDetail => null;
 
-  void fail() => _status.add(const BandStatus(BandLinkState.error, 'Radio died'));
+  @override
+  bool get lastSyncHadData => false;
+
+  void fail() =>
+      _status.add(const BandStatus(BandLinkState.error, 'Radio died'));
   void connected() =>
       _status.add(const BandStatus(BandLinkState.connected, 'Connected'));
   StreamController<BandStatus> get statusController => _status;
@@ -75,8 +78,8 @@ class CountingSyncSource extends ThrowingSource {
     syncCalls++;
   }
 
-  void markConnected() =>
-      statusController.add(const BandStatus(BandLinkState.connected, 'Connected'));
+  void markConnected() => statusController
+      .add(const BandStatus(BandLinkState.connected, 'Connected'));
 }
 
 class SuccessAiService implements HealthAiService {
@@ -84,7 +87,8 @@ class SuccessAiService implements HealthAiService {
   void setEnabled(bool enabled) {}
 
   @override
-  Future<HealthAiOutcome> analyze(String summary) async => HealthAiOutcome.success(
+  Future<HealthAiOutcome> analyze(String summary) async =>
+      HealthAiOutcome.success(
         HealthReport(
           quickSummary: 'Looks steady',
           fullAnalysis: 'All recorded values are within your usual range.',
@@ -99,7 +103,8 @@ Future<void> pump() => Future<void>.delayed(Duration.zero);
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('toSleepSession preserves the band stage sequence and awake minutes', () {
+  test('toSleepSession preserves the band stage sequence and awake minutes',
+      () {
     final night = SleepDetail(
       DateTime(2026, 11, 26),
       Uint8List(0),
@@ -115,7 +120,8 @@ void main() {
     final session = toSleepSession(night);
     expect(session.stages.map((s) => s.stage),
         <String>['light', 'deep', 'rem', 'awake', 'light']);
-    expect(session.stages.map((s) => s.startMinute), <int>[0, 120, 165, 195, 205]);
+    expect(
+        session.stages.map((s) => s.startMinute), <int>[0, 120, 165, 195, 205]);
     expect(
       session.stages
           .where((s) => s.stage == 'awake')
@@ -141,11 +147,13 @@ void main() {
       ],
     );
     final restored = HealthSnapshot.fromJson(original.toJson());
-    expect(restored.sleep.single.stages.map((s) => s.stage), <String>['deep', 'rem']);
+    expect(restored.sleep.single.stages.map((s) => s.stage),
+        <String>['deep', 'rem']);
     expect(restored.sleep.single.stages.first.startMinute, 20);
   });
 
-  test('sync failures surface the real error and are kept as lastError', () async {
+  test('sync failures surface the real error and are kept as lastError',
+      () async {
     final source = ThrowingSource();
     final store = AppStore(source: source, demo: false);
     addTearDown(store.dispose);
@@ -157,7 +165,8 @@ void main() {
     expect(store.lastErrorAt, isNotNull);
   });
 
-  test('transport error status becomes a visible toast and lastError', () async {
+  test('transport error status becomes a visible toast and lastError',
+      () async {
     final source = ThrowingSource();
     final store = AppStore(source: source, demo: false);
     addTearDown(store.dispose);
@@ -195,13 +204,14 @@ void main() {
     expect(store.syncIntervalMinutes, 15);
   });
 
-  test('sendRaw reports write acceptance and fails loudly on rejection', () async {
+  test('sendRaw reports write acceptance and fails loudly on rejection',
+      () async {
     final source = ThrowingSource();
     final store = AppStore(source: source, demo: false);
     addTearDown(store.dispose);
 
     expect(await store.sendRaw(<int>[1]), isFalse);
-    expect(store.lastError, contains('did not acknowledge'));
+    expect(store.lastError, contains('was not sent'));
 
     source.sendResult = true;
     expect(await store.sendRaw(<int>[1]), isTrue);

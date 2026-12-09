@@ -42,8 +42,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       icon: CupertinoIcons.bluetooth,
       color: CupertinoColors.black,
       title: 'Find your band',
-      body: 'Keep your band nearby and charged. We’ll scan for it and connect '
-          'in a moment.',
+      body: 'Keep your band nearby and charged. After setup, tap Connect on '
+          'the Today screen and pick your H59 from the list.',
     ),
     _Step(
       icon: CupertinoIcons.check_mark_circled_solid,
@@ -162,17 +162,9 @@ class _OnboardingPage extends StatelessWidget {
           Text(
             step.body,
             textAlign: TextAlign.center,
-            style: IosType.subhead.copyWith(
-                color: IosColor.secondary(context), height: 1.45),
+            style: IosType.subhead
+                .copyWith(color: IosColor.secondary(context), height: 1.45),
           ),
-          if (step.title == 'Find your band') ...<Widget>[
-            const SizedBox(height: IosSpace.xl),
-            const CupertinoActivityIndicator(radius: 13),
-            const SizedBox(height: IosSpace.sm),
-            Text('Scanning for H59…',
-                style: IosType.footnote
-                    .copyWith(color: IosColor.secondary(context))),
-          ],
         ],
       ),
     );

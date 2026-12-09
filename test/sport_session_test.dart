@@ -15,17 +15,12 @@ import 'package:h59/features.dart';
 import 'package:h59/store.dart';
 
 Uint8List frame(int cmd, List<int> payload) {
-  final f = <int>[
-    cmd,
-    ...payload,
-    ...List<int>.filled(14 - payload.length, 0)
-  ];
+  final f = <int>[cmd, ...payload, ...List<int>.filled(14 - payload.length, 0)];
   f.add(f.fold<int>(0, (a, b) => a + b) & 0xFF);
   return Uint8List.fromList(f);
 }
 
 class FakeSource implements BandSource {
-
   @override
   Future<List<SportSession>> syncSportPlus({
     Duration timeout = const Duration(seconds: 45),
@@ -47,6 +42,9 @@ class FakeSource implements BandSource {
 
   @override
   String? get lastSyncDetail => null;
+
+  @override
+  bool get lastSyncHadData => false;
 
   @override
   Future<void> connect() async {}
@@ -97,7 +95,8 @@ void main() {
     expect(c.startSport(7)[15], (0x77 + 1 + 7) & 0xFF);
   });
 
-  testWidgets('starting a session sends cmd 0x77 start to the band when connected',
+  testWidgets(
+      'starting a session sends cmd 0x77 start to the band when connected',
       (tester) async {
     final fake = FakeSource();
     final store = AppStore(source: fake, demo: false);
@@ -129,7 +128,8 @@ void main() {
     store.dispose();
   });
 
-  testWidgets('no band command is sent when disconnected (phone stopwatch only)',
+  testWidgets(
+      'no band command is sent when disconnected (phone stopwatch only)',
       (tester) async {
     final fake = FakeSource();
     final store = AppStore(source: fake, demo: false);

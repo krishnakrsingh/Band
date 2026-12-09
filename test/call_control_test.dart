@@ -41,13 +41,14 @@ void main() {
       final ev = parseDeviceNotify(f(<int>[115, 6, 0, 0]));
       expect(ev!.isAnswerCallGesture, isTrue);
       expect(ev.isKnown, isTrue);
-      expect(parseDeviceNotify(f(<int>[115, 7, 0]))!.isAnswerCallGesture,
-          isFalse);
+      expect(
+          parseDeviceNotify(f(<int>[115, 7, 0]))!.isAnswerCallGesture, isFalse);
     });
   });
 
   group('BleBandSource routes call events into readings', () {
-    test('cmd 0x11 action 1 -> reject; action 3 -> answer; 0x73 type 6 -> answer',
+    test(
+        'cmd 0x11 action 1 -> reject; action 3 -> answer; 0x73 type 6 -> answer',
         () async {
       final s = BleBandSource();
       addTearDown(s.dispose);
@@ -64,8 +65,11 @@ void main() {
           .where((r) => r.callAction != null)
           .map((r) => r.callAction!)
           .toList();
-      expect(actions,
-          [PhoneCallAction.reject, PhoneCallAction.answer, PhoneCallAction.answer]);
+      expect(actions, [
+        PhoneCallAction.reject,
+        PhoneCallAction.answer,
+        PhoneCallAction.answer
+      ]);
     });
   });
 
@@ -73,13 +77,11 @@ void main() {
     test('reject action calls api.reject and toasts the real result', () async {
       final fake = _FakeSource();
       final calls = _FakeCallControl(rejectResult: true);
-      final store =
-          AppStore(source: fake, demo: false, callControl: calls);
+      final store = AppStore(source: fake, demo: false, callControl: calls);
       addTearDown(store.dispose);
       store.setSyncIntervalMinutes(0);
 
-      fake.pushReading(
-          BandReading(callAction: PhoneCallAction.reject));
+      fake.pushReading(BandReading(callAction: PhoneCallAction.reject));
       await Future<void>.delayed(const Duration(milliseconds: 10));
       expect(calls.rejectCount, 1);
       expect(calls.answerCount, 0);
@@ -90,23 +92,20 @@ void main() {
         () async {
       final fake = _FakeSource();
       final calls = _FakeCallControl(answerResult: false);
-      final store =
-          AppStore(source: fake, demo: false, callControl: calls);
+      final store = AppStore(source: fake, demo: false, callControl: calls);
       addTearDown(store.dispose);
       store.setSyncIntervalMinutes(0);
 
       fake.pushReading(BandReading(callAction: PhoneCallAction.answer));
       await Future<void>.delayed(const Duration(milliseconds: 10));
       expect(calls.answerCount, 1);
-      expect(store.toast,
-          contains('answer failed'));
+      expect(store.toast, contains('answer failed'));
     });
 
     test('unknown action is reported, not acted on', () async {
       final fake = _FakeSource();
       final calls = _FakeCallControl();
-      final store =
-          AppStore(source: fake, demo: false, callControl: calls);
+      final store = AppStore(source: fake, demo: false, callControl: calls);
       addTearDown(store.dispose);
       store.setSyncIntervalMinutes(0);
 
@@ -167,6 +166,9 @@ class _FakeSource implements BandSource {
   String? get lastSyncDetail => null;
 
   @override
+  bool get lastSyncHadData => false;
+
+  @override
   Future<void> connect() async {}
 
   @override
@@ -186,7 +188,6 @@ class _FakeSource implements BandSource {
     Duration timeout = const Duration(seconds: 45),
   }) async =>
       const <SportSession>[];
-
 
   @override
   Future<bool> sendRaw(List<int> bytes) async => true;

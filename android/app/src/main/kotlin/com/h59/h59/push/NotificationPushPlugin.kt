@@ -1,11 +1,14 @@
 package com.h59.h59.push
 
+import android.Manifest
 import android.app.Activity
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.telephony.PhoneNumberUtils
@@ -30,6 +33,7 @@ class NotificationPushPlugin :
     companion object {
         const val METHOD_CHANNEL = "com.h59.h59/push"
         const val EVENT_CHANNEL = "com.h59.h59/push_events"
+        private const val REQUEST_PHONE_PERMS = 4211
     }
 
     private var appContext: Context? = null
@@ -113,6 +117,8 @@ class NotificationPushPlugin :
             )
             "openNotificationSettings", "openNotificationAccessSettings" ->
                 result.success(openNotificationSettings(ctx))
+            "requestPhonePermissions" -> result.success(requestPhonePermissions())
+            "openAppSettings" -> result.success(openAppSettings(ctx))
             "start" -> {
                 PushState.enabled = true
                 CallMonitor.start(ctx)
@@ -150,6 +156,43 @@ class NotificationPushPlugin :
             }
             else -> result.notImplemented()
         }
+    }
+
+    /**
+     * Ask for the optional call/SMS grants the receivers need. Returns true
+     * only when everything was already granted; false means the system dialog
+     * was shown (or no activity was available).
+     */
+    private fun requestPhonePermissions(): Boolean {
+        val ctx = appContext ?: return false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+        val wanted = mutableListOf(
+            Manifest.permission.READ_PHONE_STATE,
+            Manifest.permission.RECEIVE_SMS,
+            Manifest.permission.SEND_SMS,
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            wanted += Manifest.permission.ANSWER_PHONE_CALLS
+        }
+        val missing = wanted.filter {
+            ctx.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) return true
+        val activity = activityRef?.get() ?: return false
+        activity.requestPermissions(missing.toTypedArray(), REQUEST_PHONE_PERMS)
+        return false
+    }
+
+    /** Android app-details page, for grants the user denied permanently. */
+    private fun openAppSettings(ctx: Context): Boolean = try {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:${ctx.packageName}"),
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        (activityRef?.get() ?: ctx).startActivity(intent)
+        true
+    } catch (e: Throwable) {
+        false
     }
 
     private fun hasNotificationAccess(ctx: Context): Boolean {

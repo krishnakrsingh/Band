@@ -114,8 +114,7 @@ class AiUnavailable extends AiResult {
           'AI unavailable — too many requests. Try again later.',
         AiFailureReason.serverError =>
           'AI unavailable — Gemini is busy. Try again later.',
-        AiFailureReason.network =>
-          'AI unavailable — no network connection.',
+        AiFailureReason.network => 'AI unavailable — no network connection.',
         AiFailureReason.cancelled => 'AI analysis cancelled.',
         _ => 'AI unavailable — $message',
       };
@@ -146,7 +145,7 @@ class AiConfig {
     String? model,
     String? baseUrl,
     this.enabled = false,
-  })  : _apiKey = (apiKey ?? String.fromEnvironment('GEMINI_API_KEY')).trim() {
+  }) : _apiKey = (apiKey ?? String.fromEnvironment('GEMINI_API_KEY')).trim() {
     if (model != null) this.model = model;
     if (baseUrl != null) this.baseUrl = baseUrl;
   }
@@ -255,7 +254,8 @@ class GeminiHealthAi {
     'properties': <String, dynamic>{
       'quick_summary': <String, dynamic>{
         'type': 'STRING',
-        'description': 'A short plain-text summary of the most important points.',
+        'description':
+            'A short plain-text summary of the most important points.',
       },
       'full_analysis': <String, dynamic>{
         'type': 'STRING',
@@ -309,7 +309,8 @@ Produce the JSON object now.''';
   /// Throws [AiException] on every failure path (including a missing/invalid
   /// key) so callers cannot accidentally show an empty/garbage report. Use
   /// [analyzeSafe] for a result object instead.
-  Future<HealthReport> analyze(String summary, {AiCancelToken? cancelToken}) async {
+  Future<HealthReport> analyze(String summary,
+      {AiCancelToken? cancelToken}) async {
     cancelToken?.throwIfCancelled();
 
     if (!config.enabled) {
@@ -402,7 +403,8 @@ Produce the JSON object now.''';
   }
 
   /// Non-throwing wrapper around [analyze].
-  Future<AiResult> analyzeSafe(String summary, {AiCancelToken? cancelToken}) async {
+  Future<AiResult> analyzeSafe(String summary,
+      {AiCancelToken? cancelToken}) async {
     try {
       return AiSuccess(await analyze(summary, cancelToken: cancelToken));
     } on AiException catch (e) {
@@ -421,20 +423,12 @@ Produce the JSON object now.''';
     try {
       body = jsonDecode(response.body) as Map<String, dynamic>?;
     } catch (_) {
-      // A 200 with non-JSON text means the structured-output request was
-      // ignored by the endpoint; keep the text rather than failing the user.
-      if (status >= 200 && status < 300 && response.body.trim().isNotEmpty) {
-        final text = response.body.trim();
-        return HealthReport(
-          quickSummary: _ellipsize(text.split(RegExp(r'\n\s*\n')).first, 240),
-          fullAnalysis: text,
-          recommendations: const <String>[],
-          generatedAt: DateTime.now(),
-        );
-      }
+      // A 200 containing HTML (captive portal/proxy page) or arbitrary prose is
+      // not a valid generated report. Fail honestly instead of presenting the
+      // response body as wellness insight.
       throw AiException(
         'Gemini returned HTTP $status with an unreadable response.',
-        reason: _reasonForStatus(status),
+        reason: AiFailureReason.badResponse,
       );
     }
 
@@ -458,9 +452,8 @@ Produce the JSON object now.''';
     }
 
     final candidate = candidates.first;
-    final content = candidate is Map
-        ? candidate['content'] as Map<String, dynamic>?
-        : null;
+    final content =
+        candidate is Map ? candidate['content'] as Map<String, dynamic>? : null;
     final parts = content?['parts'] as List<dynamic>?;
     final text = parts
             ?.whereType<Map>()
@@ -484,25 +477,33 @@ Produce the JSON object now.''';
       final decoded = jsonDecode(cleaned);
       if (decoded is Map<String, dynamic>) data = decoded;
     } catch (_) {
-      // Fall through to the plain-text fallback below.
+      // Fall through to structured-output validation. A 200 containing HTML
+      // (captive portal/proxy page), arbitrary prose or malformed JSON is not a
+      // wellness report and must never be shown as one.
     }
 
     if (data == null) {
-      final firstParagraph = cleaned.split(RegExp(r'\n\s*\n')).first.trim();
-      return HealthReport(
-        quickSummary: _ellipsize(firstParagraph, 240),
-        fullAnalysis: cleaned,
-        recommendations: const <String>[],
-        generatedAt: DateTime.now(),
+      throw const AiException(
+        'Gemini returned a non-JSON response instead of health insights.',
+        reason: AiFailureReason.badResponse,
+      );
+    }
+    // Validate the promised schema; a random JSON object is not an insight.
+    final hasQuick =
+        data.containsKey('quick_summary') || data.containsKey('quickSummary');
+    final hasFull =
+        data.containsKey('full_analysis') || data.containsKey('fullAnalysis');
+    if (!hasQuick || !hasFull || !data.containsKey('recommendations')) {
+      throw const AiException(
+        'Gemini returned JSON without the required health-report fields.',
+        reason: AiFailureReason.badResponse,
       );
     }
 
-    final quick = (data['quick_summary'] ?? data['quickSummary'] ?? '')
-        .toString()
-        .trim();
-    final full = (data['full_analysis'] ?? data['fullAnalysis'] ?? '')
-        .toString()
-        .trim();
+    final quick =
+        (data['quick_summary'] ?? data['quickSummary'] ?? '').toString().trim();
+    final full =
+        (data['full_analysis'] ?? data['fullAnalysis'] ?? '').toString().trim();
     final rawRecommendations = data['recommendations'];
     final recommendations = <String>[];
     if (rawRecommendations is List) {
@@ -510,12 +511,10 @@ Produce the JSON object now.''';
         if (item is String && item.trim().isNotEmpty) {
           recommendations.add(item.trim());
         } else if (item is Map) {
-          final value = (item['text'] ??
-                  item['title'] ??
-                  item['recommendation'] ??
-                  '')
-              .toString()
-              .trim();
+          final value =
+              (item['text'] ?? item['title'] ?? item['recommendation'] ?? '')
+                  .toString()
+                  .trim();
           if (value.isNotEmpty) recommendations.add(value);
         }
       }
@@ -614,7 +613,6 @@ Produce the JSON object now.''';
     return value;
   }
 
-  static String _ellipsize(String text, int max) => text.length <= max
-      ? text
-      : '${text.substring(0, max - 1).trimRight()}…';
+  static String _ellipsize(String text, int max) =>
+      text.length <= max ? text : '${text.substring(0, max - 1).trimRight()}…';
 }

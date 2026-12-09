@@ -18,12 +18,15 @@ returns strings/bytes without touching the filesystem.
 
 - `buildExportFilename` produces `h59-health-<UTC stamp>.<ext>`
   (`:41-52`).
-- `exportJson`/`exportJsonBytes` write schema version 1, the marker
-  `h59.health-export`, UTC timestamps, HR history, per-day steps/active
-  minutes/distance/calories, sleep sessions, SpO₂ and device info (`:35-100`).
-- `exportCsv`/`exportCsvBytes` emit three sections — `steps`, `hr`, `sleep`
-  (`:102-146`). `hrHistory` has no per-sample clock in the app model, so HR
-  rows use a zero-based index instead of invented times (`:103-106`).
+- `exportJson`/`exportJsonBytes` write schema version **2**, the marker
+  `h59.health-export`, UTC timestamps, HR history **and timestamped HR
+  samples**, per-day steps/active minutes/distance/calories, sleep sessions,
+  SpO₂ series, stress/HRV series and slots, blood pressure, per-day HR,
+  band workouts and naps, plus device info.
+- `exportCsv`/`exportCsvBytes` emit `steps`, `hr`, `sleep`, `spo2`, `stress`,
+  `hrv`, `bloodPressure`, `workout` and `nap` sections. `hrHistory` has no
+  per-sample clock in the app model, so HR rows use a zero-based index instead
+  of invented times; series rows use their real index/hour/slot.
 - All instants are UTC ISO-8601 and each section is hand-written JSON, not
   code-generated (`:58-64`).
 
@@ -36,8 +39,8 @@ shows "Copied … to clipboard" (`data_features.dart:764-768`,
 
 `HealthImporter.importBytes/importJson` (`:198-360`) is strict:
 
-- wrong marker, wrong/newer `schemaVersion`, or a wrong container type fails the
-  whole import with `ImportFailure` (`:206-231`);
+- wrong marker, newer-than-known `schemaVersion`, or a wrong container type
+  fails the whole import with `ImportFailure`; v1 exports remain importable;
 - invalid individual HR/day/sleep records are skipped and reported as
   `ImportSuccess.warnings`, never replaced with fabricated values (`:233-360`);
 - inconsistent sleep stage durations and inverted intervals are rejected

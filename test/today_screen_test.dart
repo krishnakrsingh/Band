@@ -13,7 +13,6 @@ import 'package:h59/store.dart';
 import 'package:h59/ui.dart';
 
 class _FakeSource implements BandSource {
-
   @override
   Future<List<SportSession>> syncSportPlus({
     Duration timeout = const Duration(seconds: 45),
@@ -30,6 +29,9 @@ class _FakeSource implements BandSource {
   String? preferredDeviceId;
   @override
   String? get lastSyncDetail => null;
+
+  @override
+  bool get lastSyncHadData => false;
   @override
   Future<void> connect() async {}
   @override

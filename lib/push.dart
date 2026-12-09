@@ -72,6 +72,8 @@ abstract class PushRulesGateway {
   Future<void> start();
   Future<void> stop();
   Future<bool> openNotificationSettings();
+  Future<bool> requestPhonePermissions();
+  Future<bool> openAppSettings();
 }
 
 /// Production gateway delegating to the static [PushApi] channel facade.
@@ -96,6 +98,12 @@ class NativePushGateway implements PushRulesGateway {
 
   @override
   Future<bool> openNotificationSettings() => PushApi.openNotificationSettings();
+
+  @override
+  Future<bool> requestPhonePermissions() => PushApi.requestPhonePermissions();
+
+  @override
+  Future<bool> openAppSettings() => PushApi.openAppSettings();
 }
 
 /// Metadata-only mirror of a native capture event.
@@ -143,8 +151,7 @@ class PushEvent {
   }
 
   @override
-  String toString() =>
-      'PushEvent(kind: ${kind.name}, type: $type, ts: $ts, '
+  String toString() => 'PushEvent(kind: ${kind.name}, type: $type, ts: $ts, '
       'state: $state, source: $source, dnd: $dnd, buzz: $buzz)';
 }
 
@@ -256,7 +263,8 @@ class PushApi {
   static Future<bool> openNotificationSettings() async {
     if (!isSupported) return false;
     try {
-      return await _method.invokeMethod<bool>('openNotificationSettings') ?? false;
+      return await _method.invokeMethod<bool>('openNotificationSettings') ??
+          false;
     } on MissingPluginException {
       return false;
     } on PlatformException {
@@ -267,6 +275,33 @@ class PushApi {
   /// Alias matching the native/plan naming.
   static Future<bool> openNotificationAccessSettings() =>
       openNotificationSettings();
+
+  /// Shows the Android runtime dialog for the optional call/SMS permissions.
+  /// Returns true only when everything was already granted; false means the
+  /// dialog was shown (re-check [status] after the user answers).
+  static Future<bool> requestPhonePermissions() async {
+    if (!isSupported) return false;
+    try {
+      return await _method.invokeMethod<bool>('requestPhonePermissions') ??
+          false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// Opens this app's Android settings page (for permanently denied grants).
+  static Future<bool> openAppSettings() async {
+    if (!isSupported) return false;
+    try {
+      return await _method.invokeMethod<bool>('openAppSettings') ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
 
   /// Enable capture + haptics and refresh call state.
   static Future<void> start() async {
@@ -303,13 +338,22 @@ class PushApi {
       final raw = (value as Map<Object?, Object?>?)?['categories']
           as Map<Object?, Object?>?;
       if (raw == null) return <int, bool>{};
-      return <int, bool>{
-        for (final e in raw.entries)
-          int.parse(e.key! as String): e.value == true,
-      };
+      // Native currently sends string keys, but tolerate ints and skip any
+      // malformed entry instead of throwing (which left the UI on a spinner).
+      final out = <int, bool>{};
+      for (final e in raw.entries) {
+        final key = e.key;
+        final type = key is int ? key : int.tryParse('$key');
+        if (type == null) continue;
+        out[type] = e.value == true;
+      }
+      return out;
     } on MissingPluginException {
       return <int, bool>{};
     } on PlatformException {
+      return <int, bool>{};
+    } catch (_) {
+      // A bad payload must degrade to documented defaults, not a hang.
       return <int, bool>{};
     }
   }
@@ -336,7 +380,8 @@ class PushApi {
   static Future<bool> sendQuickReply(String number, String text) async {
     if (!isSupported) return false;
     try {
-      return await _method.invokeMethod<bool>('sendQuickReply', <String, Object?>{
+      return await _method
+              .invokeMethod<bool>('sendQuickReply', <String, Object?>{
             'number': number,
             'text': text,
           }) ??

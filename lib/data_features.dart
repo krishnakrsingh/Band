@@ -29,7 +29,7 @@ import 'protocol.dart';
 
 /// Version of the on-disk export shape. Bump when adding/removing fields so the
 /// importer can refuse formats it does not understand.
-const int healthExportSchemaVersion = 1;
+const int healthExportSchemaVersion = 2;
 
 /// Stable marker written into every JSON export so an arbitrary JSON blob is
 /// never mistaken for health data.
@@ -96,6 +96,42 @@ class HealthExporter {
       'restingHr': vitals.restingHr,
       'deviceName': vitals.deviceName,
       'firmware': vitals.firmware,
+      // Everything the app can display must survive "export my data".
+      'hrSamples': vitals.hrSamples
+          .map((r) => <String, dynamic>{
+                'value': r.value,
+                'time': r.time.toUtc().toIso8601String(),
+              })
+          .toList(growable: false),
+      'spo2Series': List<int>.from(vitals.spo2Series),
+      'spo2MinSeries': List<int>.from(vitals.spo2MinSeries),
+      'spo2HourKeys': List<int>.from(vitals.spo2HourKeys),
+      'spo2SeriesWithGaps': List<int>.from(vitals.spo2SeriesWithGaps),
+      'spo2MinSeriesWithGaps': List<int>.from(vitals.spo2MinSeriesWithGaps),
+      'stress': vitals.stress,
+      'hrvSpot': vitals.hrvSpot,
+      'stressSamples': List<int>.from(vitals.stressSamples),
+      'hrvSamples': List<int>.from(vitals.hrvSamples),
+      'stressSlots': List<int>.from(vitals.stressSlots),
+      'hrvSlots': List<int>.from(vitals.hrvSlots),
+      'bpSystolic': vitals.bpSystolic,
+      'bpDiastolic': vitals.bpDiastolic,
+      'bpHeartRate': vitals.bpHeartRate,
+      'dayHr': <String, List<int>>{
+        for (final e in vitals.dayHr.entries)
+          e.key.toUtc().toIso8601String(): List<int>.from(e.value),
+      },
+      'workouts':
+          vitals.workouts.map((w) => w.toJson()).toList(growable: false),
+      'naps': vitals.naps
+          .map((n) => <String, dynamic>{
+                'dayIndex': n.dayIndex,
+                'start': n.start.toUtc().toIso8601String(),
+                'end': n.end.toUtc().toIso8601String(),
+                'stages':
+                    n.stages.map((s) => s.toJson()).toList(growable: false),
+              })
+          .toList(growable: false),
     };
   }
 
@@ -115,7 +151,7 @@ class HealthExporter {
       ..writeln('# $healthExportKind v$healthExportSchemaVersion')
       ..writeln(
           '# exportedAt=${(now ?? DateTime.now()).toUtc().toIso8601String()}')
-      ..writeln('section,a,b,c,d,e,f');
+      ..writeln('section,a,b,c,d,e,f,g');
 
     for (final d in vitals.days) {
       buf.writeln(<String>[
@@ -144,6 +180,57 @@ class HealthExporter {
         '${s.remMinutes}',
         '${s.lightMinutes}',
         '${s.awakeMinutes}',
+      ].map(_csvCell).join(','));
+    }
+    // Series that the app graphs but the old export dropped. Each row keeps
+    // its real index/hour/slot; no timestamps are invented.
+    for (var i = 0; i < vitals.spo2Series.length; i++) {
+      buf.writeln(<String>[
+        'spo2',
+        '${i < vitals.spo2HourKeys.length ? vitals.spo2HourKeys[i] : i}',
+        '${vitals.spo2Series[i]}',
+        i < vitals.spo2MinSeries.length ? '${vitals.spo2MinSeries[i]}' : '',
+      ].map(_csvCell).join(','));
+    }
+    for (var i = 0; i < vitals.stressSamples.length; i++) {
+      buf.writeln(<String>[
+        'stress',
+        '${i < vitals.stressSlots.length ? vitals.stressSlots[i] : i}',
+        '${vitals.stressSamples[i]}',
+      ].map(_csvCell).join(','));
+    }
+    for (var i = 0; i < vitals.hrvSamples.length; i++) {
+      buf.writeln(<String>[
+        'hrv',
+        '${i < vitals.hrvSlots.length ? vitals.hrvSlots[i] : i}',
+        '${vitals.hrvSamples[i]}',
+      ].map(_csvCell).join(','));
+    }
+    if (vitals.bpSystolic > 0 || vitals.bpDiastolic > 0) {
+      buf.writeln(<String>[
+        'bloodPressure',
+        '${vitals.bpSystolic}',
+        '${vitals.bpDiastolic}',
+        '${vitals.bpHeartRate}',
+      ].map(_csvCell).join(','));
+    }
+    for (final w in vitals.workouts) {
+      buf.writeln(<String>[
+        'workout',
+        w.startTime.toUtc().toIso8601String(),
+        '${w.sportType}',
+        '${w.durationSec}',
+        '${w.distanceM}',
+        '${w.calories}',
+        '${w.rateAvg}',
+      ].map(_csvCell).join(','));
+    }
+    for (final n in vitals.naps) {
+      buf.writeln(<String>[
+        'nap',
+        n.start.toUtc().toIso8601String(),
+        n.end.toUtc().toIso8601String(),
+        '${n.totalMinutes}',
       ].map(_csvCell).join(','));
     }
     return buf.toString();
@@ -226,7 +313,9 @@ class HealthImporter {
       return const ImportFailure('Not an H59 health export.');
     }
     final version = map['schemaVersion'];
-    if (version is! int || version != healthExportSchemaVersion) {
+    // v1 files (no series/workout fields) stay importable; newer-than-known
+    // formats are refused so we never misread a future shape.
+    if (version is! int || version < 1 || version > healthExportSchemaVersion) {
       return ImportFailure('Unsupported export schema version: $version.');
     }
     // Structural sections must have the right container type. Bad *items*
@@ -313,7 +402,10 @@ class HealthImporter {
       final total = _readNonNegativeInt(item, 'totalMinutes');
       final deep = _readNonNegativeInt(item, 'deepMinutes');
       final rem = _readNonNegativeInt(item, 'remMinutes');
-      if (start == null || end == null || total == null || deep == null ||
+      if (start == null ||
+          end == null ||
+          total == null ||
+          deep == null ||
           rem == null) {
         warn('Skipped sleep #$i: invalid field.');
         continue;
@@ -352,6 +444,91 @@ class HealthImporter {
       ));
     }
 
+    List<int> readIntSeries(String key) {
+      final raw = map[key];
+      if (raw == null) return const <int>[];
+      if (raw is! List) {
+        warn('Ignored non-list "$key".');
+        return const <int>[];
+      }
+      final out = <int>[];
+      for (var i = 0; i < raw.length; i++) {
+        final value = raw[i];
+        if (value is num) {
+          out.add(value.round());
+        } else {
+          warn('Skipped "$key" #$i: $value.');
+        }
+      }
+      return out;
+    }
+
+    final hrSamples = <TimedReading>[];
+    final rawHrSamples = map['hrSamples'];
+    if (rawHrSamples is List) {
+      for (var i = 0; i < rawHrSamples.length; i++) {
+        final item = rawHrSamples[i];
+        final reading =
+            item is Map<String, dynamic> ? TimedReading.fromJson(item) : null;
+        if (reading == null) {
+          warn('Skipped hrSamples #$i: invalid reading.');
+        } else {
+          hrSamples.add(reading);
+        }
+      }
+    }
+
+    final dayHr = <DateTime, List<int>>{};
+    final rawDayHr = map['dayHr'];
+    if (rawDayHr is Map) {
+      rawDayHr.forEach((key, value) {
+        final date = key is String ? DateTime.tryParse(key) : null;
+        if (date == null || value is! List) {
+          warn('Skipped dayHr entry "$key".');
+          return;
+        }
+        final rows = <int>[];
+        for (final v in value) {
+          if (v is num) {
+            rows.add(v.round());
+          } else {
+            warn('Skipped dayHr value for "$key": $v.');
+          }
+        }
+        if (rows.isNotEmpty) dayHr[date.toLocal()] = rows;
+      });
+    }
+
+    final workouts = <SportSession>[];
+    final rawWorkouts = map['workouts'];
+    if (rawWorkouts is List) {
+      for (var i = 0; i < rawWorkouts.length; i++) {
+        final item = rawWorkouts[i];
+        final workout =
+            item is Map<String, dynamic> ? SportSession.fromJson(item) : null;
+        if (workout == null) {
+          warn('Skipped workout #$i: invalid record.');
+        } else {
+          workouts.add(workout);
+        }
+      }
+    }
+
+    final naps = <NapSession>[];
+    final rawNaps = map['naps'];
+    if (rawNaps is List) {
+      for (var i = 0; i < rawNaps.length; i++) {
+        final item = rawNaps[i];
+        final nap =
+            item is Map<String, dynamic> ? NapSession.fromJson(item) : null;
+        if (nap == null) {
+          warn('Skipped nap #$i: invalid record.');
+        } else {
+          naps.add(nap);
+        }
+      }
+    }
+
     final deviceName = map['deviceName'] is String
         ? map['deviceName'] as String
         : 'Unknown band';
@@ -366,12 +543,30 @@ class HealthImporter {
         charging: charging,
         lastSyncAt: lastSyncAt,
         hrHistory: hrHistory,
+        hrSamples: hrSamples,
         days: days,
         sleep: sleep,
         spo2: spo2,
         restingHr: restingHr,
         deviceName: deviceName,
         firmware: firmware,
+        spo2Series: readIntSeries('spo2Series'),
+        spo2MinSeries: readIntSeries('spo2MinSeries'),
+        spo2HourKeys: readIntSeries('spo2HourKeys'),
+        spo2SeriesWithGaps: readIntSeries('spo2SeriesWithGaps'),
+        spo2MinSeriesWithGaps: readIntSeries('spo2MinSeriesWithGaps'),
+        stress: readNonNegativeInt('stress'),
+        hrvSpot: readNonNegativeInt('hrvSpot'),
+        stressSamples: readIntSeries('stressSamples'),
+        hrvSamples: readIntSeries('hrvSamples'),
+        stressSlots: readIntSeries('stressSlots'),
+        hrvSlots: readIntSeries('hrvSlots'),
+        bpSystolic: readNonNegativeInt('bpSystolic'),
+        bpDiastolic: readNonNegativeInt('bpDiastolic'),
+        bpHeartRate: readNonNegativeInt('bpHeartRate'),
+        dayHr: dayHr,
+        workouts: workouts,
+        naps: naps,
       ),
       warnings: List<String>.unmodifiable(warnings),
     );
@@ -563,8 +758,7 @@ class AiSummaryBuilder {
       final key = latest == null
           ? DateTime(anchor.year, anchor.month, anchor.day)
           : DateTime(latest.year, latest.month, latest.day);
-      const caveat =
-          'Sleep stage fields left at zero/blank mean not provided; '
+      const caveat = 'Sleep stage fields left at zero/blank mean not provided; '
           'awake minutes are included when the band reports stage-5 awake.';
       final existing = mergedNotes[key];
       mergedNotes[key] =
@@ -582,8 +776,8 @@ class AiSummaryBuilder {
         if (values[i] <= 0) continue;
         final DateTime t;
         if (hasKeys) {
-          t = baseMidnight.add(
-              Duration(milliseconds: slot.inMilliseconds * keys[i]));
+          t = baseMidnight
+              .add(Duration(milliseconds: slot.inMilliseconds * keys[i]));
         } else {
           t = anchor.subtract(Duration(
               milliseconds: slot.inMilliseconds * (values.length - 1 - i)));
@@ -612,8 +806,8 @@ class AiSummaryBuilder {
     if (vitals.bpSystolic > 0 && vitals.bpDiastolic > 0) {
       final key = DateTime(anchor.year, anchor.month, anchor.day);
       bp[key] = <AiBpSample>[
-        AiBpSample(anchor,
-            vitals.bpSystolic.toDouble(), vitals.bpDiastolic.toDouble()),
+        AiBpSample(anchor, vitals.bpSystolic.toDouble(),
+            vitals.bpDiastolic.toDouble()),
       ];
     }
 
@@ -660,7 +854,9 @@ class SavedAiReport {
     final full = rawReport['fullAnalysis'];
     final generated = rawReport['generatedAt'];
     final recs = rawReport['recommendations'];
-    if (quick is! String || full is! String || generated is! String ||
+    if (quick is! String ||
+        full is! String ||
+        generated is! String ||
         recs is! List) {
       return null;
     }

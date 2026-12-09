@@ -256,6 +256,10 @@ abstract class BandSource {
   /// Null when the transport does not track it. Never a fabricated success.
   String? get lastSyncDetail => null;
 
+  /// True when the last [sync] actually received at least one history family
+  /// (NUS or bc/SPP). Callers must not report a successful sync otherwise.
+  bool get lastSyncHadData => false;
+
   /// Sends a frame and returns true only when the GATT stack accepted the
   /// write locally. This is NOT band-side acknowledgement: the firmware sends
   /// no response for these opcodes. Callers must not claim the band acted.
@@ -390,6 +394,7 @@ class BleBandSource implements BandSource {
     if (_stopping) return null;
     return _backoff.next();
   }
+
   late final H59FrameDecoder _frames = H59FrameDecoder(onFrame: _onFrame);
   late final BcFrameDecoder _bulk =
       BcFrameDecoder(onFrame: _onBc, verifyCrc: true);
@@ -539,7 +544,14 @@ class BleBandSource implements BandSource {
         _connect(chosen.device);
       });
       FlutterBluePlus.cancelWhenScanComplete(scanSub);
-      await Future<void>.delayed(const Duration(seconds: 16));
+      // Wait for the scan to finish (or a device to be picked) instead of
+      // always burning a fixed 16 seconds before looking at the results.
+      final scanDeadline = DateTime.now().add(const Duration(seconds: 16));
+      while (_device == null &&
+          FlutterBluePlus.isScanningNow &&
+          DateTime.now().isBefore(scanDeadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
       if (_device == null) {
         final all = FlutterBluePlus.lastScanResults;
         if (all.isNotEmpty) {
@@ -578,8 +590,13 @@ class BleBandSource implements BandSource {
     _state = BandLinkState.connecting;
     _emit();
     try {
+      // flutter_blue_plus requires an explicit licence. Commercial terms apply
+      // unless the build is genuinely non-profit; set that only with
+      // --dart-define=FBP_NONPROFIT=true.
       await d.connect(
-        license: License.nonprofit,
+        license: const bool.fromEnvironment('FBP_NONPROFIT')
+            ? License.nonprofit
+            : License.commercial,
         mtu: 247,
         timeout: const Duration(seconds: 35),
       );
@@ -669,7 +686,25 @@ class BleBandSource implements BandSource {
       await _requestHistory(settle: const Duration(milliseconds: 3000));
       await startLiveHr();
     } catch (e) {
+      // Never leave a half-open GATT link behind: a later connect would fail
+      // with "already connected" while the UI still shows nothing bound.
       _state = BandLinkState.error;
+      _device = null;
+      _tx = null;
+      _rx = null;
+      _sppTx = null;
+      _sppRx = null;
+      await _rxSub?.cancel();
+      _rxSub = null;
+      await _sppSub?.cancel();
+      _sppSub = null;
+      await _connSub?.cancel();
+      _connSub = null;
+      try {
+        await d.disconnect();
+      } catch (_) {
+        // Already gone — nothing to clean up.
+      }
       _emit('Connect failed: $e');
     }
   }
@@ -767,6 +802,7 @@ class BleBandSource implements BandSource {
     Duration settle = const Duration(milliseconds: 2000),
   }) async {
     _historyFrames.clear();
+    _lastSyncHadData = false;
 
     // NUS history requests (16-byte frames).
     await _send(_protocol.requestHrHistory(0));
@@ -833,10 +869,27 @@ class BleBandSource implements BandSource {
   @override
   Future<void> sync() async {
     final wasLiveHr = _liveHr;
-    if (wasLiveHr) await stopHr();
-    await _requestHistory(settle: const Duration(milliseconds: 2500));
-    // Sync must not silently kill live HR for the rest of the session.
-    if (wasLiveHr) await startLiveHr();
+    _lastSyncDetail = null;
+    _lastSyncHadData = false;
+    if (wasLiveHr) _pauseLiveHrPolling();
+    try {
+      await _requestHistory(settle: const Duration(milliseconds: 2500));
+    } finally {
+      // Sync must not silently kill live HR for the rest of the session — but
+      // don't try to restart it on a link that just failed.
+      if (wasLiveHr && _state == BandLinkState.connected) {
+        await startLiveHr();
+      }
+    }
+  }
+
+  /// Stop the local 5 s HR poll WITHOUT telling the band to disable its own
+  /// logging. [stopHr] does send `setHrLogging(false)`, which used to leave
+  /// band HR logging off if a sync was interrupted mid-way.
+  void _pauseLiveHrPolling() {
+    _hrPoll?.cancel();
+    _hrPoll = null;
+    _liveHr = false;
   }
 
   /// Sport-plus workout history over the bc/SPP channel. Sequence mirrors the
@@ -861,13 +914,19 @@ class BleBandSource implements BandSource {
       const maxDetails = 20;
       for (var i = 0; i < sessions.length && i < maxDetails; i++) {
         collector.beginDetails();
-        final sent = await _sendBc(
-            buildSportDetailRequest(sessions[i].sportType, sessions[i].startTimeUnix));
+        final sent = await _sendBc(buildSportDetailRequest(
+            sessions[i].sportType, sessions[i].startTimeUnix));
         if (!sent) break;
         final hr = await collector.waitDetails(const Duration(seconds: 8));
         if (hr.isNotEmpty) sessions[i] = sessions[i].copyWith(hrSeries: hr);
       }
+      if (sessions.length > maxDetails) {
+        // Never pretend the whole history was pulled: say what was capped.
+        _lastSyncDetail = '${_lastSyncDetail ?? 'Sync'} · workouts capped '
+            'at $maxDetails of ${sessions.length}';
+      }
       if (sessions.isNotEmpty) {
+        _lastSyncHadData = true;
         _readings.add(BandReading(workouts: List<SportSession>.of(sessions)));
       }
       debugPrint('[BLE] sport-plus sessions=${sessions.length}');
@@ -885,6 +944,12 @@ class BleBandSource implements BandSource {
   @override
   String? get lastSyncDetail => _lastSyncDetail;
 
+  /// Set by [sync] only when real history frames or bc records arrived.
+  bool _lastSyncHadData = false;
+
+  @override
+  bool get lastSyncHadData => _lastSyncHadData;
+
   void _publishHistory() {
     final watched = <int>[
       cmdHrHistoryH59,
@@ -896,6 +961,7 @@ class BleBandSource implements BandSource {
     final received = watched
         .where((cmd) => (_historyFrames[cmd] ?? const <Uint8List>[]).isNotEmpty)
         .length;
+    if (received > 0) _lastSyncHadData = true;
     // These are the NUS families; the two bc families (SpO2, sleep) arrive
     // later on the SPP channel and are not counted here.
     _lastSyncDetail =
@@ -1079,7 +1145,8 @@ class BleBandSource implements BandSource {
 
   /// Label for band-side alert/reminder events (0x73 types 49/58/50/51).
   /// Data-report types return null — they flow through typed fields instead.
-  static String? _notifyLabel(DeviceNotifyEvent ev) {    if (ev.isHrAlertHigh) {
+  static String? _notifyLabel(DeviceNotifyEvent ev) {
+    if (ev.isHrAlertHigh) {
       return 'Band alert: high heart rate ${ev.hrAlertBpm} bpm';
     }
     if (ev.isHrAlertLow) {
@@ -1090,14 +1157,27 @@ class BleBandSource implements BandSource {
     return null;
   }
 
+  /// Commands whose frames are decoded as history. Everything else (live HR,
+  /// notify events, battery, call actions) is handled below and deliberately
+  /// NOT retained — keeping every frame grew this map for the whole session.
+  static const Set<int> _historyCmds = <int>{
+    cmdHrHistoryH59,
+    cmdStepsH59,
+    cmdStressHistoryH59,
+    cmdHrvHistoryH59,
+    cmdSleepHistoryH59,
+  };
+
   void _onFrame(Uint8List f) {
     final cmd = f[0] & 0x7F;
-    // Past-day HR capture (cmd 21 day!=0) is routed separately, never into
-    // today's `_historyFrames`, so it can't corrupt the day-0 parse.
-    if (cmd == cmdHrHistoryH59 && _capturingDay != null) {
-      _dayHrFrames.putIfAbsent(_capturingDay!, () => <Uint8List>[]).add(f);
-    } else {
-      _historyFrames.putIfAbsent(cmd, () => <Uint8List>[]).add(f);
+    if (_historyCmds.contains(cmd)) {
+      // Past-day HR capture (cmd 21 day != 0) is routed separately, never into
+      // today's `_historyFrames`, so it can't corrupt the day-0 parse.
+      if (cmd == cmdHrHistoryH59 && _capturingDay != null) {
+        _dayHrFrames.putIfAbsent(_capturingDay!, () => <Uint8List>[]).add(f);
+      } else {
+        _historyFrames.putIfAbsent(cmd, () => <Uint8List>[]).add(f);
+      }
     }
 
     // set_time (cmd 1) reply: this is the capability bitmap on this band.
@@ -1126,8 +1206,8 @@ class BleBandSource implements BandSource {
       final ev = parseDeviceNotify(f);
       if (ev != null) {
         if (ev.batteryLevel != null) {
-          _readings.add(BandReading(
-              battery: ev.batteryLevel, charging: ev.isCharging));
+          _readings.add(
+              BandReading(battery: ev.batteryLevel, charging: ev.isCharging));
         }
         if (ev.hrBpm != null) {
           _readings.add(BandReading(heartRate: ev.hrBpm));
@@ -1179,7 +1259,9 @@ class BleBandSource implements BandSource {
       // single frame, so the tap count (if the firmware reports one at all) can
       // only be found by diffing frames. Guessing it would be dishonest.
       debugPrint('[BLE] 0x02 raw $f action=$action');
-      if (action != null && action >= CameraAction.intoCameraUi && action <= CameraAction.finish) {
+      if (action != null &&
+          action >= CameraAction.intoCameraUi &&
+          action <= CameraAction.finish) {
         _readings.add(BandReading(cameraAction: action));
       }
       return;
@@ -1212,9 +1294,8 @@ class BleBandSource implements BandSource {
     // Live value: the band's byte3 when valid, else a median-smoothed
     // 60000/RRI over the last few real beat intervals (single-beat RRI
     // jitters; the median of real measurements does not invent anything).
-    final isHrFrame = f.length > 1 &&
-        (f[1] & 0x7F) == OpenH59Rt.heartRate &&
-        sample.accepted;
+    final isHrFrame =
+        f.length > 1 && (f[1] & 0x7F) == OpenH59Rt.heartRate && sample.accepted;
     final hr = isHrFrame
         ? _liveHrSmooth.observe(
             byte3: f.length > 3 ? f[3] : 0, rriMs: sample.rriMs)
@@ -1235,6 +1316,11 @@ class BleBandSource implements BandSource {
   void _onBc(BcFrame frame) {
     debugPrint('[BLE] BC type=0x${frame.type.toRadixString(16)} '
         'bytes=${frame.body.length}');
+    if (frame.type == bcSpo2 ||
+        frame.type == bcSleep ||
+        frame.type == bcSleepLunch) {
+      _lastSyncHadData = true;
+    }
     // Sport-plus workout sync frames (0x42/0x44/0x45) feed the active
     // collector, if one is running.
     _sportCollector?.feed(frame);

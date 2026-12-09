@@ -69,7 +69,6 @@ final Uint8List reconstructedAnchor =
 Future<void> _pump() => Future<void>.delayed(const Duration(milliseconds: 20));
 
 class _FakeSource implements BandSource {
-
   @override
   Future<List<SportSession>> syncSportPlus({
     Duration timeout = const Duration(seconds: 45),
@@ -89,6 +88,9 @@ class _FakeSource implements BandSource {
   String? preferredDeviceId;
   @override
   String? get lastSyncDetail => null;
+
+  @override
+  bool get lastSyncHadData => false;
 
   void pushReading(BandReading reading) => _readings.add(reading);
   void pushStatus(BandStatus status) => _status.add(status);

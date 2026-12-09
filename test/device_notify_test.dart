@@ -14,7 +14,6 @@ import 'package:h59/store.dart';
 Uint8List f(List<int> b) => Uint8List.fromList(b);
 
 class FakeSource implements BandSource {
-
   @override
   Future<List<SportSession>> syncSportPlus({
     Duration timeout = const Duration(seconds: 45),
@@ -35,6 +34,9 @@ class FakeSource implements BandSource {
 
   @override
   String? get lastSyncDetail => null;
+
+  @override
+  bool get lastSyncHadData => false;
 
   void pushReading(BandReading r) => _readings.add(r);
 
@@ -81,10 +83,10 @@ void main() {
   });
 
   group('real frames from the 6 Dec on-wrist capture', () {
-    test('[115, 1, 0, …] = HR data changed (arrives each logging interval)', () {
-      final ev = parseDeviceNotify(f(<int>[
-        115, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 116
-      ]));
+    test('[115, 1, 0, …] = HR data changed (arrives each logging interval)',
+        () {
+      final ev = parseDeviceNotify(
+          f(<int>[115, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 116]));
       expect(ev, isNotNull);
       expect(ev!.type, 1);
       expect(ev.isHrDataChanged, isTrue);
@@ -92,9 +94,8 @@ void main() {
     });
 
     test('[115, 12, 49, 0, …] = battery 49%, not charging', () {
-      final ev = parseDeviceNotify(f(<int>[
-        115, 12, 49, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 17
-      ]));
+      final ev = parseDeviceNotify(
+          f(<int>[115, 12, 49, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 17]));
       expect(ev, isNotNull);
       expect(ev!.isBattery, isTrue);
       expect(ev.batteryLevel, 49);
@@ -102,9 +103,8 @@ void main() {
     });
 
     test('[115, 44, 0, …] (hour-boundary burst) = unknown type, kept raw', () {
-      final ev = parseDeviceNotify(f(<int>[
-        115, 44, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 159
-      ]));
+      final ev = parseDeviceNotify(
+          f(<int>[115, 44, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 159]));
       expect(ev, isNotNull);
       expect(ev!.type, 44);
       expect(ev.isKnown, isFalse); // not silently dropped, not mislabeled
@@ -132,7 +132,8 @@ void main() {
       expect(ev.hrAlertBpm, 130);
     });
 
-    test('type 58 = heart warning: sub 1 = low, sub 2 = high, frame[3] = bpm', () {
+    test('type 58 = heart warning: sub 1 = low, sub 2 = high, frame[3] = bpm',
+        () {
       final low = parseDeviceNotify(f(<int>[115, 58, 1, 45, 0]));
       expect(low!.isHrAlertLow, isTrue);
       expect(low.hrAlertBpm, 45);
@@ -155,7 +156,8 @@ void main() {
   });
 
   group('BleBandSource routes 0x73 reports into readings', () {
-    test('battery, HR and SpO₂ events become BandReadings; not live HR', () async {
+    test('battery, HR and SpO₂ events become BandReadings; not live HR',
+        () async {
       final s = BleBandSource();
       addTearDown(s.dispose);
       final got = <BandReading>[];
@@ -178,7 +180,8 @@ void main() {
       expect(s.liveHrPhaseForTest, LiveHrPhase.idle);
     });
 
-    test('0x73 alert/reminder frames produce bandEvent readings; type 1 does not',
+    test(
+        '0x73 alert/reminder frames produce bandEvent readings; type 1 does not',
         () async {
       final s = BleBandSource();
       addTearDown(s.dispose);

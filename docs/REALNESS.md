@@ -8,6 +8,64 @@ was verified on the real phone/band from what is still unverified.
 `flutter test --no-pub` → **207 passed**; `flutter analyze --no-pub` → **no
 issues** (7 Dec 2026). Additive, no schema destructive changes.
 
+## 09 Dec 2026 — audit fixes (Flutter verification; native build check pending)
+
+This pass changed source. **Flutter 3.35.7** (matching `.metadata`, channel
+stable), `flutter analyze --no-pub` and `flutter test --no-pub` were re-run
+after the edits: **No issues found!** / **all 207 tests passed**. An Android
+debug APK build was started against the checked-in Gradle template; see the
+build result. **No on-wrist/on-air verification was done.** The temporary SDK
+used for checks lives outside the repo.
+
+Fixed in this pass:
+
+- **Release honesty/config:** BLE connect uses `License.commercial` (override
+  with `--dart-define=FBP_NONPROFIT=true` only if true); release signing reads
+  `android/key.properties` when present (debug fallback only for local runs);
+  app label is `H59 Band`.
+- **Backup/privacy:** `allowBackup=false` plus legacy/API-31 extraction rules
+  exclude SharedPreferences and files, so cached health data and the Gemini key
+  no longer go to cloud backup or device transfer. **At-rest encryption of the
+  API key is still not implemented** (still plaintext SharedPreferences inside
+  the app sandbox); this needs Keystore/EncryptedSharedPreferences before a
+  high-threat model release.
+- **Runtime permissions:** new `requestPhonePermissions` native method + buttons
+  on the permissions and Band-alerts screens request `READ_PHONE_STATE`,
+  `RECEIVE_SMS`, `SEND_SMS` and (API 26+) `ANSWER_PHONE_CALLS`. The old copy
+  claiming Android asks "at the moment it is needed" was false and is gone.
+  Notification-listener access remains a system-Settings grant.
+- **Sync truth:** `lastSyncAt` moves only when the transport reports that real
+  history arrived (`lastSyncHadData`); an empty sync says so and does not claim
+  success. The Sync buttons require a live connection; a tap while
+  disconnected says to connect rather than claiming sync.
+- **Transport:** failed connects disconnect and clear GATT/service state;
+  scan waits only while scanning (16 s cap); `_historyFrames` keeps history
+  opcodes only (live HR/0x73/battery no longer accumulate); sync pauses the
+  local HR timer without disabling band HR logging, and restarts it only on a
+  live link; sport-plus detail truncation is reported.
+- **Data loss:** partial day/sleep syncs merge by date/night instead of
+  replacing the cache; malformed `readDayHr`/`readIntList` values are skipped,
+  never zero-filled.
+- **Settings consistency:** Device-control HR alerts use the persisted
+  `hrLow`/`hrHigh` and share one protocol builder with the store; reminder
+  frames use the same builders (no duplicated literals).
+- **Export:** JSON schema is now **v2** and carries HR samples, SpO₂ series,
+  stress/HRV series and slots, BP, per-day HR, workouts and naps; CSV gains
+  spo2/stress/hrv/bp/workout/nap rows. The importer still accepts v1 and
+  refuses unknown versions.
+- **UX/honesty:** onboarding no longer shows a fake "Scanning…" spinner;
+  destructive dialogs are only red for destructive actions; AI per-tap consent
+  restores the previous config instead of clobbering the persisted opt-in;
+  Gemini responses that are non-JSON, unparseable, or missing the required
+  fields are rejected instead of being shown as a health report;
+  wipe disconnects the band and clears the in-memory API key; Settings reads a
+  single app-version constant.
+
+Still unverified / not done: no on-air retest of any of the above; API-key
+at-rest encryption; a real release keystore; Play/privacy declarations; the
+account-deletion + policy questionnaire items already listed in
+`docs/HANDOVER.md`.
+
 ## 08 Dec 2026 — tap bursts verified on air; firmware press-rate limit measured
 
 Controlled on-air session (band `H59_BA06`, phone `RZGL325K28P`, app debug build

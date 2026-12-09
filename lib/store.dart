@@ -30,7 +30,9 @@ List<int> _keepLastN(List<int> values, int n) {
 class AppStore extends ChangeNotifier {
   AppStore(
       {BandSource? source,
-      bool demo = true,
+      // Demo data must be asked for explicitly: a caller that forgets `source`
+      // gets an empty, honest store, never fabricated readings.
+      bool demo = false,
       AppPersistence? persistence,
       CallControlApi? callControl,
       Duration? tapWindow}) {
@@ -38,8 +40,8 @@ class AppStore extends ChangeNotifier {
     _persistence = persistence;
     _callControl = callControl ?? MethodChannelCallControl();
     final int? windowOverride = tapWindow?.inMilliseconds;
-    _tapWindowMs = windowOverride ??
-        (persistence?.tapWindowMs ?? 1500).clamp(400, 2000);
+    _tapWindowMs =
+        windowOverride ?? (persistence?.tapWindowMs ?? 1500).clamp(400, 2000);
     _tapCounter = _newTapCounter();
     if (persistence != null) {
       _stepGoal = persistence.stepGoal;
@@ -227,8 +229,7 @@ class AppStore extends ChangeNotifier {
   List<LaunchableApp> _actionApps = const <LaunchableApp>[];
   bool _actionAppsLoading = false;
 
-  static Map<TapBurst, TapAction> _defaultTapActions() =>
-      <TapBurst, TapAction>{
+  static Map<TapBurst, TapAction> _defaultTapActions() => <TapBurst, TapAction>{
         TapBurst.single: TapAction.followBand,
         TapBurst.double: TapAction.nothing,
         TapBurst.triple: TapAction.nothing,
@@ -481,10 +482,29 @@ class AppStore extends ChangeNotifier {
     }
     if (reading.steps != null) _vitals.steps = reading.steps!;
     if (reading.days != null && reading.days!.isNotEmpty) {
-      _vitals.days = reading.days!;
+      // A partial sync must not throw away cached older days: merge by local
+      // date, newest reading wins for a date the band just resent.
+      final byDate = <DateTime, DayRecord>{};
+      for (final d in _vitals.days) {
+        byDate[DateTime(d.date.year, d.date.month, d.date.day)] = d;
+      }
+      for (final d in reading.days!) {
+        byDate[DateTime(d.date.year, d.date.month, d.date.day)] = d;
+      }
+      _vitals.days = byDate.values.toList()
+        ..sort((a, b) => a.date.compareTo(b.date));
     }
     if (reading.sleep != null && reading.sleep!.isNotEmpty) {
-      _vitals.sleep = reading.sleep!;
+      // Same for nights: replace a night the band resent, keep older nights.
+      final byStart = <DateTime, SleepSession>{};
+      for (final s in _vitals.sleep) {
+        byStart[s.start] = s;
+      }
+      for (final s in reading.sleep!) {
+        byStart[s.start] = s;
+      }
+      _vitals.sleep = byStart.values.toList()
+        ..sort((a, b) => a.start.compareTo(b.start));
     }
     // cmd-13 best-effort, separate; doesn't override bc-0x27.
     if (reading.cmd13Sleep != null) {
@@ -657,10 +677,19 @@ class AppStore extends ChangeNotifier {
         } catch (e) {
           debugPrint('sport-plus sync failed: $e');
         }
-        _vitals.lastSyncAt = DateTime.now();
-        _setToast(
-            _source!.lastSyncDetail ?? 'Sync finished (no detail reported)');
-        await persistVitals();
+        final hadData = _source!.lastSyncHadData;
+        final detail = _source!.lastSyncDetail;
+        if (hadData) {
+          // Only real history makes the cache fresh. A sync that received
+          // nothing must not move the timestamp or claim success.
+          _vitals.lastSyncAt = DateTime.now();
+          await persistVitals();
+          _setToast(detail ?? 'Sync finished');
+        } else {
+          _setToast(detail == null
+              ? 'Sync finished — the band sent no history'
+              : 'Sync finished — the band sent no new history ($detail)');
+        }
       } catch (e) {
         _fail('Sync failed: $e');
       } finally {
@@ -792,19 +821,34 @@ class AppStore extends ChangeNotifier {
     _hrAlerts = v;
     if (!v) _activeHrAlert = null;
     _persistence?.saveHrAlerts(v);
+    _writeHrThresholds();
     _emit();
   }
 
   void setHrLow(int v) {
     _hrLow = v.clamp(30, _hrHigh - 1);
     _persistence?.saveHrLow(_hrLow);
+    _writeHrThresholds();
     _emit();
   }
 
   void setHrHigh(int v) {
     _hrHigh = v.clamp(_hrLow + 1, 220);
     _persistence?.saveHrHigh(_hrHigh);
+    _writeHrThresholds();
     _emit();
+  }
+
+  /// Push the user's alert thresholds **and** enabled state to the band. Same
+  /// inferred cmd 0x16 payload the Device-control toggle uses, so the two
+  /// screens can no longer disagree.
+  void _writeHrThresholds() {
+    unawaited(_source?.sendRaw(buildHrAlertPacket(
+      lowBpm: _hrLow,
+      highBpm: _hrHigh,
+      intervalMinutes: _hrIntervalMin,
+      enabled: _hrAlerts,
+    )));
   }
 
   /// Real effect, not theater. `reminders` toggles app-level nudges AND sends
@@ -831,20 +875,11 @@ class AppStore extends ChangeNotifier {
   void _sendReminderFrames(bool enabled) {
     final s = _source;
     if (s == null) return;
-    // cmd 0x25 sedentary `[2,enabled,9,0,18,0,0x7F,60]`; 0x27 drink `[2,enabled,9,0,0x7F]`.
-    // Inferred payloads; hardware-unverified; honest send-only.
-    unawaited(s.sendRaw(makeH59Packet(0x25, <int>[
-      2,
-      enabled ? 1 : 0,
-      byteToBcd(9),
-      0,
-      byteToBcd(18),
-      0,
-      0x7F,
-      60
-    ])));
-    unawaited(s.sendRaw(
-        makeH59Packet(0x27, <int>[2, enabled ? 1 : 0, byteToBcd(9), 0, 0x7F])));
+    // Inferred 0x25/0x27 payloads (see docs/RE_*); hardware-unverified and
+    // honest send-only. Builders live in protocol.dart so the Device-control
+    // screen and this store path can never drift apart.
+    unawaited(s.sendRaw(buildSedentaryReminderPacket(enabled: enabled)));
+    unawaited(s.sendRaw(buildDrinkReminderPacket(enabled: enabled)));
   }
 
   void finishOnboarding() {
@@ -858,6 +893,10 @@ class AppStore extends ChangeNotifier {
   /// health-derived reports. Kept as a callback to avoid a store → UI/AI
   /// dependency; wired in `main.dart` to `AiReportStore.clear()`.
   void Function()? onAiConsentRevoked;
+
+  /// Invoked after [wipeAllData] so the owner can clear secrets that live
+  /// outside persistence (the in-memory Gemini API key).
+  void Function()? onDataWiped;
 
   /// Persist the single AI opt-in flag. All AI screens read [aiOptedIn]
   /// instead of keeping their own in-memory copy. Revoking consent also asks
@@ -876,8 +915,6 @@ class AppStore extends ChangeNotifier {
     _emit();
   }
 
-
-
   /// Returns true only when the GATT stack accepted the write. That is not a
   /// band-side acknowledgement; toasts must say "sent", never "done".
   Future<bool> sendRaw(List<int> bytes) async {
@@ -887,7 +924,12 @@ class AppStore extends ChangeNotifier {
       return false;
     }
     final ok = await source.sendRaw(bytes);
-    if (!ok) _fail('Band did not acknowledge the command');
+    if (!ok) {
+      // A failed local write is NOT a band rejection: this firmware never acks
+      // these opcodes, so the only true statement is that nothing was sent.
+      _fail('Command was not sent — the phone rejected the Bluetooth write '
+          '(the band does not acknowledge these opcodes)');
+    }
     _emit();
     return ok;
   }
@@ -1039,6 +1081,15 @@ class AppStore extends ChangeNotifier {
   Future<void> wipeAllData() async {
     final p = _persistence;
     final wasAiOptedIn = _aiOptedIn;
+    // A wipe must also stop the live link, otherwise GATT + live HR keep
+    // running after the user asked for all local data to be deleted.
+    try {
+      await _source?.disconnect();
+    } catch (_) {
+      // The wipe still proceeds if the radio is already gone.
+    }
+    _connected = false;
+    _connecting = false;
     await p?.clearAll();
     // Re-read defaults from the now-empty persistence (same defaults as the
     // constructor would use on a fresh install).
@@ -1072,6 +1123,7 @@ class AppStore extends ChangeNotifier {
     _liveHrPhase = LiveHrPhase.idle;
     _restartSyncTimer();
     if (wasAiOptedIn) onAiConsentRevoked?.call();
+    onDataWiped?.call();
     _setToast('All data on this phone deleted');
     _emit();
   }
@@ -1151,7 +1203,7 @@ class AppStore extends ChangeNotifier {
   }
 
   String? _measurementLabel(BandReading r) {
-    if (r.spo2 != null) return 'SpOâ‚‚ ${r.spo2}%';
+    if (r.spo2 != null) return 'SpO₂ ${r.spo2}%';
     if (r.bpSystolic != null && r.bpDiastolic != null) {
       return 'BP ${r.bpSystolic}/${r.bpDiastolic}';
     }

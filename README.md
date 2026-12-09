@@ -1,4 +1,4 @@
-# H59 Ã¢â‚¬â€ Flutter companion app (current state)
+# H59 — Flutter companion app (current state)
 
 A Flutter companion for the screenless **H59 / Colmi / QWatch Pro** fitness band.
 It talks to the band over real BLE, decodes the recovered wire protocol, and
@@ -9,8 +9,9 @@ plugins are registered in
 `android/app/src/main/kotlin/com/h59/h59/MainActivity.kt`.
 
 **Size:** see `lib/` and `test/`.
-`flutter test --no-pub` runs **180 tests, all passing** (26 files);
-`flutter analyze --no-pub` reports **no issues** (verified 7 Dec 2026).
+`flutter test --no-pub` runs **207 tests across 29 files**;
+`flutter analyze --no-pub` reports **no issues**. Re-verified on Flutter
+3.35.7 on 9 Dec 2026 after this session's edits.
 
 > **New agent? Start with [docs/HANDOVER.md](docs/HANDOVER.md)** (also summarized
 > in [AGENTS.md](AGENTS.md)): objective, architecture, verified-vs-unverified lists,
@@ -64,7 +65,7 @@ adb devices
 adb -s <device> install -r build\app\outputs\flutter-apk\app-debug.apk
 ```
 
-Force-stop the vendor app before testing Ã¢â‚¬â€ it holds the band's GATT
+Force-stop the vendor app before testing — it holds the band's GATT
 connection. The exact session commands are in `docs/HARDWARE_GATE.md:20-31`.
 
 ## Configure GEMINI_API_KEY
@@ -96,14 +97,14 @@ tiles have small `SparkBars` (`lib/ui.dart`).
 
 ## Current-state documentation
 
-- [USER_MANUAL.md](docs/USER_MANUAL.md) Ã¢â‚¬â€ every shipped screen and flow.
-- [ARCHITECTURE.md](docs/ARCHITECTURE.md) Ã¢â‚¬â€ layers, class map, data flow, native bridges.
-- [API_REFERENCE.md](docs/API_REFERENCE.md) Ã¢â‚¬â€ public Dart API index.
-- [TEST_PLAN.md](docs/TEST_PLAN.md) Ã¢â‚¬â€ what the 180 tests cover and what still needs hardware.
-- [PERSISTENCE.md](docs/PERSISTENCE.md) Ã¢â‚¬â€ on-disk keys, schema, cache, retention.
-- [DATA_FEATURES.md](docs/DATA_FEATURES.md) Ã¢â‚¬â€ export/import and report cache.
-- [AI_INTEGRATION.md](docs/AI_INTEGRATION.md) Ã¢â‚¬â€ opt-in Gemini contract and failures.
-- [FEATURE_COVERAGE.md](docs/FEATURE_COVERAGE.md) Ã¢â‚¬â€ status of every feature family.
+- [USER_MANUAL.md](docs/USER_MANUAL.md) — every shipped screen and flow.
+- [ARCHITECTURE.md](docs/ARCHITECTURE.md) — layers, class map, data flow, native bridges.
+- [API_REFERENCE.md](docs/API_REFERENCE.md) — public Dart API index.
+- [TEST_PLAN.md](docs/TEST_PLAN.md) — what the 207 tests cover and what still needs hardware.
+- [PERSISTENCE.md](docs/PERSISTENCE.md) — on-disk keys, schema, cache, retention.
+- [DATA_FEATURES.md](docs/DATA_FEATURES.md) — export/import and report cache.
+- [AI_INTEGRATION.md](docs/AI_INTEGRATION.md) — opt-in Gemini contract and failures.
+- [FEATURE_COVERAGE.md](docs/FEATURE_COVERAGE.md) — status of every feature family.
 
 The reverse-engineering notes (`docs/RE_*.md`), critiques, reviews, work logs,
 `docs/HARDWARE_GATE.md`, and `docs/ROADMAP.md` are **historical records** and

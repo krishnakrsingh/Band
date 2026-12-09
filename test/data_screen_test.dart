@@ -13,7 +13,6 @@ import 'package:h59/features.dart';
 import 'package:h59/store.dart';
 
 class FakeSource implements BandSource {
-
   @override
   Future<List<SportSession>> syncSportPlus({
     Duration timeout = const Duration(seconds: 45),
@@ -35,6 +34,9 @@ class FakeSource implements BandSource {
 
   @override
   String? get lastSyncDetail => null;
+
+  @override
+  bool get lastSyncHadData => false;
 
   @override
   Future<void> connect() async {}
@@ -76,7 +78,8 @@ void main() {
     final fake = FakeSource();
     final store = AppStore(source: fake, demo: false);
     store.vitals.deviceName = 'H59_BA06';
-    store.vitals.lastSyncAt = DateTime.now().subtract(const Duration(minutes: 2));
+    store.vitals.lastSyncAt =
+        DateTime.now().subtract(const Duration(minutes: 2));
     fake._status.add(const BandStatus(BandLinkState.connected));
 
     await tester.pumpWidget(CupertinoApp(home: DataScreen(store: store)));

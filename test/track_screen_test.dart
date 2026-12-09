@@ -13,7 +13,6 @@ import 'package:h59/screens.dart';
 import 'package:h59/store.dart';
 
 class _FakeSource implements BandSource {
-
   @override
   Future<List<SportSession>> syncSportPlus({
     Duration timeout = const Duration(seconds: 45),
@@ -31,6 +30,9 @@ class _FakeSource implements BandSource {
   String? preferredDeviceId;
   @override
   String? get lastSyncDetail => null;
+
+  @override
+  bool get lastSyncHadData => false;
 
   @override
   Future<void> connect() async {}
@@ -79,18 +81,16 @@ void main() {
     expect(find.text('No band data yet'), findsOneWidget);
     expect(find.text('No sleep session recorded'), findsOneWidget);
     // The stripped flow must not exist anywhere on the page.
-    expect(
-        find.textContaining(RegExp('add data', caseSensitive: false)),
+    expect(find.textContaining(RegExp('add data', caseSensitive: false)),
+        findsNothing);
+    expect(find.textContaining(RegExp('recent entries', caseSensitive: false)),
         findsNothing);
     expect(
-        find.textContaining(RegExp('recent entries', caseSensitive: false)),
-        findsNothing);
-    expect(find.textContaining(RegExp(r'log (a )?workout', caseSensitive: false)),
+        find.textContaining(RegExp(r'log (a )?workout', caseSensitive: false)),
         findsNothing);
     // Honesty footnote: everything is band-derived.
     expect(
-        find.textContaining(
-            RegExp('no manual logging', caseSensitive: false)),
+        find.textContaining(RegExp('no manual logging', caseSensitive: false)),
         findsOneWidget);
   });
 
@@ -140,8 +140,7 @@ void main() {
     expect(find.text('6h 51m'), findsOneWidget);
     expect(find.text('72'), findsOneWidget); // latest HR sample
     // Still no manual-entry affordances.
-    expect(
-        find.textContaining(RegExp('add data', caseSensitive: false)),
+    expect(find.textContaining(RegExp('add data', caseSensitive: false)),
         findsNothing);
   });
 
@@ -151,8 +150,8 @@ void main() {
     addTearDown(store.dispose);
     store.setSyncIntervalMinutes(0);
 
-    await tester.pumpWidget(
-        CupertinoApp(home: SleepDetailScreen(store: store)));
+    await tester
+        .pumpWidget(CupertinoApp(home: SleepDetailScreen(store: store)));
     await tester.binding.setSurfaceSize(const Size(400, 2400));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pump();

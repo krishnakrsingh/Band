@@ -253,7 +253,6 @@ class _PillSelector extends StatelessWidget {
   }
 }
 
-
 // ---------------------------------------------------------------------------
 // 1. Vitals detail — HR, SpO₂, BP, stress, HRV, temperature, body battery,
 //    UV and glucose behind one scrollable selector.
@@ -307,8 +306,7 @@ class _VitalsDetailScreenState extends State<VitalsDetailScreen> {
     'hrv',
   ];
 
-  bool _isSupported(int index) =>
-      widget.store.supports(_specActions[index]);
+  bool _isSupported(int index) => widget.store.supports(_specActions[index]);
 
   /// Original spec indices the band reports support for. Unknown metrics are
   /// hidden rather than shown with a permanent "no data".
@@ -403,9 +401,15 @@ class _VitalsDetailScreenState extends State<VitalsDetailScreen> {
       trailing: CupertinoButton(
         padding: const EdgeInsets.symmetric(horizontal: 4),
         minSize: 0,
-        onPressed: widget.store.sync,
+        onPressed: widget.store.connected
+            ? widget.store.sync
+            : () => widget.store.showMessage('Connect the band before syncing'),
         child: Text(widget.store.syncing ? 'Syncing' : 'Sync',
-            style: IosType.body.copyWith(color: IosColor.label(context))),
+            style: IosType.body.copyWith(
+              color: widget.store.connected
+                  ? IosColor.label(context)
+                  : IosColor.secondary(context),
+            )),
       ),
       slivers: <Widget>[
         SliverToBoxAdapter(
@@ -597,9 +601,15 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
       trailing: CupertinoButton(
         padding: const EdgeInsets.symmetric(horizontal: 4),
         minSize: 0,
-        onPressed: widget.store.sync,
+        onPressed: widget.store.connected
+            ? widget.store.sync
+            : () => widget.store.showMessage('Connect the band before syncing'),
         child: Text(widget.store.syncing ? 'Syncing' : 'Sync',
-            style: IosType.body.copyWith(color: IosColor.label(context))),
+            style: IosType.body.copyWith(
+              color: widget.store.connected
+                  ? IosColor.label(context)
+                  : IosColor.secondary(context),
+            )),
       ),
       slivers: <Widget>[
         if (sessions.length > 1)
@@ -997,12 +1007,12 @@ class _SportScreenState extends State<SportScreen> {
       // Tell the band to end its session too (cmd 0x77 sub 4) — best effort;
       // the stopwatch result is the phone-side source of truth either way.
       if (_bandSent && widget.store.connected) {
-        final ok = await widget.store
-            .sendRaw(DeviceControl().stopSport(sportId));
+        final ok =
+            await widget.store.sendRaw(DeviceControl().stopSport(sportId));
         if (mounted) {
           setState(() {
             _bandSent = false;
-            _bandError = ok ? null : 'Band stop command not acknowledged';
+            _bandError = ok ? null : 'Band stop command was not sent';
           });
         }
       } else if (mounted) {
@@ -1026,8 +1036,8 @@ class _SportScreenState extends State<SportScreen> {
     // (SportRunningActivity); ACK semantics unverified on air.
     String? bandNote;
     if (widget.store.connected) {
-      final ok = await widget.store
-          .sendRaw(DeviceControl().startSport(sportId));
+      final ok =
+          await widget.store.sendRaw(DeviceControl().startSport(sportId));
       bandNote = ok
           ? 'Band start command sent (ACK not decoded yet)'
           : 'Band start command failed to send';
@@ -1257,9 +1267,15 @@ class _BandWorkoutsSection extends StatelessWidget {
       final w = workouts[i];
       final name = kSportTypes[w.sportType] ?? 'Sport ${w.sportType}';
       final dur = _minutesLabel((w.durationSec / 60).round());
-      final dist = w.distanceM > 0 ? '${(w.distanceM / 1000).toStringAsFixed(2)} km' : kNoData;
+      final dist = w.distanceM > 0
+          ? '${(w.distanceM / 1000).toStringAsFixed(2)} km'
+          : kNoData;
       final kcal = w.calories > 0 ? '${w.calories} kcal' : kNoData;
-      final hr = w.rateAvg > 0 ? 'avg ${w.rateAvg} bpm' : (w.hrSeries.isNotEmpty ? 'hr series ${w.hrSeries.length}' : kNoData);
+      final hr = w.rateAvg > 0
+          ? 'avg ${w.rateAvg} bpm'
+          : (w.hrSeries.isNotEmpty
+              ? 'hr series ${w.hrSeries.length}'
+              : kNoData);
       children.add(IosRow(
         title: '$name · $_when(w.startTime)',
         subtitle: '$dur · $dist · $kcal · $hr',
@@ -1351,7 +1367,7 @@ class _AlarmsScreenState extends State<AlarmsScreen> {
     return null;
   }
 
-  /// Returns true only when the band acknowledged the write.
+  /// Returns true only when the phone's GATT stack accepted the write.
   Future<bool> _push(_Alarm alarm) async {
     if (!widget.store.connected) return false;
     return widget.store.sendRaw(DeviceControl().setAlarm(
@@ -1867,7 +1883,6 @@ class _FindPulsePainter extends CustomPainter {
       old.progress != progress || old.active != active;
 }
 
-
 // ---------------------------------------------------------------------------
 // 7. Data — export / import, sync status, retention, integrations.
 // ---------------------------------------------------------------------------
@@ -2013,7 +2028,6 @@ class _DataScreenState extends State<DataScreen> {
     return 3;
   }
 
-
   /// Opt-in key entry. The key is never displayed after entry, logged, or
   /// sent anywhere except Gemini from the explicit AI action.
   Future<void> _showApiKeyDialog() async {
@@ -2137,7 +2151,10 @@ class _DataScreenState extends State<DataScreen> {
                   IosButton(
                     expanded: true,
                     label: store.syncing ? 'Syncing…' : 'Sync now',
-                    onPressed: store.sync,
+                    onPressed: store.connected
+                        ? store.sync
+                        : () => store
+                            .showMessage('Connect the band before syncing'),
                   ),
                 ],
               ),
@@ -2166,10 +2183,15 @@ class _DataScreenState extends State<DataScreen> {
                             .copyWith(color: IosColor.secondary(context))),
                     const SizedBox(height: IosSpace.xs),
                     _PillSelector(
-                      labels: const <String>['Off', '15 min', '1 hour', '4 hours'],
+                      labels: const <String>[
+                        'Off',
+                        '15 min',
+                        '1 hour',
+                        '4 hours'
+                      ],
                       selected: _syncIntervalIndex,
-                      onChanged: (v) => store.setSyncIntervalMinutes(
-                          <int>[0, 15, 60, 240][v]),
+                      onChanged: (v) => store
+                          .setSyncIntervalMinutes(<int>[0, 15, 60, 240][v]),
                     ),
                   ],
                 ),
@@ -2627,7 +2649,6 @@ class _AiInsightsScreenState extends State<AiInsightsScreen> {
   }
 }
 
-
 // ---------------------------------------------------------------------------
 // 10. Onboarding permissions — extra explainer rows.
 // ---------------------------------------------------------------------------
@@ -2713,13 +2734,45 @@ class OnboardingPermissionsScreen extends StatelessWidget {
             }),
           ),
         ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+                horizontal: IosSpace.md, vertical: IosSpace.xs),
+            child: Column(
+              children: <Widget>[
+                IosButton(
+                  expanded: true,
+                  label: 'Grant call & SMS access',
+                  onPressed: () async {
+                    final already = await PushApi.requestPhonePermissions();
+                    store.showMessage(already
+                        ? 'Call & SMS access already granted'
+                        : 'Android is asking — choose Allow for calls and SMS');
+                  },
+                ),
+                const SizedBox(height: IosSpace.sm),
+                IosButton(
+                  expanded: true,
+                  label: 'Open notification access',
+                  onPressed: () async {
+                    final ok = await PushApi.openNotificationSettings();
+                    if (!ok) {
+                      store.showMessage(
+                          'Could not open notification access settings');
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
         const SliverToBoxAdapter(
           child: _Footnote(
             'Denying an optional permission only disables that feature. '
             'Bluetooth is the only requirement. Nothing is shared with '
-            'third parties. Android asks for each permission separately at '
-            'the moment it is needed; notification access is granted in '
-            'system Settings.',
+            'third parties. Use the buttons above to grant the optional '
+            'calls, SMS and notification access, or change them later in '
+            'Android Settings.',
           ),
         ),
         SliverToBoxAdapter(
@@ -2840,14 +2893,60 @@ class _PushRulesScreenState extends State<PushRulesScreen> {
                     ? 'Granted'
                     : 'Not granted — the listener cannot see alerts',
                 value: _status.notificationAccess ? 'OK' : 'Needed',
-                valueColor:
-                    _status.notificationAccess ? IosColor.green : IosColor.orange,
+                valueColor: _status.notificationAccess
+                    ? IosColor.green
+                    : IosColor.orange,
                 showChevron: true,
                 isLast: true,
                 onTap: () async {
                   await widget.gateway.openNotificationSettings();
                   await _load();
                 },
+              ),
+            ],
+          ),
+        ),
+        SliverToBoxAdapter(
+          child: IosSection(
+            title: 'Phone & SMS access',
+            children: <Widget>[
+              IosRow(
+                icon: CupertinoIcons.phone_fill,
+                title: 'Incoming calls',
+                subtitle: _status.phoneGranted
+                    ? 'Granted — incoming calls can buzz the band'
+                    : 'Not granted — call alerts cannot reach the band',
+                value: _status.phoneGranted ? 'OK' : 'Needed',
+                valueColor:
+                    _status.phoneGranted ? IosColor.green : IosColor.orange,
+              ),
+              IosRow(
+                icon: CupertinoIcons.chat_bubble_fill,
+                title: 'SMS messages',
+                subtitle: _status.smsGranted
+                    ? (_status.sendSmsGranted
+                        ? 'Granted — SMS alerts and quick reply'
+                        : 'Receive granted; quick reply needs send access')
+                    : 'Not granted — SMS alerts cannot reach the band',
+                value: _status.smsGranted ? 'OK' : 'Needed',
+                valueColor:
+                    _status.smsGranted ? IosColor.green : IosColor.orange,
+                isLast: true,
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: IosSpace.xs),
+                child: IosButton(
+                  expanded: true,
+                  label: 'Grant call & SMS access',
+                  onPressed: () async {
+                    final already =
+                        await widget.gateway.requestPhonePermissions();
+                    widget.onMessage?.call(already
+                        ? 'Call & SMS access already granted'
+                        : 'Android is asking — choose Allow for calls and SMS');
+                    await _load();
+                  },
+                ),
               ),
             ],
           ),
@@ -2867,7 +2966,8 @@ class _PushRulesScreenState extends State<PushRulesScreen> {
                       _SwitchRow(
                         title: kPushCategories[i].label,
                         value: _isOn(kPushCategories[i].type),
-                        onChanged: (v) => _toggleCategory(kPushCategories[i], v),
+                        onChanged: (v) =>
+                            _toggleCategory(kPushCategories[i], v),
                         isLast: i == kPushCategories.length - 1,
                       ),
                   ],

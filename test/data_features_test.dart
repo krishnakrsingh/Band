@@ -53,7 +53,8 @@ void main() {
   const exporter = HealthExporter();
   const importer = HealthImporter();
 
-  test('samplesFromVitals includes every family the AI prompt claims to send', () {
+  test('samplesFromVitals includes every family the AI prompt claims to send',
+      () {
     final vitals = Vitals(
       heartRate: 72,
       days: <DayRecord>[
@@ -123,10 +124,12 @@ void main() {
     test('CSV has steps, HR and sleep sections with UTC day/sleep stamps', () {
       final csv = exporter.exportCsv(buildFixture(), now: fixedNow);
       expect(csv, contains('# $healthExportKind v$healthExportSchemaVersion'));
-      expect(csv, contains('section,a,b,c,d,e,f'));
-      expect(csv, contains(RegExp(r'^steps,\d{4}-\d{2}-\d{2}T.*Z,', multiLine: true)));
+      expect(csv, contains('section,a,b,c,d,e,f,g'));
+      expect(csv,
+          contains(RegExp(r'^steps,\d{4}-\d{2}-\d{2}T.*Z,', multiLine: true)));
       expect(csv, contains('hr,0,66'));
-      expect(csv, contains(RegExp(r'^sleep,\d{4}-\d{2}-\d{2}T.*Z,', multiLine: true)));
+      expect(csv,
+          contains(RegExp(r'^sleep,\d{4}-\d{2}-\d{2}T.*Z,', multiLine: true)));
     });
 
     test('buildExportFilename is stamped and sanitised', () {
@@ -200,8 +203,9 @@ void main() {
 
     test('malformed JSON and wrong version fail', () {
       expect(importer.importJson('not json'), isA<ImportFailure>());
-      final wrongVersion = decodedFixture()..['schemaVersion'] = 2;
-      expect(importer.importJson(jsonEncode(wrongVersion)), isA<ImportFailure>());
+      final wrongVersion = decodedFixture()..['schemaVersion'] = 3;
+      expect(
+          importer.importJson(jsonEncode(wrongVersion)), isA<ImportFailure>());
       final wrongKind = decodedFixture()..['kind'] = 'something.else';
       expect(importer.importJson(jsonEncode(wrongKind)), isA<ImportFailure>());
       final wrongList = decodedFixture()..['days'] = 'nope';
@@ -223,7 +227,8 @@ void main() {
       expect(success.vitals.days.length, 8);
       expect(success.vitals.hrHistory, <int>[70]);
       expect(success.warnings, contains(contains('Skipped day #1')));
-      expect(success.warnings, contains(contains('Skipped heart-rate sample #1')));
+      expect(
+          success.warnings, contains(contains('Skipped heart-rate sample #1')));
     });
 
     test('inconsistent sleep stages are skipped', () {
@@ -235,7 +240,8 @@ void main() {
       map['sleep'] = sleep;
       final result = importer.importJson(jsonEncode(map)) as ImportSuccess;
       expect(result.vitals.sleep.length, 2);
-      expect(result.warnings, contains(contains('inconsistent stage durations')));
+      expect(
+          result.warnings, contains(contains('inconsistent stage durations')));
     });
   });
 
@@ -278,8 +284,10 @@ void main() {
         ready.prompt,
         contains('== MESI PRECEDENTI (recap giornaliero, CSV) =='),
       );
-      expect(ready.prompt, contains('data,hr_med,hr_min,hr_max,spo2_med,'
-          'spo2_min,stress_med,hrv_med,passi,sonno_tot_min'));
+      expect(
+          ready.prompt,
+          contains('data,hr_med,hr_min,hr_max,spo2_med,'
+              'spo2_min,stress_med,hrv_med,passi,sonno_tot_min'));
       expect(ready.prompt, contains('2026-11-23'));
       // Honest data-quality note; no false "awake not reported" claim
       // (the band does report stage-5 awake; app no longer drops it).
@@ -324,7 +332,8 @@ void main() {
       await restarted.init();
       expect(restarted.history.length, 2);
       expect(restarted.latest!.report.fullAnalysis, 'full-two');
-      expect(restarted.latest!.report.recommendations, <String>['rest', 'walk']);
+      expect(
+          restarted.latest!.report.recommendations, <String>['rest', 'walk']);
 
       await restarted.clear();
       expect(restarted.history, isEmpty);
@@ -342,7 +351,8 @@ void main() {
       expect(store.latest!.report.quickSummary, 'quick-x');
     });
 
-    test('SharedPreferences backing survives a second store instance', () async {
+    test('SharedPreferences backing survives a second store instance',
+        () async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
       final prefs = await SharedPreferences.getInstance();
       final store = AiReportStore(

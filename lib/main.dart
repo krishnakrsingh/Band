@@ -41,9 +41,8 @@ class _H59AppState extends State<H59App> {
   // Real hardware transport. Set to true only for UI-only screenshot sessions.
   static const bool demoMode = false;
   late final AppStore store = demoMode
-      ? AppStore(persistence: widget.persistence)
-      : AppStore(
-          source: BleBandSource(), persistence: widget.persistence);
+      ? AppStore(demo: true, persistence: widget.persistence)
+      : AppStore(source: BleBandSource(), persistence: widget.persistence);
   late final AiConfig _aiConfig = AiConfig(
       apiKey: widget.persistence?.apiKey ?? '',
       enabled: widget.persistence?.aiOptedIn ?? false);
@@ -51,6 +50,27 @@ class _H59AppState extends State<H59App> {
   /// The brief fixes a white canvas with black text, so the theme must stay
   /// light regardless of the OS setting or any stale stored preference.
   Brightness get _brightness => Brightness.light;
+
+  @override
+  void initState() {
+    super.initState();
+    store.addListener(_syncAiConsent);
+  }
+
+  /// Keep the shared transport config aligned with the single persisted
+  /// consent flag, so enabling/disabling AI in Settings takes effect and a
+  /// per-tap consent dialog can no longer leave the config out of sync.
+  void _syncAiConsent() {
+    final wanted = store.aiOptedIn;
+    if (_aiConfig.enabled != wanted) _aiConfig.enabled = wanted;
+  }
+
+  @override
+  void dispose() {
+    store.removeListener(_syncAiConsent);
+    store.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -121,6 +141,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     _reportStore.init();
     // Revoking AI consent must delete saved health-derived reports too.
     widget.store.onAiConsentRevoked = () => unawaited(_reportStore.clear());
+    // A full wipe also clears the in-memory Gemini key (persistence is gone).
+    widget.store.onDataWiped = widget.aiConfig.clearApiKey;
     PushApi.start();
     _pushSub = PushApi.events.listen((event) {
       // Only a category byte is ever sent; the native side decided whether to
@@ -140,6 +162,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     _focusTimer?.cancel();
     _pushSub?.cancel();
     widget.store.onAiConsentRevoked = null;
+    widget.store.onDataWiped = null;
     PushApi.stop();
     super.dispose();
   }
@@ -210,8 +233,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
             reportStore: _reportStore);
       case 'permissions':
         screen = OnboardingPermissionsScreen(
-            store: widget.store,
-            onContinue: () => Navigator.pop(context));
+            store: widget.store, onContinue: () => Navigator.pop(context));
       case 'devicectl':
         screen = DeviceControlScreen(
             store: widget.store,
@@ -324,11 +346,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                     store: widget.store,
                     aiConfig: widget.aiConfig,
                     reportStore: _reportStore),
-                TrackScreen(
-                    store: widget.store, onFeature: _openFeature),
+                TrackScreen(store: widget.store, onFeature: _openFeature),
                 BandScreen(store: widget.store),
-                SettingsScreen(
-                    store: widget.store, onFeature: _openFeature),
+                SettingsScreen(store: widget.store, onFeature: _openFeature),
               ],
             ),
           ),
