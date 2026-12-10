@@ -12,6 +12,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:h59/features.dart';
+import 'package:h59/formatting.dart';
 import 'package:h59/metric_detail.dart';
 import 'package:h59/models.dart';
 import 'package:h59/screens.dart';
@@ -53,11 +54,37 @@ void main() {
       ],
       sleep: <SleepSession>[session(day1, 400), session(day2, 420)],
     );
-    final steps = metricSeries('steps', v, 0);
+    // Range 1 = 7 whole days, each bar at its real date.
+    final steps = metricSeries('steps', v, 1);
     expect(steps.times, <DateTime>[day1, day2]);
     final sleep = metricSeries('sleep', v, 0);
     expect(sleep.times?.first, day1);
     expect(sleep.times?.length, 2);
+  });
+
+  test('steps Today range is intraday 15-min slots with real times', () {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final v = Vitals(
+      steps: 500,
+      days: <DayRecord>[
+        DayRecord(date: today, steps: 800, activeMinutes: 5, distanceKm: 0),
+      ],
+      stepSamples: <TimedSteps>[
+        TimedSteps(time: today.add(const Duration(hours: 9)), steps: 320),
+        TimedSteps(
+            time: today.add(const Duration(hours: 9, minutes: 15)), steps: 180),
+        TimedSteps(
+            time: today.subtract(const Duration(days: 1, hours: -8)),
+            steps: 9999),
+      ],
+    );
+    // Hero total prefers the larger band-reported today number.
+    expect(todaySteps(v), 800);
+    final s = metricSeries('steps', v, 0);
+    expect(s.values, <double>[320, 180]);
+    expect(s.times?.first, today.add(const Duration(hours: 9)));
+    expect(s.labels, <String>['09:00', '09:15']);
   });
 
   test('metricSeries gives SpO2/stress real clock labels, never dates', () {
@@ -73,6 +100,68 @@ void main() {
     // No aligned slots -> no invented clock.
     final bare = Vitals(stressSamples: <int>[1, 2]);
     expect(metricSeries('stress', bare, 2).timeLabels, isNull);
+  });
+
+  test('date pills data: options + per-day series for steps/HR/sleep', () {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final yest = today.subtract(const Duration(days: 1));
+    final v = Vitals(
+      stepSamples: <TimedSteps>[
+        TimedSteps(time: yest.add(const Duration(hours: 8)), steps: 111),
+        TimedSteps(time: today.add(const Duration(hours: 9)), steps: 222),
+      ],
+      hrSamples: <TimedReading>[
+        TimedReading(value: 70, time: yest.add(const Duration(hours: 7))),
+        TimedReading(value: 80, time: today.add(const Duration(hours: 7))),
+      ],
+      sleep: <SleepSession>[session(yest, 400), session(today, 420)],
+    );
+    expect(metricDayOptions('steps', v), <DateTime>[yest, today]);
+    expect(metricDayOptions('heartRate', v), <DateTime>[yest, today]);
+    expect(metricDayOptions('sleep', v), <DateTime>[yest, today]);
+    // No calendar dates in slot/hour-based band data: no invented pills.
+    expect(metricDayOptions('spo2', v), isEmpty);
+    expect(metricDayOptions('stress', v), isEmpty);
+
+    final stepsYest = metricDaySeries('steps', v, yest);
+    expect(stepsYest.values, <double>[111]);
+    expect(stepsYest.times, <DateTime>[yest.add(const Duration(hours: 8))]);
+    final hrToday = metricDaySeries('heartRate', v, today);
+    expect(hrToday.values, <double>[80]);
+    final sleepYest = metricDaySeries('sleep', v, yest);
+    expect(sleepYest.values, <double>[400]);
+  });
+
+  testWidgets('Steps page date pill switches chart to that day',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(400, 2400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final yest = today.subtract(const Duration(days: 1));
+    store.vitals
+      ..steps = 222
+      ..stepSamples = <TimedSteps>[
+        TimedSteps(time: yest.add(const Duration(hours: 8)), steps: 111),
+        TimedSteps(time: today.add(const Duration(hours: 9)), steps: 222),
+      ]
+      ..days = <DayRecord>[
+        DayRecord(date: yest, steps: 111, activeMinutes: 1, distanceKm: 0),
+        DayRecord(date: today, steps: 222, activeMinutes: 2, distanceKm: 0),
+      ];
+    await tester.pumpWidget(CupertinoApp(
+      home: MetricDetailScreen(metricId: 'steps', store: store),
+    ));
+    await tester.pump();
+    final yestLabel = '${weekdayShortNames[yest.weekday - 1]} ${yest.day}';
+    final todayLabel = '${weekdayShortNames[today.weekday - 1]} ${today.day}';
+    expect(find.text(yestLabel), findsWidgets);
+    await tester.tap(find.text(yestLabel).first);
+    await tester.pump();
+    // Yesterday's only slot (08:00, 111 steps) is now the chart's point.
+    expect(find.textContaining('111 steps'), findsWidgets);
+    expect(todayLabel, isNotEmpty);
   });
 
   testWidgets('BarChart time slider reads back value + timestamp per point',

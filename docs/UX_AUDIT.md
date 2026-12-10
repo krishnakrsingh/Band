@@ -816,3 +816,52 @@ app-side reliability only. No BLE/protocol bytes changed.
 - Sleep hero: date range top-left, indigo goal ring (% of sleep goal)
   top-right, duration below. `BatteryRing` gained a fixed-tint override.
 - Verified on SM-S931B: Heart rate detail, Insights (Sleep), Sleep.
+### One chart language + visible today steps
+- All painters unified: baseline-anchored bars, top-rounded only, full
+  metric colour, no guide lines. Sleep stage graph lost its overlaid
+  REM/Light/Deep chips and centre caption (legend below the graph names
+  the colours); Insights sleep, Today highlights, Sleep page and metric
+  trends now share the same visual system.
+- Steps: hero now uses `todaySteps()` (live count vs today's band history
+  record, larger/latest wins) instead of only the live counter, daily
+  sample dates show date-only (no fake 00:00), tiny bars get a minimum
+  visible height + marker dot, and the Daily goal section lists
+  "Today · <date> — N steps (whole-day total so far)" and
+  "Yesterday · <date> — N steps (completed full day)" explicitly.
+- Verified on SM-S931B: Steps detail, Sleep detail (clean stage graph,
+  drag scrub intact).
+### Intraday steps (Today range)
+- The band's cmd 67 sends real 15-minute step records with timestamps;
+  they were previously aggregated to daily totals and discarded. They now
+  flow BandReading -> Vitals.stepSamples -> persisted cache (additive).
+- Steps ranges are Today / 7d / 30d. Today graphs each quarter-hour slot
+  the band reported (zero slots are not sent by the band), scrubbing reads
+  back the real time + steps in that slot. The Steps page opens on Today.
+  Older days accumulate slot records from each day's syncs going forward;
+  pre-existing caches fall back to the whole-day total bar.
+- Painter: flat/single-point series scale from a zero baseline instead of
+  collapsing to a dash (a lone 00:00 slot at 2am renders as a real bar).
+### HR ping-logic fix: band interval logging is the background system
+- Bug: while connected the app re-sent cmd-105 startMeasure every 5 s
+  indefinitely (720/hr), and stopping live HR also sent
+  `setHrLogging(false)`, silently disabling the band's own schedule.
+- Fix: the band measures on its own cadence (cmd 0x16/22 `[2,1,N]`,
+  applied once on connect and on change) and stores samples read at sync.
+  Realtime streaming runs only while the Heart rate page is open, capped
+  at 3 min per session; stopping it never touches band logging.
+- Interval control moved Band Controls -> Heart rate page ("Band
+  sampling" presets 5/10/15/30/60 + band read-back row). Default 10 min.
+- Verified on SM-S931B via logcat: 0 cmd-105 TX in 12 s on Today
+  (previously every 5 s), live TX only on the Heart rate page; Today now
+  honestly shows "latest recorded" until the HR page is opened.
+### Date-specific browsing everywhere (Sleep-page pattern)
+- `metricDayOptions`/`metricDaySeries`: calendar days with real data per
+  metric. Date pills (weekday + day, like Sleep nights) now sit above the
+  chart on metric detail pages AND Insights for heart rate, steps and
+  sleep; picking a day graphs that day's own timeline (steps 15-min
+  slots, HR samples, night total), picking a range returns to trend mode.
+- SpO2/stress/HRV/blood pressure get no date pills: their band data has
+  no calendar date (hour/slot of day only) — none invented. Their graphs
+  remain time-scrubbable by clock label.
+- Verified on SM-S931B: Steps date pills Wed 9/Thu 10/Fri 11, Thu 10 mode
+  active with hero last-sample following the selected day.

@@ -66,6 +66,7 @@ class AppStore extends ChangeNotifier {
           lastSyncAt: cached.lastSyncAt,
           hrHistory: cached.hrHistory,
           hrSamples: List<TimedReading>.from(cached.hrSamples),
+          stepSamples: List<TimedSteps>.from(cached.stepSamples),
           days: cached.days
               .map((d) => DayRecord(
                     date: d.date,
@@ -165,7 +166,7 @@ class AppStore extends ChangeNotifier {
   Timer? _persistTimer;
   Timer? _syncTimer;
   int _syncIntervalMinutes = 15;
-  int _hrIntervalMin = 5;
+  int _hrIntervalMin = 10;
 
   /// Interval (minutes) the band reported in its last HR-history header.
   int? _bandHrIntervalMin;
@@ -529,6 +530,23 @@ class AppStore extends ChangeNotifier {
       _vitals.days = byDate.values.toList()
         ..sort((a, b) => a.date.compareTo(b.date));
     }
+    if (reading.stepSamples != null && reading.stepSamples!.isNotEmpty) {
+      // Merge real 15-minute records by timestamp (resent slots replace,
+      // older days kept), chronological — powers the intraday graph.
+      final byTime = <int, TimedSteps>{
+        for (final s in _vitals.stepSamples) s.time.millisecondsSinceEpoch: s,
+      };
+      for (final s in reading.stepSamples!) {
+        byTime[s.time.millisecondsSinceEpoch] = TimedSteps(
+          time: s.time,
+          steps: s.steps,
+          calories: s.calories,
+          distanceMeters: s.distanceMeters,
+        );
+      }
+      _vitals.stepSamples = byTime.values.toList()
+        ..sort((a, b) => a.time.compareTo(b.time));
+    }
     if (reading.sleep != null && reading.sleep!.isNotEmpty) {
       // Same for nights: replace a night the band resent, keep older nights.
       final byStart = <DateTime, SleepSession>{};
@@ -838,18 +856,39 @@ class AppStore extends ChangeNotifier {
   /// place history samples on the time axis.
   int? get bandHrIntervalMin => _bandHrIntervalMin;
 
-  /// Clamp 1..60, persist, apply to a real BLE transport, and (best-effort)
-  /// send the verified `setHrLogging(true, intervalMin)` frame. Honest: this
-  /// reports GATT-write acceptance, not on-wrist effect; it is re-applied on
-  /// every live-HR start and is no longer overridden by a hardcoded 5.
+  /// The SDK candidate intervals (minutes) offered in the UI. The band
+  /// measures on its own schedule at this cadence and stores samples; the
+  /// app reads them at sync instead of polling. Default 10 (vendor example).
+  static const List<int> hrIntervalPresets = <int>[5, 10, 15, 30, 60];
+
+  /// Clamp 1..60, persist, apply to a real BLE transport, and send the band
+  /// its new logging interval (verified cmd 0x16/22 `[2,1,N]` — the same
+  /// bytes as `DeviceControl.setHrInterval` / protocol `setHrLogging`).
+  /// Honest: this reports the write was taken, not on-wrist effect; the
+  /// band's next history sync read-back (`bandHrIntervalMin`) confirms it.
+  /// Re-applied on every connect via the transport's logging apply.
   void setHrIntervalMin(int minutes) {
     _hrIntervalMin = minutes.clamp(1, 60);
     _persistence?.saveHrIntervalMin(_hrIntervalMin);
     final s = _source;
     if (s is BleBandSource) s.hrIntervalMin = _hrIntervalMin;
-    // cmd 22 `[2, 1, interval]` — verified key/sub-byte (band.py set_hr_logging).
-    unawaited(s?.sendRaw(makeH59Packet(0x16, <int>[2, 1, _hrIntervalMin])));
+    unawaited(s?.sendRaw(
+        OpenH59Protocol().setHrLogging(true, intervalMin: _hrIntervalMin)));
     _emit();
+  }
+
+  /// Start realtime HR streaming (cmd 105) — only meaningful while the user
+  /// is viewing heart rate. No-op without a connected transport; the
+  /// transport bounds the session and auto-stops it.
+  Future<void> startLiveHr() async {
+    if (!_connected) return;
+    await _source?.startLiveHr();
+  }
+
+  /// Stop realtime HR streaming. Never disables the band's own interval
+  /// logging — background samples keep accumulating for the next sync.
+  Future<void> stopLiveHr() async {
+    await _source?.stopHr();
   }
 
   void setSyncIntervalMinutes(int minutes) {
@@ -1210,7 +1249,7 @@ class AppStore extends ChangeNotifier {
     _haptics = p?.haptics ?? true;
     _autoSync = p?.autoSync ?? true;
     _syncIntervalMinutes = p?.syncIntervalMinutes ?? 15;
-    _hrIntervalMin = (p?.hrIntervalMin ?? 5).clamp(1, 60);
+    _hrIntervalMin = (p?.hrIntervalMin ?? 10).clamp(1, 60);
     final s = _source;
     if (s is BleBandSource) s.hrIntervalMin = _hrIntervalMin;
     _hrAlerts = p?.hrAlerts ?? false;
@@ -1339,6 +1378,7 @@ class AppStore extends ChangeNotifier {
       lastSyncAt: _vitals.lastSyncAt,
       hrHistory: _vitals.hrHistory,
       hrSamples: List<TimedReading>.from(_vitals.hrSamples),
+      stepSamples: List<TimedSteps>.from(_vitals.stepSamples),
       days: _vitals.days
           .map((d) => PersistedDay(
                 date: d.date,

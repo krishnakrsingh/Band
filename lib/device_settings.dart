@@ -233,7 +233,6 @@ class _BandControlsScreenState extends State<BandControlsScreen>
     with _DeviceCommandMixin {
   late DeviceControl _control;
 
-  double _hrInterval = 10;
   int _touchDraft = 9;
 
   /// Vendor `TouchApp` names in appType order.
@@ -270,7 +269,6 @@ class _BandControlsScreenState extends State<BandControlsScreen>
   void initState() {
     super.initState();
     _control = widget.control ?? DeviceControl();
-    _hrInterval = widget.store.hrIntervalMin.toDouble();
     _touchDraft = widget.store.touchAppType;
     unawaited(widget.store.loadActionApps());
   }
@@ -774,39 +772,8 @@ class _BandControlsScreenState extends State<BandControlsScreen>
                 ],
               ),
             ),
-            SliverToBoxAdapter(
-              child: IosSection(
-                title: 'Heart rate',
-                children: <Widget>[
-                  SliderRow(
-                    title: 'Band sampling interval',
-                    valueLabel: '${_hrInterval.round()} min',
-                    value: _hrInterval,
-                    min: 1,
-                    max: 60,
-                    divisions: 59,
-                    onChanged: (value) => setState(() => _hrInterval = value),
-                  ),
-                  IosButton(
-                    expanded: true,
-                    secondary: true,
-                    label: 'Apply interval',
-                    // Use the single persisted path; not a local-only send.
-                    onPressed: () =>
-                        widget.store.setHrIntervalMin(_hrInterval.round()),
-                  ),
-                  IosRow(
-                    title: 'Band reports',
-                    subtitle:
-                        'Interval the band reported in its last history sync',
-                    value: widget.store.bandHrIntervalMin != null
-                        ? '${widget.store.bandHrIntervalMin} min'
-                        : 'unknown',
-                    isLast: true,
-                  ),
-                ],
-              ),
-            ),
+            // HR sampling interval lives on the Heart rate page (it is a
+            // heart-rate feature, like the step/sleep goals on theirs).
             SliverToBoxAdapter(
               child: IosSection(
                 title: 'Band firmware button',

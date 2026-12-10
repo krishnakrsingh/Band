@@ -362,6 +362,10 @@ class _InsightsScreenState extends State<InsightsScreen> {
   int _metric = 0;
   int _range = 1;
 
+  /// Specific calendar day picked via date pills (Sleep-page pattern);
+  /// null = range trend mode.
+  DateTime? _day;
+
   void _openAiReport(BuildContext context) => widget.onAiInsights?.call();
 
   /// Metrics the band actually supports, in registry order. Capability-gated
@@ -374,7 +378,12 @@ class _InsightsScreenState extends State<InsightsScreen> {
     final visible = _visible;
     if (_metric >= visible.length) _metric = 0;
     final def = visible[_metric];
-    final series = metricSeries(def.id, widget.store.vitals, _range);
+    final dayOptions = metricDayOptions(def.id, widget.store.vitals);
+    final series = _day != null
+        ? metricDaySeries(def.id, widget.store.vitals, _day!,
+            hrIntervalMin:
+                widget.store.bandHrIntervalMin ?? widget.store.hrIntervalMin)
+        : metricSeries(def.id, widget.store.vitals, _range);
     final values = series.values;
     final stats = metricStats(def.id, values);
     // The hero is the current/latest value (honest dash when absent); the
@@ -406,10 +415,31 @@ class _InsightsScreenState extends State<InsightsScreen> {
               onChanged: (v) => setState(() {
                 _metric = v;
                 _range = 1;
+                _day = null;
               }),
             ),
           ),
         ),
+        // Date-specific browsing like the Sleep page's per-night pills:
+        // pick one calendar day and the chart becomes that day's timeline.
+        if (dayOptions.isNotEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: IosSpace.xs),
+              child: PillSelector(
+                labels: dayOptions
+                    .map((d) => '${weekdayShortNames[d.weekday - 1]} ${d.day}')
+                    .toList(),
+                selected: _day == null
+                    ? -1
+                    : dayOptions.indexWhere((d) =>
+                        d.year == _day!.year &&
+                        d.month == _day!.month &&
+                        d.day == _day!.day),
+                onChanged: (i) => setState(() => _day = dayOptions[i]),
+              ),
+            ),
+          ),
         if (hidden.isNotEmpty)
           SliverToBoxAdapter(
             child: Padding(
@@ -494,10 +524,14 @@ class _InsightsScreenState extends State<InsightsScreen> {
                   const SizedBox(height: IosSpace.md),
                   PillSelector(
                     labels: metricRangeLabels(def.id),
-                    expanded: true,
-                    selected:
-                        _range.clamp(0, metricRangeLabels(def.id).length - 1),
-                    onChanged: (v) => setState(() => _range = v),
+                    expanded: _day == null,
+                    selected: _day != null
+                        ? -1
+                        : _range.clamp(0, metricRangeLabels(def.id).length - 1),
+                    onChanged: (v) => setState(() {
+                      _range = v;
+                      _day = null;
+                    }),
                   ),
                   const SizedBox(height: IosSpace.md),
                   BarChart(
@@ -965,7 +999,7 @@ class BandScreen extends StatelessWidget {
               IosRow(
                 icon: CupertinoIcons.hand_point_left_fill,
                 title: 'Band controls',
-                subtitle: 'Action button, HR sampling, firmware gesture, calls',
+                subtitle: 'Action button, firmware gesture, calls',
                 showChevron: true,
                 onTap: () => onFeature?.call('bandctrl'),
               ),

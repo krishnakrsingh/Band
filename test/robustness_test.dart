@@ -370,7 +370,8 @@ void main() {
       home: SleepDetailScreen(store: store),
     ));
 
-    expect(find.text('Sleep stages through the night'), findsOneWidget);
+    expect(find.text('Sleep stages through the night'),
+        findsNothing); // clean graph: no text on the bars
     expect(find.byType(CustomPaint), findsWidgets);
     expect(find.text('1h 30m'), findsWidgets); // Deep slice in the legend
   });

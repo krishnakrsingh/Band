@@ -719,13 +719,18 @@ class SleepStageBarsPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final guide = Paint()
-      ..color = IosColor.gray.withValues(alpha: 0.25)
+    // Clean graph: no guide lines, no text on the bars. Bars sit on one
+    // shared baseline, rounded at the top only — same language as every
+    // other chart in the app. Stage is read from colour + height, and the
+    // legend below the graph names the colours.
+    final baseline = Paint()
+      ..color = CupertinoColors.systemGrey5
       ..strokeWidth = 1;
-    for (final l in <double>[0.28, 0.55, 0.78, 1.0]) {
-      final y = size.height - l * size.height;
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), guide);
-    }
+    canvas.drawLine(
+      Offset(0, size.height - 0.5),
+      Offset(size.width, size.height - 0.5),
+      baseline,
+    );
     if (total <= 0) return;
     for (final slice in stages) {
       if (slice.minutes <= 0) continue;
@@ -733,9 +738,10 @@ class SleepStageBarsPainter extends CustomPainter {
       final width = math.max(1.0, (slice.minutes / total) * size.width - 1);
       final barHeight = level(slice.stage) * size.height;
       canvas.drawRRect(
-        RRect.fromRectAndRadius(
+        RRect.fromRectAndCorners(
           Rect.fromLTWH(x, size.height - barHeight, width, barHeight),
-          const Radius.circular(2),
+          topLeft: const Radius.circular(3),
+          topRight: const Radius.circular(3),
         ),
         Paint()..color = stageColor(slice.stage),
       );
@@ -808,9 +814,9 @@ class SleepStageLegend extends StatelessWidget {
   }
 }
 
-/// Interactive stage timeline for one night with real stage slices: drag the
-/// time slider (or across the graph) and the readout shows the stage the
-/// band recorded at that minute, with its slice length. When the band sent
+/// Interactive stage timeline for one night with real stage slices: drag
+/// across the graph itself and the compact readout shows the stage the
+/// band recorded there, its clock range and slice length. When the band sent
 /// only stage totals there is no per-minute sequence to scrub, and the
 /// widget says so instead of inventing chronology.
 class SleepStageScrubber extends StatefulWidget {
@@ -855,28 +861,53 @@ class _SleepStageScrubberState extends State<SleepStageScrubber> {
     final total = session.totalMinutes;
     final minute = (_minute ?? 0).clamp(0, total - 1);
     final slice = _sliceAt(minute);
-    final at = session.start.add(Duration(minutes: minute));
-    final readout = slice == null
-        ? ''
-        : '${hm(at.hour, at.minute)} · '
-            '${SleepStageBarsPainter.stageLabel(slice.stage)} · '
-            '${shortMinutesLabel(slice.minutes)} at this stage';
+    final sliceStart = slice == null
+        ? session.start
+        : session.start.add(Duration(minutes: slice.startMinute));
+    final sliceEnd = slice == null
+        ? session.start
+        : sliceStart.add(Duration(minutes: slice.minutes));
+    final stageColor =
+        SleepStageBarsPainter.stageColor(slice?.stage ?? 'light');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
+        // Compact scrub readout: a small stage-colour dot, the stage name
+        // in neutral semibold, then the slice's real clock range + length
+        // in quiet secondary text. One line, no oversized coloured headline.
         Row(
           children: <Widget>[
-            Icon(CupertinoIcons.moon_fill,
-                size: IosIcon.action, color: IosIcon.sleep(context)),
-            const SizedBox(width: IosSpace.xs),
-            Expanded(
-              child: Text(
-                readout,
-                maxLines: 2,
+            Container(
+              width: 10,
+              height: 10,
+              decoration:
+                  BoxDecoration(color: stageColor, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 7),
+            Flexible(
+              child: Text.rich(
+                TextSpan(
+                  children: <InlineSpan>[
+                    TextSpan(
+                      text: slice == null
+                          ? ''
+                          : SleepStageBarsPainter.stageLabel(slice.stage),
+                      style: IosType.subhead.copyWith(
+                          color: IosColor.label(context),
+                          fontWeight: FontWeight.w600),
+                    ),
+                    if (slice != null)
+                      TextSpan(
+                        text: '  ${hm(sliceStart.hour, sliceStart.minute)}–'
+                            '${hm(sliceEnd.hour, sliceEnd.minute)}'
+                            ' · ${shortMinutesLabel(slice.minutes)}',
+                        style: IosType.footnote
+                            .copyWith(color: IosColor.secondary(context)),
+                      ),
+                  ],
+                ),
+                maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: IosType.headline.copyWith(
-                    color: SleepStageBarsPainter.stageColor(
-                        slice?.stage ?? 'light')),
               ),
             ),
           ],
@@ -906,21 +937,14 @@ class _SleepStageScrubberState extends State<SleepStageScrubber> {
             );
           },
         ),
-        Text(
-          'Drag across the graph to walk through the night — every point '
-          'is a real band-recorded minute.',
-          style: IosType.caption
-              .copyWith(color: IosColor.tertiary(context), height: 1.4),
-        ),
       ],
     );
   }
 }
 
-/// Stage timeline for one [SleepSession] with start/end clock labels on the
-/// axis. Shared by the Today highlights and the sleep detail screen so both
-/// render the identical band-reported graph. [detailed] adds the stage
-/// axis labels (Awake/REM/Light/Deep heights) and the coloured legend.
+/// Stage timeline for one [SleepSession]: bars only on the graph (no text
+/// overlaid on them), start/end clock labels beneath, and — when [detailed]
+/// — the coloured legend below. Identical on Today and the sleep page.
 class SleepStageBar extends StatelessWidget {
   const SleepStageBar({
     super.key,
@@ -952,25 +976,6 @@ class SleepStageBar extends StatelessWidget {
               minutes: s.remMinutes),
         ];
 
-  Widget _axisLabel(BuildContext context, String stage) {
-    final lvl = SleepStageBarsPainter.level(stage);
-    return Positioned(
-      left: 2,
-      top: (1 - lvl) * height - 8,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-        decoration: BoxDecoration(
-          color: CupertinoColors.black.withValues(alpha: 0.55),
-          borderRadius: BorderRadius.circular(3),
-        ),
-        child: Text(
-          SleepStageBarsPainter.stageLabel(stage),
-          style: IosType.caption.copyWith(color: CupertinoColors.white),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -978,27 +983,14 @@ class SleepStageBar extends StatelessWidget {
       children: <Widget>[
         SizedBox(
           height: height,
-          child: Stack(
-            children: <Widget>[
-              Positioned.fill(
-                child: RepaintBoundary(
-                  child: CustomPaint(
-                    painter: SleepStageBarsPainter(
-                      stages: slicesFor(session),
-                      total: session.totalMinutes,
-                      selectedMinute: selectedMinute,
-                    ),
-                  ),
-                ),
+          child: RepaintBoundary(
+            child: CustomPaint(
+              painter: SleepStageBarsPainter(
+                stages: slicesFor(session),
+                total: session.totalMinutes,
+                selectedMinute: selectedMinute,
               ),
-              if (detailed && session.awakeMinutes > 0)
-                _axisLabel(context, 'awake'),
-              if (detailed) ...<Widget>[
-                _axisLabel(context, 'rem'),
-                _axisLabel(context, 'light'),
-                _axisLabel(context, 'deep'),
-              ],
-            ],
+            ),
           ),
         ),
         const SizedBox(height: IosSpace.xs),
@@ -1008,15 +1000,6 @@ class SleepStageBar extends StatelessWidget {
             Text(hm(session.start.hour, session.start.minute),
                 style: IosType.caption
                     .copyWith(color: IosColor.secondary(context))),
-            Flexible(
-              child: Text(
-                'Sleep stages through the night',
-                textAlign: TextAlign.center,
-                overflow: TextOverflow.ellipsis,
-                style:
-                    IosType.caption.copyWith(color: IosColor.tertiary(context)),
-              ),
-            ),
             Text(hm(session.end.hour, session.end.minute),
                 style: IosType.caption
                     .copyWith(color: IosColor.secondary(context))),
@@ -1407,38 +1390,50 @@ class _SeriesBarPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final guide = Paint()
-      ..color = CupertinoColors.systemGrey5
-      ..strokeWidth = 1;
-    for (var i = 0; i < 3; i++) {
-      final y = 14.0 + ((size.height - 28) / 2) * i;
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), guide);
-    }
+    // One shared chart language everywhere: no guide lines, bars anchored
+    // to a single baseline hairline, rounded at the top only.
+    const topPad = 10.0;
+    const bottomPad = 2.0;
+    final baselineY = size.height - bottomPad;
+    canvas.drawLine(
+      Offset(0, baselineY),
+      Offset(size.width, baselineY),
+      Paint()
+        ..color = CupertinoColors.systemGrey5
+        ..strokeWidth = 1,
+    );
     if (values.isEmpty) return;
 
-    final hi = fixedMax ?? values.reduce(math.max);
-    final lo = fixedMin ?? values.reduce(math.min);
+    var hi = fixedMax ?? values.reduce(math.max);
+    var lo = fixedMin ?? values.reduce(math.min);
+    if ((hi - lo).abs() < 0.001) {
+      // Flat or single-point series (e.g. today's only 00:00 steps slot at
+      // 2am): scale from a zero baseline so the bar renders at its true
+      // proportion instead of collapsing to a dash.
+      lo = fixedMin ?? 0;
+      hi = hi == 0 ? 1.0 : hi;
+    }
     final range = (hi - lo).abs() < 0.001 ? 1.0 : hi - lo;
-    // Tight plot: no dead headroom above the bars (the home sparkline look).
-    const topPad = 10.0;
-    const bottomPad = 4.0;
+    // Tight plot under the baseline declared above: no dead headroom.
     final plot = size.height - topPad - bottomPad;
     final slot = size.width / values.length;
     final barWidth = math.max(1.0, math.min(28.0, slot * 0.7));
+    final corner = Radius.circular(math.min(4.0, barWidth / 3));
 
     for (var i = 0; i < values.length; i++) {
-      final barHeight =
-          math.max(2.0, ((values[i] - lo) / range) * plot).clamp(2.0, plot);
+      // Minimum visible height so a tiny latest bar (e.g. today's steps at
+      // 1am) still reads as a bar with its marker dot, never invisible.
+      final barHeight = ((values[i] - lo) / range) * plot;
+      final shownHeight = barHeight.clamp(3.5, plot);
       final x = i * slot + (slot - barWidth) / 2;
-      final y = topPad + plot - barHeight;
+      final y = topPad + plot - shownHeight;
       final isSelected = selectedIndex != null && i == selectedIndex;
-      // Every bar at full strength — dimming the rest turned dense series
-      // into a pale slab. The selected point is marked by its dot (and the
-      // readout), never by washing out everything else.
+      // Every bar at full strength, top-rounded, sitting on the baseline.
       canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(x, y, barWidth, barHeight),
-          const Radius.circular(3),
+        RRect.fromRectAndCorners(
+          Rect.fromLTWH(x, y, barWidth, shownHeight),
+          topLeft: corner,
+          topRight: corner,
         ),
         Paint()..color = color,
       );
@@ -1520,16 +1515,25 @@ class _BarPainter extends CustomPainter {
     final max = math.max(values.reduce(math.max), goal * 1.15);
     final step = size.width / values.length;
     final barW = math.min(22.0, step * 0.46);
+    // Same chart language as everywhere else: baseline-anchored,
+    // top-rounded, full-strength bars.
+    canvas.drawLine(
+      Offset(0, h),
+      Offset(size.width, h),
+      Paint()
+        ..color = CupertinoColors.systemGrey5
+        ..strokeWidth = 1,
+    );
     for (var i = 0; i < values.length; i++) {
-      final barH = (values[i] / max) * h;
+      final barH = math.max(3.5, (values[i] / max) * h);
       final x = i * step + (step - barW) / 2;
       canvas.drawRRect(
-        RRect.fromRectAndRadius(
-            Rect.fromLTWH(x, h - barH, barW, barH), const Radius.circular(5)),
-        Paint()
-          ..color = i == values.length - 1
-              ? IosColor.blue
-              : IosColor.blue.withValues(alpha: 0.3),
+        RRect.fromRectAndCorners(
+          Rect.fromLTWH(x, h - barH, barW, barH),
+          topLeft: const Radius.circular(4),
+          topRight: const Radius.circular(4),
+        ),
+        Paint()..color = IosColor.blue,
       );
     }
     final goalY = h - (goal / max) * h;

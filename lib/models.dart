@@ -22,6 +22,45 @@ class TimedReading {
   }
 }
 
+/// One real 15-minute steps record from the band (cmd 67): steps walked in
+/// that quarter-hour, with its real timestamp. Powers the intraday "today"
+/// steps graph — never reconstructed from daily totals.
+class TimedSteps {
+  const TimedSteps({
+    required this.time,
+    required this.steps,
+    this.calories = 0,
+    this.distanceMeters = 0,
+  });
+
+  final DateTime time;
+  final int steps;
+  final int calories;
+  final int distanceMeters;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'time': time.toIso8601String(),
+        'steps': steps,
+        'calories': calories,
+        'distanceMeters': distanceMeters,
+      };
+
+  static TimedSteps? fromJson(Map<String, dynamic> json) {
+    final t = json['time'];
+    final s = json['steps'];
+    if (t is! String || s is! num) return null;
+    final parsed = DateTime.tryParse(t);
+    if (parsed == null) return null;
+    int readInt(String k) => json[k] is num ? (json[k] as num).round() : 0;
+    return TimedSteps(
+      time: parsed,
+      steps: s.round(),
+      calories: readInt('calories'),
+      distanceMeters: readInt('distanceMeters'),
+    );
+  }
+}
+
 class DayRecord {
   final DateTime date;
   final int steps;
@@ -164,6 +203,10 @@ class Vitals {
   DateTime? lastSyncAt;
   List<int> hrHistory;
   List<DayRecord> days;
+
+  /// Real 15-minute step records (cmd 67), chronological. Empty until a
+  /// sync actually returns them — the intraday graph then stays daily.
+  List<TimedSteps> stepSamples;
   List<SleepSession> sleep;
   String deviceName;
   String firmware;
@@ -237,6 +280,7 @@ class Vitals {
     List<TimedReading>? liveHr,
     List<SleepSession>? cmd13Sleep,
     List<DayRecord>? days,
+    List<TimedSteps>? stepSamples,
     List<SleepSession>? sleep,
     this.deviceName = 'Unknown band',
     this.firmware = '—',
@@ -264,6 +308,7 @@ class Vitals {
         liveHr = liveHr ?? <TimedReading>[],
         cmd13Sleep = cmd13Sleep ?? <SleepSession>[],
         days = days ?? <DayRecord>[],
+        stepSamples = stepSamples ?? <TimedSteps>[],
         sleep = sleep ?? <SleepSession>[],
         workouts = workouts ?? <SportSession>[],
         naps = naps ?? <NapSession>[],

@@ -263,7 +263,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('ACTION BUTTON'), findsOneWidget);
       expect(find.text('BAND FIRMWARE BUTTON'), findsOneWidget);
-      expect(find.text('Band sampling interval'), findsOneWidget);
+      // HR sampling interval lives on the Heart rate page now (canonical
+      // home posited by hr_sampling_test), not buried in device controls.
+      expect(find.text('Band sampling interval'), findsNothing);
 
       final frames = <List<int>>[];
       await tester.pumpWidget(CupertinoApp(

@@ -147,6 +147,110 @@ MetricDefinition? metricById(String id) {
   return null;
 }
 
+/// Calendar days (local midnights, ascending) that actually have data for
+/// [id] — the options behind the date pills, mirroring the Sleep page's
+/// per-night selector. Empty for metrics whose band data carries no
+/// calendar date (SpO₂ hour-of-day, stress/HRV slots): no dates invented.
+List<DateTime> metricDayOptions(String id, Vitals v) {
+  final days = <DateTime>{};
+  void add(DateTime t) => days.add(DateTime(t.year, t.month, t.day));
+  switch (id) {
+    case 'heartRate':
+      for (final s in v.hrTimeline) {
+        add(s.time);
+      }
+      for (final d in v.dayHr.keys) {
+        add(d);
+      }
+    case 'steps':
+      for (final s in v.stepSamples) {
+        add(s.time);
+      }
+      for (final d in v.days) {
+        add(d.date);
+      }
+    case 'sleep':
+      for (final s in v.sleep) {
+        add(s.start);
+      }
+    default:
+      return const <DateTime>[];
+  }
+  return days.toList()..sort();
+}
+
+/// One specific calendar day's series for [id] — the graph behind a date
+/// pill. Steps: that day's real 15-minute slots (or its whole-day total
+/// when only the daily record exists). Heart rate: that day's timestamped
+/// samples, falling back to cmd-21 day-pull values spaced by the band's
+/// own reported logging interval. Sleep: that night's total at its start.
+MetricSeries metricDaySeries(String id, Vitals v, DateTime day,
+    {int hrIntervalMin = 10}) {
+  final d = DateTime(day.year, day.month, day.day);
+  bool sameDay(DateTime t) =>
+      t.year == d.year && t.month == d.month && t.day == d.day;
+  switch (id) {
+    case 'steps':
+      final slots =
+          v.stepSamples.where((s) => sameDay(s.time)).toList(growable: false);
+      if (slots.isNotEmpty) {
+        final first = slots.first.time;
+        final last = slots.last.time;
+        return MetricSeries(
+          slots.map((s) => s.steps.toDouble()).toList(),
+          times: slots.map((s) => s.time).toList(),
+          labels: first == last
+              ? null
+              : <String>[
+                  hm(first.hour, first.minute),
+                  hm(last.hour, last.minute)
+                ],
+        );
+      }
+      for (final r in v.days) {
+        if (sameDay(r.date)) {
+          return MetricSeries(<double>[r.steps.toDouble()],
+              times: <DateTime>[d]);
+        }
+      }
+      return const MetricSeries(<double>[]);
+    case 'heartRate':
+      final pts =
+          v.hrTimeline.where((s) => sameDay(s.time)).toList(growable: false);
+      if (pts.isNotEmpty) {
+        return MetricSeries(
+          pts.map((s) => s.value.toDouble()).toList(),
+          times: pts.map((s) => s.time).toList(),
+        );
+      }
+      for (final entry in v.dayHr.entries) {
+        if (!sameDay(entry.key)) continue;
+        final vals = entry.value.where((x) => x > 0).toList(growable: false);
+        if (vals.isEmpty) return const MetricSeries(<double>[]);
+        // Cmd-21 day pulls are logged at the band's interval from midnight;
+        // space them by that reported interval (never a guessed cadence).
+        final step = Duration(minutes: hrIntervalMin.clamp(1, 60));
+        return MetricSeries(
+          vals.map((x) => x.toDouble()).toList(),
+          times: <DateTime>[
+            for (var i = 0; i < vals.length; i++) d.add(step * i),
+          ],
+        );
+      }
+      return const MetricSeries(<double>[]);
+    case 'sleep':
+      for (final s in v.sleep) {
+        if (sameDay(s.start)) {
+          return MetricSeries(<double>[s.totalMinutes.toDouble()],
+              times: <DateTime>[s.start]);
+        }
+      }
+      return const MetricSeries(<double>[]);
+    default:
+      return const MetricSeries(<double>[]);
+  }
+}
+
 /// Resolves both registry ids ('heartRate') and display titles ('Heart rate').
 MetricDefinition? metricByName(String name) {
   final needle = name.trim().toLowerCase();
@@ -170,7 +274,7 @@ List<MetricDefinition> supportedMetrics(AppStore store) => <MetricDefinition>[
 /// for sample series, days/nights for daily lists. No ambiguous "D / W / M".
 List<String> metricRangeLabels(String id) => switch (id) {
       'heartRate' => const <String>['3h', '12h', '24h'],
-      'steps' => const <String>['7d', '30d', '90d'],
+      'steps' => const <String>['Today', '7d', '30d'],
       'sleep' => const <String>['7n', '30n', '90n'],
       'spo2' => const <String>['6h', '12h', '24h'],
       'stress' || 'hrv' => const <String>['1d', '3d', 'All'],
@@ -227,14 +331,57 @@ MetricSeries metricSeries(String id, Vitals v, int range) {
         times: shown.map((s) => s.time).toList(),
       );
     case 'steps':
-      final limit = range == 0 ? 7 : (range == 1 ? 30 : 90);
+      if (range == 0) {
+        // Today, quarter-hour by quarter-hour, from the band's real
+        // 15-minute records: each bar is the steps walked in that slot at
+        // that real time — scrubbing reads back "12/11 14:15 · 132 steps".
+        final now = DateTime.now();
+        var daySamples = v.stepSamples
+            .where((s) =>
+                s.time.year == now.year &&
+                s.time.month == now.month &&
+                s.time.day == now.day)
+            .toList();
+        if (daySamples.isEmpty && v.stepSamples.isNotEmpty) {
+          // No slots for today yet: graph the latest day that has them.
+          final lastDay = DateTime(v.stepSamples.last.time.year,
+              v.stepSamples.last.time.month, v.stepSamples.last.time.day);
+          daySamples = v.stepSamples
+              .where((s) =>
+                  s.time.year == lastDay.year &&
+                  s.time.month == lastDay.month &&
+                  s.time.day == lastDay.day)
+              .toList();
+        }
+        if (daySamples.isNotEmpty) {
+          final firstT = daySamples.first.time;
+          final lastT = daySamples.last.time;
+          return MetricSeries(
+            daySamples.map((s) => s.steps.toDouble()).toList(),
+            times: daySamples.map((s) => s.time).toList(),
+            labels: firstT == lastT
+                ? null
+                : <String>[
+                    hm(firstT.hour, firstT.minute),
+                    hm(lastT.hour, lastT.minute),
+                  ],
+          );
+        }
+        // Older cache without intraday records: today's whole-day total as
+        // a single honest bar.
+        final today = todaySteps(v);
+        return today > 0
+            ? MetricSeries(<double>[today.toDouble()],
+                times: <DateTime>[DateTime(now.year, now.month, now.day)])
+            : const MetricSeries(<double>[]);
+      }
+      final limit = range == 1 ? 7 : 30;
       final days = v.days.length > limit
           ? v.days.sublist(v.days.length - limit)
           : v.days;
       return MetricSeries(
         days.map((d) => d.steps.toDouble()).toList(),
-        // Each bar is one day at its real date — the scrubber reads back
-        // "12/9 · 8,432 steps" for that exact day.
+        // Each bar is one whole day at its real date.
         times: days.map((d) => d.date).toList(),
         labels: days.length >= 2
             ? <String>[shortDate(days.first.date), shortDate(days.last.date)]
@@ -339,6 +486,39 @@ class MetricValue {
   final String unitLabel;
 }
 
+/// Today's whole-day step total as the band reports it: the live current-day
+/// count and today's daily-history record are both real band numbers taken
+/// at different sync moments, so the larger (latest known) wins. This is
+/// what the Steps hero shows — never a stale zero while the chart's today
+/// bar has a real total.
+int todaySteps(Vitals v) {
+  final now = DateTime.now();
+  var best = v.steps;
+  for (final d in v.days) {
+    if (d.date.year == now.year &&
+        d.date.month == now.month &&
+        d.date.day == now.day &&
+        d.steps > best) {
+      best = d.steps;
+    }
+  }
+  return best;
+}
+
+/// Yesterday's completed whole-day record, if the band sent one.
+DayRecord? yesterdayRecord(Vitals v) {
+  final now = DateTime.now();
+  final y = DateTime(now.year, now.month, now.day - 1);
+  for (final d in v.days) {
+    if (d.date.year == y.year &&
+        d.date.month == y.month &&
+        d.date.day == y.day) {
+      return d;
+    }
+  }
+  return null;
+}
+
 /// Latest/current value for a metric. Missing data is [kNoData]; a cached HR
 /// is never labelled live — only the transport's locked live phase is.
 MetricValue metricValue(String id, Vitals v, AppStore store) {
@@ -358,9 +538,10 @@ MetricValue metricValue(String id, Vitals v, AppStore store) {
         v.heartRate > 0 ? 'bpm · latest recorded' : 'bpm · no reading',
       );
     case 'steps':
+      final today = todaySteps(v);
       return MetricValue(
-        v.steps > 0 ? numOrDash(v.steps) : kNoData,
-        v.steps > 0 ? 'steps today' : 'steps today · no reading',
+        today > 0 ? numOrDash(today) : kNoData,
+        today > 0 ? 'steps today' : 'steps today · no reading',
       );
     case 'sleep':
       final s = v.lastSleep;
@@ -499,7 +680,31 @@ class MetricDetailScreen extends StatefulWidget {
 }
 
 class _MetricDetailScreenState extends State<MetricDetailScreen> {
-  int _range = 1;
+  // Steps opens on today intraday (the page's whole point); other metrics
+  // keep their mid-range default.
+  late final int _initialRange = widget.metricId == 'steps' ? 0 : 1;
+  late int _range = _initialRange;
+
+  /// Specific calendar day picked via date pills; null = range trend mode.
+  DateTime? _selectedDay;
+
+  @override
+  void initState() {
+    super.initState();
+    // Realtime HR streaming runs only while this page is open (bounded by
+    // the transport); background samples come from the band's own logger.
+    if (widget.metricId == 'heartRate') {
+      widget.store.startLiveHr();
+    }
+  }
+
+  @override
+  void dispose() {
+    if (widget.metricId == 'heartRate') {
+      widget.store.stopLiveHr();
+    }
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -509,7 +714,13 @@ class _MetricDetailScreenState extends State<MetricDetailScreen> {
       builder: (context, _) => IosPage(
         title: def.title,
         slivers: metricDetailSlivers(context, def, widget.store,
-            range: _range, onRangeChanged: (r) => setState(() => _range = r)),
+            range: _range,
+            onRangeChanged: (r) => setState(() {
+                  _range = r;
+                  _selectedDay = null;
+                }),
+            selectedDay: _selectedDay,
+            onDayChanged: (d) => setState(() => _selectedDay = d)),
       ),
     );
   }
@@ -517,17 +728,26 @@ class _MetricDetailScreenState extends State<MetricDetailScreen> {
 
 /// Slivers for the shared metric detail body; also reusable by embedding hosts.
 /// [range] indexes [metricRangeLabels]; the host owns the selected value.
+/// [selectedDay] (host-owned) switches the chart to that one calendar day —
+/// the date-pill mode mirroring the Sleep page's per-night selector;
+/// picking a range clears it.
 List<Widget> metricDetailSlivers(
   BuildContext context,
   MetricDefinition def,
   AppStore store, {
   int range = 1,
   ValueChanged<int>? onRangeChanged,
+  DateTime? selectedDay,
+  ValueChanged<DateTime?>? onDayChanged,
 }) {
   final v = store.vitals;
   final supported = def.capability == null || store.supports(def.capability!);
   final value = metricValue(def.id, v, store);
-  final series = metricSeries(def.id, v, range);
+  final dayOptions = metricDayOptions(def.id, v);
+  final series = selectedDay != null
+      ? metricDaySeries(def.id, v, selectedDay,
+          hrIntervalMin: store.bandHrIntervalMin ?? store.hrIntervalMin)
+      : metricSeries(def.id, v, range);
   final stats = metricStats(def.id, series.values);
   final details =
       metricDetails(def.id, v, store, recordCount: series.values.length);
@@ -539,7 +759,11 @@ List<Widget> metricDetailSlivers(
       series.times?.isNotEmpty == true ? series.times!.last : null;
   final heroRightLabel = lastPointTime != null ? 'LAST SAMPLE' : 'LAST SYNC';
   final heroRightValue = lastPointTime != null
-      ? formatMetricTimestamp(lastPointTime)
+      // Daily totals sit at midnight by construction: show the date only,
+      // never a fake-looking "00:00".
+      ? (lastPointTime.hour == 0 && lastPointTime.minute == 0
+          ? shortDate(lastPointTime)
+          : formatMetricTimestamp(lastPointTime))
       : relativeAgo(v.lastSyncAt);
   return <Widget>[
     // Two-column hero (home typography): value block left, latest-sample
@@ -604,6 +828,27 @@ List<Widget> metricDetailSlivers(
         ),
       ),
     ),
+    // Date-specific browsing, exactly like the Sleep page's per-night
+    // pills: pick one calendar day and the chart below becomes that day's
+    // own timeline. Picking a range pill drops back to trend mode.
+    if (dayOptions.isNotEmpty && onDayChanged != null)
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: IosSpace.xs),
+          child: PillSelector(
+            labels: dayOptions
+                .map((d) => '${weekdayShortNames[d.weekday - 1]} ${d.day}')
+                .toList(),
+            selected: selectedDay == null
+                ? -1
+                : dayOptions.indexWhere((d) =>
+                    d.year == selectedDay.year &&
+                    d.month == selectedDay.month &&
+                    d.day == selectedDay.day),
+            onChanged: (i) => onDayChanged(dayOptions[i]),
+          ),
+        ),
+      ),
     if (rangeLabels.length > 1)
       SliverToBoxAdapter(
         child: Padding(
@@ -611,8 +856,11 @@ List<Widget> metricDetailSlivers(
               IosSpace.md, 0, IosSpace.md, IosSpace.xs),
           child: PillSelector(
             labels: rangeLabels,
-            expanded: true,
-            selected: range.clamp(0, rangeLabels.length - 1),
+            expanded: selectedDay == null,
+            // In day mode no range is active; tapping one exits day mode.
+            selected: selectedDay != null
+                ? -1
+                : range.clamp(0, rangeLabels.length - 1),
             onChanged: onRangeChanged ?? (_) {},
           ),
         ),
@@ -665,6 +913,21 @@ List<Widget> metricDetailSlivers(
         child: IosSection(
           title: 'Daily goal',
           children: <Widget>[
+            // Today's whole-day count up front (same number as the hero),
+            // then yesterday's completed full day for contrast.
+            IosRow(
+              icon: CupertinoIcons.speedometer,
+              iconColor: IosIcon.steps(context),
+              title: 'Today · ${shortDate(DateTime.now())}',
+              subtitle: 'Whole-day total so far',
+              value: todaySteps(v) > 0 ? '${todaySteps(v)} steps' : kNoData,
+            ),
+            if (yesterdayRecord(v) != null)
+              IosRow(
+                title: 'Yesterday · ${shortDate(yesterdayRecord(v)!.date)}',
+                subtitle: 'Completed full day',
+                value: '${yesterdayRecord(v)!.steps} steps',
+              ),
             SliderRow(
               title: 'Daily step goal',
               valueLabel: '${store.stepGoal}',
@@ -673,9 +936,9 @@ List<Widget> metricDetailSlivers(
               max: 30000,
               divisions: 29,
               activeColor: IosColor.blue,
-              subtitle: v.steps > 0
-                  ? '${v.steps} today · '
-                      '${(v.steps * 100 / store.stepGoal).round()}% of goal · '
+              subtitle: todaySteps(v) > 0
+                  ? '${todaySteps(v)} today · '
+                      '${(todaySteps(v) * 100 / store.stepGoal).round()}% of goal · '
                       'stored on this phone, not synced to the band'
                   : 'Stored on this phone; not synced to the band',
               onChanged: (x) => store.setStepGoal(x.round()),
@@ -723,6 +986,41 @@ List<Widget> metricDetailSlivers(
               ),
             ),
             ...pastDayRows(v),
+          ],
+        ),
+      ),
+    // How often the BAND itself scans for heart rate (SDK cmd 0x16/22).
+    // The band measures on this cadence and stores samples; the app reads
+    // them at sync — live streaming above runs only while this page is open.
+    if (def.id == 'heartRate')
+      SliverToBoxAdapter(
+        child: IosSection(
+          title: 'Band sampling',
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  IosSpace.md, 0, IosSpace.md, IosSpace.xs),
+              child: PillSelector(
+                labels:
+                    AppStore.hrIntervalPresets.map((m) => '$m min').toList(),
+                expanded: true,
+                selected: AppStore.hrIntervalPresets
+                    .indexOf(store.hrIntervalMin.clamp(1, 60)),
+                onChanged: (i) =>
+                    store.setHrIntervalMin(AppStore.hrIntervalPresets[i]),
+              ),
+            ),
+            IosRow(
+              icon: CupertinoIcons.heart_fill,
+              iconColor: IosIcon.heart(context),
+              title: 'Band reports',
+              subtitle:
+                  'Interval in the band\'s last history sync (its read-back)',
+              value: store.bandHrIntervalMin != null
+                  ? '${store.bandHrIntervalMin} min'
+                  : 'unknown',
+              isLast: true,
+            ),
           ],
         ),
       ),

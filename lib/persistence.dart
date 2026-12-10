@@ -138,6 +138,7 @@ class HealthSnapshot {
     List<int>? hrHistory,
     List<TimedReading>? hrSamples,
     List<PersistedDay>? days,
+    List<TimedSteps>? stepSamples,
     List<PersistedSleep>? sleep,
     this.spo2 = 0,
     this.stress = 0,
@@ -163,6 +164,7 @@ class HealthSnapshot {
   })  : hrHistory = hrHistory ?? <int>[],
         hrSamples = hrSamples ?? <TimedReading>[],
         days = days ?? <PersistedDay>[],
+        stepSamples = stepSamples ?? <TimedSteps>[],
         sleep = sleep ?? <PersistedSleep>[],
         hrvSamples = hrvSamples ?? <int>[],
         stressSamples = stressSamples ?? <int>[],
@@ -185,6 +187,9 @@ class HealthSnapshot {
   List<int> hrHistory;
   List<TimedReading> hrSamples;
   List<PersistedDay> days;
+
+  /// Real 15-minute step records. Additive; empty in older caches.
+  List<TimedSteps> stepSamples;
   List<PersistedSleep> sleep;
   int spo2;
   int stress;
@@ -229,6 +234,7 @@ class HealthSnapshot {
         'hrHistory': hrHistory,
         'hrSamples': hrSamples.map((e) => e.toJson()).toList(),
         'days': days.map((PersistedDay d) => d.toJson()).toList(),
+        'stepSamples': stepSamples.map((e) => e.toJson()).toList(),
         'sleep': sleep.map((PersistedSleep s) => s.toJson()).toList(),
         'spo2': spo2,
         'stress': stress,
@@ -262,6 +268,13 @@ class HealthSnapshot {
         hrHistory: readIntList(json, 'hrHistory'),
         hrSamples: readTimedReadings(json, 'hrSamples'),
         days: readDays(json, 'days'),
+        stepSamples: (json['stepSamples'] is List)
+            ? (json['stepSamples'] as List)
+                .whereType<Map<String, dynamic>>()
+                .map(TimedSteps.fromJson)
+                .whereType<TimedSteps>()
+                .toList()
+            : const <TimedSteps>[],
         sleep: readSleep(json, 'sleep'),
         spo2: readInt(json, 'spo2', 0),
         stress: readInt(json, 'stress', 0),
@@ -392,7 +405,7 @@ class AppPersistence {
 
   /// Band-side heart-rate sampling interval in MINUTES (cmd 0x16/22).
   /// Default 5; persisted and re-applied on connect. Clamped by the store.
-  int get hrIntervalMin => readInt(_settings, 'hrIntervalMin', 5);
+  int get hrIntervalMin => readInt(_settings, 'hrIntervalMin', 10);
 
   /// Max gap between two presses of one burst, in MILLISECONDS. The band sends
   /// a cmd 0x02 frame per press with no count (captured for gaps of 750 ms+),

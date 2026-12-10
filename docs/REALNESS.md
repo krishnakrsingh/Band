@@ -397,7 +397,7 @@ Consequences for the app:
   writes it (cmd 22).
 
 ### Real HR scan interval
-- `AppStore.hrIntervalMin` + `setHrIntervalMin`, **MINUTES 1–60**, persisted
+- `AppStore.hrIntervalMin` + `setHrIntervalMin`, **MINUTES 1–60 (presets 5/10/15/30/60, default 10)**, persisted
   (`hrIntervalMin`), applied, sends verified **cmd 0x16/22 `[2,1,N]`**;
   **no hardcoded-5 override** on live-HR start; no silent local-only control;
   `DeviceSettingsScreen` real. (GATT acceptance ≠ on-wrist; verified key +

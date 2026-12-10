@@ -107,7 +107,9 @@ void main() {
     expect(find.text('Last night'), findsOneWidget);
     expect(find.byType(SleepStageBar), findsOneWidget);
     expect(find.byType(StepsChart), findsNothing);
-    expect(find.text('Sleep stages through the night'), findsOneWidget);
+    expect(find.text('Sleep stages through the night'),
+        findsNothing); // clean graph: no text on the bars
+    expect(find.textContaining('Deep 1h 20m'), findsWidgets); // legend below
   });
 
   testWidgets('without sleep, Highlights keeps the steps week chart',

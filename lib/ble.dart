@@ -123,6 +123,7 @@ class BandReading {
     this.bpDiastolic,
     this.bpHeartRate,
     this.days,
+    this.stepSamples,
     this.sleep,
     this.hrDay,
     this.hrDaySamples,
@@ -205,6 +206,9 @@ class BandReading {
 
   /// Per-day aggregates decoded from cmd 67 steps history.
   final List<DayRecord>? days;
+
+  /// Real 15-minute step records (cmd 67) behind [days], timestamps kept.
+  final List<StepSample>? stepSamples;
 
   /// Sleep nights decoded from the bc channel (type 0x27).
   final List<SleepSession>? sleep;
@@ -411,11 +415,22 @@ class BleBandSource implements BandSource {
   BandLinkState _state = BandLinkState.idle;
   bool _liveHr = false;
 
-  /// Band-side heart-rate sampling interval in MINUTES (cmd 0x16/22).
-  /// NOT overridden to a hardcoded 5 anymore; applied on every live-HR start.
-  int _hrIntervalMin = 5;
+  /// Band-side heart-rate sampling interval in MINUTES (cmd 0x16/22) — the
+  /// band measures on its own schedule and stores samples; the app reads
+  /// them at sync. Default 10 min (vendor SDK example interval).
+  int _hrIntervalMin = 10;
   int get hrIntervalMin => _hrIntervalMin;
   set hrIntervalMin(int value) => _hrIntervalMin = value.clamp(1, 60);
+
+  /// Apply the persisted interval to the band's own logger (cmd 0x16
+  /// `[2,1,N]`, verified `setHrLogging`). Sent once on connect and whenever
+  /// the user changes the interval — this is the background HR system; the
+  /// app must not keep the radio busy polling for it.
+  Future<void> applyHrLogging() async {
+    await _send(_protocol.setHrLogging(true, intervalMin: _hrIntervalMin));
+  }
+
+  DateTime? _liveHrStartedAt;
 
   /// Capability bitmap from the verified set_time response. Null until the
   /// band answers; callers must not present unsupported features as available.
@@ -706,7 +721,12 @@ class BleBandSource implements BandSource {
       // connect. Previously only the manual Sync button called this, so the
       // steps/HR frames the band already sent were parsed-then-discarded.
       await _requestHistory(settle: const Duration(milliseconds: 3000));
-      await startLiveHr();
+      // Background HR comes from the band's own interval logger, applied
+      // once here. Realtime streaming is NOT auto-started on connect: it
+      // runs only while the user is looking at heart rate (see
+      // startLiveHr), so a connected phone no longer pings the band every
+      // few seconds around the clock.
+      await applyHrLogging();
     } catch (e) {
       // Never leave a half-open GATT link behind: a later connect would fail
       // with "already connected" while the UI still shows nothing bound.
@@ -754,19 +774,31 @@ class BleBandSource implements BandSource {
 
   bool _warnedMissingTx = false;
 
+  /// Realtime cmd-105 streaming session. Deliberately separate from the
+  /// band's interval logging (see [applyHrLogging]): this runs only while
+  /// the user is viewing heart rate, and auto-stops after a bounded
+  /// session so an open page left running cannot ping the band forever.
+  static const Duration _liveHrSessionLimit = Duration(minutes: 3);
+
   @override
   Future<void> startLiveHr() async {
     if (_liveHr) return;
     _liveHr = true;
+    _liveHrStartedAt = DateTime.now();
     _liveHrSmooth.reset();
     // No value has arrived yet: say so explicitly instead of showing a bpm.
     _reportLiveHrPhase(false);
-    // Apply the user's persisted interval; do NOT hardcode 5-min.
-    await _send(_protocol.setHrLogging(true, intervalMin: _hrIntervalMin));
     await _send(_protocol.startMeasure(OpenH59Rt.heartRate));
     _hrPoll?.cancel();
     _hrPoll = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (_liveHr) _send(_protocol.startMeasure(OpenH59Rt.heartRate));
+      if (!_liveHr) return;
+      final started = _liveHrStartedAt;
+      if (started != null &&
+          DateTime.now().difference(started) > _liveHrSessionLimit) {
+        unawaited(stopHr());
+        return;
+      }
+      _send(_protocol.startMeasure(OpenH59Rt.heartRate));
     });
   }
 
@@ -784,10 +816,13 @@ class BleBandSource implements BandSource {
   Future<void> _stopHrImpl() async {
     try {
       if (_liveHr) {
+        // Stop ONLY the realtime stream. Band interval logging keeps
+        // running on its own schedule — disabling it here used to silently
+        // kill background HR after any spot measure / live stop.
         await _send(_protocol.stopMeasure(OpenH59Rt.heartRate));
-        await _send(_protocol.setHrLogging(false));
       }
       _liveHr = false;
+      _liveHrStartedAt = null;
       _hrPoll?.cancel();
       _hrPoll = null;
       _hrLock.reset();
@@ -1061,6 +1096,9 @@ class BleBandSource implements BandSource {
             ? todaySteps
             : steps.fold<int>(0, (sum, s) => sum + s.steps),
         days: days,
+        // Keep the intraday records themselves: the Steps page graphs
+        // today quarter-hour by quarter-hour from these real timestamps.
+        stepSamples: steps,
       ));
     }
     final hrv = _protocol.parseSlotResponse(

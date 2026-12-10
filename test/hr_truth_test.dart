@@ -24,7 +24,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:h59/ai.dart';
 import 'package:h59/ble.dart';
 import 'package:h59/data_features.dart';
-import 'package:h59/device_settings.dart';
+import 'package:h59/metric_detail.dart';
 import 'package:h59/models.dart';
 import 'package:h59/protocol.dart';
 import 'package:h59/screens.dart';
@@ -393,7 +393,7 @@ void main() {
   });
 
   group('reading-frequency control is honest and readable', () {
-    testWidgets('the device screen shows the band-reported interval',
+    testWidgets('the heart-rate page shows the band-reported interval',
         (WidgetTester tester) async {
       final source = _FakeSource();
       final store = AppStore(
@@ -404,11 +404,12 @@ void main() {
 
       await tester.binding.setSurfaceSize(const Size(420, 1600));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      // The app shell rebuilds on every store change; mirror that here.
+      // The sampling control's canonical home is the Heart rate page.
       await tester.pumpWidget(CupertinoApp(
         home: AnimatedBuilder(
           animation: store,
-          builder: (context, _) => BandControlsScreen(store: store),
+          builder: (context, _) =>
+              MetricDetailScreen(metricId: 'heartRate', store: store),
         ),
       ));
       await tester.pumpAndSettle();
@@ -418,7 +419,8 @@ void main() {
       await tester.scrollUntilVisible(find.text('Band reports'), 200,
           scrollable: scrollable);
       await tester.pumpAndSettle();
-      expect(find.text('Band sampling interval'), findsWidgets);
+      expect(find.text('BAND SAMPLING'), findsOneWidget);
+      expect(find.text('15 min'), findsOneWidget); // preset pills render
       expect(find.text('unknown'), findsOneWidget);
 
       source.pushReading(const BandReading(hrIntervalMin: 5));
