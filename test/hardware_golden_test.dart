@@ -2,7 +2,7 @@
 // `adb logcat` while the app was connected. These are the actual bytes the
 // hardware sent — not synthetic fixtures — so they must keep parsing.
 //
-// Reference: docs/HARDWARE_GATE.md and OpenH59 band.py.
+// Reference: docs/REALNESS.md, captured on-air frames, and OpenH59 band.py.
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -60,8 +60,29 @@ void main() {
         f(<int>[55, 2, 36, 39, 65, 34, 44, 36, 21, 45, 32, 31, 64, 42, 47, 81]),
         f(<int>[55, 3, 40, 39, 49, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 186]),
       ], DateTime(2026, 11, 24));
-      expect(stress.map((s) => s.value).toList(),
-          containsAll(<int>[25, 39, 44, 34, 43, 33, 31, 38, 35, 36, 65, 21, 45, 32, 64, 42, 47, 40, 49]));
+      expect(
+          stress.map((s) => s.value).toList(),
+          containsAll(<int>[
+            25,
+            39,
+            44,
+            34,
+            43,
+            33,
+            31,
+            38,
+            35,
+            36,
+            65,
+            21,
+            45,
+            32,
+            64,
+            42,
+            47,
+            40,
+            49
+          ]));
 
       final hrv = parseSlotHistory(<Uint8List>[
         f(<int>[57, 0, 5, 30, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 92]),

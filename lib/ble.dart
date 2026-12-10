@@ -387,11 +387,11 @@ class BleBandSource implements BandSource {
   /// after how long? Null = do not reconnect (never connected, unbound, or a
   /// manual disconnect).
   Duration? scheduleReconnect() {
+    if (_disposed) return null;
     if (!_everConnected) return null;
     if (_manualDisconnect) return null;
     final bound = _preferredDeviceId;
     if (bound == null || bound.isEmpty) return null;
-    if (_stopping) return null;
     return _backoff.next();
   }
 
@@ -410,7 +410,6 @@ class BleBandSource implements BandSource {
 
   BandLinkState _state = BandLinkState.idle;
   bool _liveHr = false;
-  bool _stopping = false;
 
   /// Band-side heart-rate sampling interval in MINUTES (cmd 0x16/22).
   /// NOT overridden to a hardcoded 5 anymore; applied on every live-HR start.
@@ -431,12 +430,20 @@ class BleBandSource implements BandSource {
   @override
   Stream<BandReading> get readings => _readings.stream;
 
+  bool _disposed = false;
+
   void _emit([
     String? detail,
     LiveHrPhase liveHrPhase = LiveHrPhase.idle,
   ]) {
-    if (!_status.isClosed) {
+    if (!_disposed && !_status.isClosed) {
       _status.add(BandStatus(_state, detail, liveHrPhase));
+    }
+  }
+
+  void _emitReading(BandReading reading) {
+    if (!_disposed && !_readings.isClosed) {
+      _readings.add(reading);
     }
   }
 
@@ -519,12 +526,14 @@ class BleBandSource implements BandSource {
       if (_state == BandLinkState.connected) return;
       _device = null;
       _capabilities = null;
+      if (_manualDisconnect || _disposed) return;
       _emit('Saved band unreachable — scanning for a band');
     }
 
     _state = BandLinkState.scanning;
     _emit();
     StreamSubscription<List<ScanResult>>? scanSub;
+    BluetoothDevice? pickedDevice;
     try {
       // Do NOT filter by service UUID: the band does not advertise kService in
       // its advertisement, so that filter made discovery find nothing at all.
@@ -536,23 +545,29 @@ class BleBandSource implements BandSource {
         androidScanMode: AndroidScanMode.lowLatency,
       );
       scanSub = FlutterBluePlus.onScanResults.listen((results) {
-        if (results.isEmpty || _device != null) return;
+        if (results.isEmpty || pickedDevice != null) return;
         final chosen = _pickBand(results);
         if (chosen == null) return;
+        pickedDevice = chosen.device;
         scanSub?.cancel();
-        _device = chosen.device;
-        _connect(chosen.device);
       });
       FlutterBluePlus.cancelWhenScanComplete(scanSub);
       // Wait for the scan to finish (or a device to be picked) instead of
       // always burning a fixed 16 seconds before looking at the results.
       final scanDeadline = DateTime.now().add(const Duration(seconds: 16));
-      while (_device == null &&
+      while (pickedDevice == null &&
           FlutterBluePlus.isScanningNow &&
           DateTime.now().isBefore(scanDeadline)) {
         await Future<void>.delayed(const Duration(milliseconds: 250));
       }
-      if (_device == null) {
+      if (FlutterBluePlus.isScanningNow) {
+        await FlutterBluePlus.stopScan().catchError((_) {});
+      }
+      if (_manualDisconnect || _disposed) return;
+      if (pickedDevice != null) {
+        _device = pickedDevice;
+        await _connect(pickedDevice!);
+      } else if (_device == null) {
         final all = FlutterBluePlus.lastScanResults;
         if (all.isNotEmpty) {
           final best = _pickBand(all);
@@ -614,6 +629,10 @@ class BleBandSource implements BandSource {
           _measuringRtype = null;
           _rxSub?.cancel();
           _sppSub?.cancel();
+          _tx = null;
+          _rx = null;
+          _sppTx = null;
+          _sppRx = null;
           _device = null;
           _state = BandLinkState.idle;
           _emit();
@@ -660,8 +679,11 @@ class BleBandSource implements BandSource {
 
       // The remote id is the only stable bind identity on Android (MAC).
       // The advertised name is reported for display — never a hardcoded label.
+      // Keep preferredDeviceId aligned so fresh-bind auto-reconnect works in
+      // this same session without requiring an app restart.
+      _preferredDeviceId = d.remoteId.str;
       final advertised = d.platformName;
-      _readings.add(BandReading(
+      _emitReading(BandReading(
         deviceId: d.remoteId.str,
         deviceName: advertised.isNotEmpty ? advertised : null,
       ));
@@ -716,7 +738,6 @@ class BleBandSource implements BandSource {
       // only, otherwise the UI would be flooded with identical toasts.
       if (!_warnedMissingTx && _state == BandLinkState.connected) {
         _warnedMissingTx = true;
-        _state = BandLinkState.error;
         _emit('Band link lost — command could not be sent');
       }
       return false;
@@ -726,7 +747,6 @@ class BleBandSource implements BandSource {
       await c.write(bytes, withoutResponse: c.properties.writeWithoutResponse);
       return true;
     } catch (e) {
-      _state = BandLinkState.error;
       _emit('Band command failed: $e');
       return false;
     }
@@ -750,10 +770,18 @@ class BleBandSource implements BandSource {
     });
   }
 
+  Future<void>? _stoppingFuture;
+
   @override
-  Future<void> stopHr() async {
-    if (_stopping) return;
-    _stopping = true;
+  Future<void> stopHr() {
+    final active = _stoppingFuture;
+    if (active != null) return active;
+    final f = _stopHrImpl();
+    _stoppingFuture = f;
+    return f.whenComplete(() => _stoppingFuture = null);
+  }
+
+  Future<void> _stopHrImpl() async {
     try {
       if (_liveHr) {
         await _send(_protocol.stopMeasure(OpenH59Rt.heartRate));
@@ -766,9 +794,7 @@ class BleBandSource implements BandSource {
       _liveHrSmooth.reset();
       _emit();
       await Future<void>.delayed(const Duration(milliseconds: 400));
-    } finally {
-      _stopping = false;
-    }
+    } finally {}
   }
 
   bool _warnedMissingSpp = false;
@@ -778,7 +804,6 @@ class BleBandSource implements BandSource {
     if (c == null || !c.device.isConnected) {
       if (!_warnedMissingSpp) {
         _warnedMissingSpp = true;
-        _state = BandLinkState.error;
         _emit(
             'SPP channel unavailable — sleep and SpO2 history cannot be read');
       }
@@ -790,7 +815,6 @@ class BleBandSource implements BandSource {
       await c.write(bytes, withoutResponse: c.properties.writeWithoutResponse);
       return true;
     } catch (e) {
-      _state = BandLinkState.error;
       _emit('SPP write failed: $e');
       return false;
     }
@@ -798,31 +822,38 @@ class BleBandSource implements BandSource {
 
   /// Requests every history family the band exposes and publishes whatever
   /// actually arrived. Safe to call on connect and from the Sync button.
+  bool _historyBusy = false;
+
   Future<void> _requestHistory({
     Duration settle = const Duration(milliseconds: 2000),
   }) async {
-    _historyFrames.clear();
-    _lastSyncHadData = false;
+    if (_historyBusy) return;
+    _historyBusy = true;
+    try {
+      _historyFrames.clear();
+      _lastSyncHadData = false;
 
-    // NUS history requests (16-byte frames).
-    await _send(_protocol.requestHrHistory(0));
-    await _send(_protocol.requestSteps(0));
-    await _send(_protocol.requestStressHistory(0));
-    await _send(_protocol.requestHrvHistory(0));
-    await _send(_protocol.requestSleepHistory());
-    await Future<void>.delayed(settle);
+      // NUS history requests (16-byte frames).
+      await _send(_protocol.requestHrHistory(0));
+      await _send(_protocol.requestSteps(0));
+      await _send(_protocol.requestStressHistory(0));
+      await _send(_protocol.requestHrvHistory(0));
+      await _send(_protocol.requestSleepHistory());
+      await Future<void>.delayed(settle);
 
-    _publishHistory();
+      _publishHistory();
 
-    // Bulk (bc/SPP) channel: login, init, then history requests on the
-    // SEPARATE serial-port write characteristic — never through NUS.
-    for (final frame in _protocol.bindBcChannel()) {
-      await _sendBc(frame);
+      // Bulk (bc/SPP) channel: login, init, then history requests on the
+      // SEPARATE serial-port write characteristic — never through NUS.
+      for (final frame in _protocol.bindBcChannel()) {
+        await _sendBc(frame);
+      }
+      await _sendBc(_protocol.requestSpo2History(0));
+      await _sendBc(_protocol.requestSleepNights());
+      await Future<void>.delayed(const Duration(milliseconds: 1800));
+    } finally {
+      _historyBusy = false;
     }
-    await _sendBc(bcFrame(bcInit));
-    await _sendBc(_protocol.requestSpo2History(0));
-    await _sendBc(_protocol.requestSleepNights());
-    await Future<void>.delayed(const Duration(milliseconds: 1800));
   }
 
   /// On-demand past-day heart-rate history (cmd 21 `day`). `day`=0 today,
@@ -841,7 +872,7 @@ class BleBandSource implements BandSource {
               day: day)
           .map((s) => s.bpm)
           .toList(growable: false);
-      _readings.add(BandReading(hrDay: day, hrDaySamples: samples));
+      _emitReading(BandReading(hrDay: day, hrDaySamples: samples));
     } finally {
       _capturingDay = null;
     }
@@ -854,6 +885,7 @@ class BleBandSource implements BandSource {
   /// does NOT claim recovered `ReadSleepDetailsReq` or `SleepNewProtoResp`.
   Future<void> readSleepDetails(
       {Duration settle = const Duration(milliseconds: 2500)}) async {
+    _historyFrames.remove(cmdSleepHistoryH59);
     await _send(_protocol.requestSleepHistory());
     await Future<void>.delayed(settle);
     final raw = _protocol.parseSleepHistoryResponse(
@@ -863,7 +895,7 @@ class BleBandSource implements BandSource {
       final s = parseCmd13Sleep(d);
       if (s != null) nights.add(toSleepSession(s));
     }
-    _readings.add(BandReading(cmd13Sleep: nights));
+    _emitReading(BandReading(cmd13Sleep: nights));
   }
 
   @override
@@ -905,19 +937,32 @@ class BleBandSource implements BandSource {
     if (_state != BandLinkState.connected) return const <SportSession>[];
     final collector = SportPlusSync();
     _sportCollector = collector;
+    final deadline = DateTime.now().add(timeout);
     try {
       if (!await _sendBc(buildSportSummaryRequest())) {
         return const <SportSession>[];
       }
-      final sessions = await collector.waitSummary(const Duration(seconds: 10));
+      final summaryRemaining = deadline.difference(DateTime.now());
+      if (summaryRemaining <= Duration.zero) return const <SportSession>[];
+      final sessions = await collector.waitSummary(
+        summaryRemaining < const Duration(seconds: 10)
+            ? summaryRemaining
+            : const Duration(seconds: 10),
+      );
       // Detail pull per session, capped so a huge history can't stall sync.
       const maxDetails = 20;
       for (var i = 0; i < sessions.length && i < maxDetails; i++) {
+        final remaining = deadline.difference(DateTime.now());
+        if (remaining <= Duration.zero) break;
         collector.beginDetails();
         final sent = await _sendBc(buildSportDetailRequest(
             sessions[i].sportType, sessions[i].startTimeUnix));
         if (!sent) break;
-        final hr = await collector.waitDetails(const Duration(seconds: 8));
+        final hr = await collector.waitDetails(
+          remaining < const Duration(seconds: 8)
+              ? remaining
+              : const Duration(seconds: 8),
+        );
         if (hr.isNotEmpty) sessions[i] = sessions[i].copyWith(hrSeries: hr);
       }
       if (sessions.length > maxDetails) {
@@ -927,7 +972,7 @@ class BleBandSource implements BandSource {
       }
       if (sessions.isNotEmpty) {
         _lastSyncHadData = true;
-        _readings.add(BandReading(workouts: List<SportSession>.of(sessions)));
+        _emitReading(BandReading(workouts: List<SportSession>.of(sessions)));
       }
       debugPrint('[BLE] sport-plus sessions=${sessions.length}');
       return sessions;
@@ -984,7 +1029,7 @@ class BleBandSource implements BandSource {
     // app's own read-back of the reading-frequency setting.
     final hrInterval = _protocol.hrHistoryIntervalMinutes(hrFrames);
     if (hr.isNotEmpty) {
-      _readings.add(BandReading(
+      _emitReading(BandReading(
         hrBatch: hr
             .where((s) => s.bpm > 0)
             .map((s) => s.bpm)
@@ -996,7 +1041,7 @@ class BleBandSource implements BandSource {
         hrIntervalMin: hrInterval,
       ));
     } else if (hrInterval != null) {
-      _readings.add(BandReading(hrIntervalMin: hrInterval));
+      _emitReading(BandReading(hrIntervalMin: hrInterval));
     }
     final steps = _protocol
         .parseStepsResponse(_historyFrames[cmdStepsH59] ?? const <Uint8List>[]);
@@ -1009,7 +1054,7 @@ class BleBandSource implements BandSource {
               d.date.month == today.month &&
               d.date.day == today.day)
           .fold<int>(0, (sum, d) => sum + d.steps);
-      _readings.add(BandReading(
+      _emitReading(BandReading(
         // The band only answers day 0 here, so summing the whole response is
         // today's total. `days` keeps the per-slot aggregates for charts.
         steps: todaySteps > 0
@@ -1022,7 +1067,7 @@ class BleBandSource implements BandSource {
         _historyFrames[cmdHrvHistoryH59] ?? const <Uint8List>[],
         includeGaps: true);
     if (hrv.isNotEmpty) {
-      _readings.add(BandReading(
+      _emitReading(BandReading(
         hrv: hrv.map((s) => s.value).toList(),
         hrvSlots: hrv.map((s) => s.slot).toList(),
       ));
@@ -1031,7 +1076,7 @@ class BleBandSource implements BandSource {
         _historyFrames[cmdStressHistoryH59] ?? const <Uint8List>[],
         includeGaps: true);
     if (stress.isNotEmpty) {
-      _readings.add(BandReading(
+      _emitReading(BandReading(
         stressSamples: stress.map((s) => s.value).toList(),
         stressSlots: stress.map((s) => s.slot).toList(),
       ));
@@ -1061,7 +1106,9 @@ class BleBandSource implements BandSource {
     try {
       await _send(_protocol.startMeasure(rtype));
       while (_measureSamples.length < wanted &&
-          DateTime.now().isBefore(deadline)) {
+          DateTime.now().isBefore(deadline) &&
+          _tx != null &&
+          !_disposed) {
         await Future<void>.delayed(const Duration(milliseconds: 120));
       }
     } finally {
@@ -1185,7 +1232,7 @@ class BleBandSource implements BandSource {
       final caps = _protocol.parseSetTimeResponse(f);
       if (_capabilities != caps) {
         _capabilities = caps;
-        _readings.add(BandReading(capabilities: caps));
+        _emitReading(BandReading(capabilities: caps));
       }
     }
 
@@ -1206,28 +1253,28 @@ class BleBandSource implements BandSource {
       final ev = parseDeviceNotify(f);
       if (ev != null) {
         if (ev.batteryLevel != null) {
-          _readings.add(
+          _emitReading(
               BandReading(battery: ev.batteryLevel, charging: ev.isCharging));
         }
         if (ev.hrBpm != null) {
-          _readings.add(BandReading(heartRate: ev.hrBpm));
+          _emitReading(BandReading(heartRate: ev.hrBpm));
         }
         if (ev.spo2Value != null) {
-          _readings.add(BandReading(spo2: ev.spo2Value));
+          _emitReading(BandReading(spo2: ev.spo2Value));
         }
         final label = _notifyLabel(ev);
-        if (label != null) _readings.add(BandReading(bandEvent: label));
+        if (label != null) _emitReading(BandReading(bandEvent: label));
         // Touch-gesture "answer call" (type 6) is a call-control event.
         if (ev.isAnswerCallGesture) {
-          _readings.add(BandReading(callAction: PhoneCallAction.answer));
+          _emitReading(BandReading(callAction: PhoneCallAction.answer));
         }
         // Band-side phone actions: find phone, gesture app state, camera.
         if (ev.isFindPhone) {
-          _readings.add(BandReading(findPhone: ev.findPhoneOn));
+          _emitReading(BandReading(findPhone: ev.findPhoneOn));
         }
         final gesture = ev.gestureState;
         if (gesture != null) {
-          _readings.add(BandReading(touchGesture: gesture));
+          _emitReading(BandReading(touchGesture: gesture));
         }
         debugPrint('[BLE] 0x73 notify type=${ev.type}'
             '${label != null ? ' — $label' : ''}'
@@ -1243,7 +1290,7 @@ class BleBandSource implements BandSource {
       final action = parsePhoneNotifyAction(f);
       if (action != null) {
         final pa = phoneCallAction(action);
-        _readings.add(BandReading(callAction: pa));
+        _emitReading(BandReading(callAction: pa));
         debugPrint('[BLE] 0x11 phone notify action=$action -> $pa');
       }
       return;
@@ -1262,7 +1309,7 @@ class BleBandSource implements BandSource {
       if (action != null &&
           action >= CameraAction.intoCameraUi &&
           action <= CameraAction.finish) {
-        _readings.add(BandReading(cameraAction: action));
+        _emitReading(BandReading(cameraAction: action));
       }
       return;
     }
@@ -1307,7 +1354,7 @@ class BleBandSource implements BandSource {
       _reportLiveHrPhase(usableHr);
     }
     if (sample.accepted && usableHr) {
-      _readings.add(BandReading(heartRate: hr));
+      _emitReading(BandReading(heartRate: hr));
     } else {
       debugPrint('[BLE] RX frame $f');
     }
@@ -1329,12 +1376,12 @@ class BleBandSource implements BandSource {
         // One value per hour (bc 0x2A), plus the existing single max for the
         // spot-value field. Never write this into hrHistory.
         final reading = spo2ReadingFromBcBody(frame.body, _protocol);
-        if (reading != null) _readings.add(reading);
+        if (reading != null) _emitReading(reading);
       }
       if (frame.type == bcSleep) {
         final nights = _protocol.parseSleepBlobResponse(frame.body);
         if (nights.isNotEmpty) {
-          _readings.add(BandReading(
+          _emitReading(BandReading(
             sleep: nights.map(toSleepSession).toList(growable: false),
           ));
         }
@@ -1344,7 +1391,7 @@ class BleBandSource implements BandSource {
         // Nap / lunch-sleep frames (bc 0x3E) arrive with the sleep response.
         final naps = parseSleepLunchBody(frame.body);
         if (naps.isNotEmpty) {
-          _readings.add(BandReading(naps: naps));
+          _emitReading(BandReading(naps: naps));
         }
         debugPrint('[BLE] naps=${naps.length}');
       }
@@ -1356,6 +1403,7 @@ class BleBandSource implements BandSource {
 
   @override
   void dispose() {
+    _disposed = true;
     _hrPoll?.cancel();
     _reconnectTimer?.cancel();
     _logSub.cancel();
@@ -1364,7 +1412,9 @@ class BleBandSource implements BandSource {
     _connSub?.cancel();
     _status.close();
     _readings.close();
-    if (FlutterBluePlus.isScanningNow) FlutterBluePlus.stopScan();
-    _device?.disconnect();
+    if (FlutterBluePlus.isScanningNow) {
+      unawaited(FlutterBluePlus.stopScan().catchError((_) {}));
+    }
+    unawaited(_device?.disconnect().catchError((_) {}));
   }
 }

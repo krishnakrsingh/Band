@@ -210,7 +210,9 @@ void main() {
     test('bandEvent becomes toast + lastBandEvent; quiet hours suppress toast',
         () async {
       final fake = FakeSource();
-      final store = AppStore(source: fake, demo: false);
+      final store = AppStore(
+        source: fake,
+      );
       addTearDown(store.dispose);
 
       fake.pushReading(

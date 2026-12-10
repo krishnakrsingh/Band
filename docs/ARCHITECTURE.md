@@ -1,103 +1,106 @@
-# Architecture — current state (07 Dec 2026)
+# Architecture — current state
 
-This document describes the code that ships in this repository. Historical
-reverse-engineering notes, critiques and work logs are kept unchanged as
-evidence. Hardware evidence is in [HARDWARE_GATE.md](HARDWARE_GATE.md); the
-honesty ledger is [REALNESS.md](REALNESS.md).
+**Date:** 10 Dec 2026
 
-## 1. Layering at a glance
+Flutter + native Android companion for screenless H59. Transport-agnostic
+Dart state layer; Cupertino UI; local SharedPreferences persistence; optional
+Gemini. Honesty boundaries in [`REALNESS.md`](REALNESS.md).
 
+## Layering
+
+```text
+H59 band
+  NUS service 6e40fff0… + write 6e400002 + notify 6e400003
+  SPP service de5bf728 + notify de5bf729 + write de5bf72a
+        │
+        ▼
+lib/ble.dart       BleBandSource: scan/connect/GATT, decode, history,
+                   live HR, measurements, reconnect, raw writes
+        │ BandSource → BandStatus + BandReading
+        ▼
+lib/store.dart     AppStore (ChangeNotifier): vitals, settings, sync,
+                   persistence, alerts, call actions, capability checks
+        │ notifyListeners
+        ▼
+lib/screens.dart + lib/features.dart + lib/device_features.dart
++ lib/data_features.dart + lib/onboarding.dart
+        │ lib/ui.dart + lib/theme.dart
+        ▼
+Phone UI (5 tabs + pushed pages)
+
+lib/persistence.dart   SharedPreferences JSON + settings
+lib/push.dart          metadata-only phone alerts → band category bytes
+lib/call_control.dart  native call control facade
+lib/ai.dart            opt-in Gemini + aggregated prompts
 ```
-Band (H59_BA06, screenless band)
-  │  NUS 6e40fff0 / 6e400002 / 6e400003 and SPP de5bf728/29/2a
-  ▼
-lib/ble.dart        BleBandSource: scan, GATT, decoders, live-HR lock, spot measure
-  │  Stream<BandStatus> + Stream<BandReading> (BandSource contract)
-  ▼
-lib/store.dart      AppStore (ChangeNotifier): all app state, cached vitals, settings
-  │  notifyListeners() → AnimatedBuilder in main.dart
-  ▼
-lib/screens.dart + lib/features.dart + lib/{device,data}_features.dart
-  │  Cupertino UI built from lib/ui.dart primitives and lib/theme.dart tokens
-  ▼
-lib/persistence.dart (SharedPreferences JSON) │ opt-in export │ opt-in Gemini via lib/ai.dart
-```
 
-The data layer is transport-agnostic: `AppStore` accepts any `BandSource`.
-`demoMode` is hard-compiled `false` (`main.dart`), so the shipped app uses the
-real BLE transport; the demo path is only reachable when no source is injected
-(tests, UI-only sessions).
+## Dart modules
 
-## 2. Dart module map (16 files in `lib/`)
+- `main.dart` — startup; light Cupertino theme; onboarding; 5-tab `AppShell`;
+  routing; push bridge; AI wiring; data callbacks.
+- `protocol.dart` — pure protocol: NUS framing/CRC; bc CRC16; builders;
+  parsers; capability bitmap; sleep; sport-plus; naps; call; HR; reminders;
+  HR alerts; touch; sport session; AI summary.
+- `models.dart` — vitals, days, sleep, naps, sport, readings, capability
+  models; zero / empty means no reading.
+- `screens.dart` — Today, Insights, Track, Band, Settings, Detail; shared
+  metric / sleep rendering where already consolidated.
+- `features.dart` — Sleep, Sport, Alarms, Vitals, Find band (registered;
+  linked from Band inline action), Data, AI, Permissions, Push rules; sport
+  catalog; import/export UI; confirmations.
+- `device_features.dart` — `DeviceControl` frame builders; Device control;
+  reminders; calls; action button; HR; touch; find phone; power.
+- `data_features.dart` — versioned JSON + CSV export; strict import; retention
+  helpers; AI report store; AI summary adapters.
+- `ui.dart` — IosPage / IosSection / IosRow / MetricCard / IosButton;
+  BarChart / StepsChart / SparkBars / SleepStageBar / BatteryRing; tabs;
+  toast; shared spacing-oriented primitives.
+- `theme.dart` — type / color / spacing tokens.
+- `push.dart` — `PushEvent`, `PushStatus`, `PushCategory`, `PushApi`,
+  `BandPushBridge`; only category byte sent.
+- `band_taps.dart`, `band_actions.dart`, `call_control.dart` — band press /
+  phone action handling.
 
-| File | Responsibility / entry points |
-|---|---|
-| `main.dart` | `main()` startup; `H59App` light theme and onboarding gate; `AppShell` five tabs, feature routing, push-event bridge to the band. |
-| `models.dart` | `DayRecord`, `SleepStageSlice`, `SleepSession`, `HrAlertEvent`, `Vitals`, demo data. Zero means "no reading". |
-| `store.dart` | Single `AppStore`: reading hydration, HR alerts, connect/sync/measure, capability gate `supports()`, persistence bridge. |
-| `ble.dart` | UUID constants; `LiveHrLockTracker`; `BandReading`; `BandSource`; `BleBandSource`: history pull, `measure()`, frame routing. |
-| `protocol.dart` | Pure Dart port of the OpenH59 Python client: constants, CRC/checksum, `H59FrameDecoder`, `BcFrameDecoder`, typed samples, builders/parsers, capability gate, sleep/sport-plus/nap parsers, AI summary builder. |
-| `screens.dart` | `TodayScreen`, `InsightsScreen`, `TrackScreen`, `BandScreen`, `SettingsScreen`, `DetailScreen`. |
-| `features.dart` | `VitalsDetailScreen` (capability-gated), `SleepDetailScreen`, `SportScreen`, `AlarmsScreen`, `FindBandScreen`, `DataScreen` (sync + export/import + retention + AI history), `HealthAiService` adapters, `AiInsightsScreen`, `OnboardingPermissionsScreen`, `PushRulesScreen`. |
-| `device_features.dart` | `DeviceCmd` keys; `DeviceControl` frame builders (time, alarms, reminders, HR interval, touch, power); `DeviceControlScreen`. |
-| `data_features.dart` | `HealthExporter`, `HealthImporter`, `AiSummaryBuilder`, `AiReportStore`. |
-| `ai.dart` | `AiConfig`, `AiCancelToken`, `GeminiHealthAi`; typed failures; HTTP call; status mapping. |
-| `persistence.dart` | `HealthSnapshot`, `AppPersistence`, keys, JSON helpers. |
-| `ui.dart` | Borderless primitives `IosPage`, `IosSection`, `IosRow`, `MetricCard`, `IosButton`; charts `TrendChart`, `BarChart`, `StepsChart`, `BatteryRing`, `FloatingTabBar`, `ToastPill`. |
-| `theme.dart` | Inter type ramp `IosType`; colours/tints `IosColor`; spacing/radii. |
-| `onboarding.dart` | Four-page first-run flow (`main.dart` gates on `store.onboarded`). |
-| `push.dart` | Metadata-only `PushEvent`, `PushStatus`, `PushApi`; method/event channels; `BandPushBridge` (category byte → band). |
-| `call_control.dart` | `CallControlApi` facade over the native TelecomManager plugin. |
+## Connect + sync
 
-## 3. State and data flow
+1. Bind saved band remote id; otherwise scan; pick H59 match; scan name /
+   bound id; connect; discover GATT.
+2. Negotiate capabilities; set band time; request available history.
+3. Decode real frames; publish `BandReading`s; merge into `Vitals`; persist.
+4. Pull sport-plus; sync optional / manual; sync only claims history when band
+   sent it; `sendRaw` = phone write accepted only.
+5. Reconnect policy + auto-sync as configured; cached vitals remain honest.
 
-1. **Connect**: the transport first tries the bound MAC, then an unfiltered BLE
-   scan selecting by advertised `H59*`/`QWATCH`/`COLMI`/`PUBU` name. The band's
-   advertised name and remote id are published as readings and persisted.
-2. **Negotiate + pull**: the cmd 1 (`set_time`) reply yields
-   `DeviceCapabilities`; connect immediately requests all history families.
-   Optional features are gated by `AppStore.supports()`.
-3. **Decode**: NUS 16-byte frames with checksum resync, bc/SPP frames with
-   CRC-16/MODBUS; typed `BandReading`s are emitted. Nothing is synthesised when
-   bytes do not arrive.
-4. **Publish**: `_onReading` copies only real values into `Vitals`, batches disk
-   writes, and `notifyListeners()` rebuilds the UI.
-5. **Persist / export / analyse**: `persistVitals()` writes a versioned JSON
-   snapshot; explicit export/import lives in `data_features.dart` and is
-   surfaced on the Data screen; Gemini receives only an aggregated prompt after
-   opt-in.
+## Persistence + data
 
-## 4. Native Android bridges
+SharedPreferences keys / JSON in `persistence.dart`. Settings + cached vitals;
+alarms app-side copy; AI key + consent; saved reports; retention pruning.
+Explicit JSON / CSV; validated import; retention; full wipe. No cloud server;
+AI opt-in sends aggregated health data to Gemini only on request.
 
-Registered in `android/app/src/main/kotlin/com/h59/h59/MainActivity.kt`;
-permissions and component declarations are in
-`android/app/src/main/AndroidManifest.xml`.
+## Native Android
 
-| Channel | Kotlin side | Purpose |
-|---|---|---|
-| `com.h59.h59/push`, `/push_events` | `push/NotificationPushPlugin.kt`, `push/H59NotificationListenerService.kt` | metadata-only notification/call/SMS events and category switches; no notification text leaves the phone. |
-| `com.h59.h59/callcontrol` | `call/CallControlPlugin.kt` | band-button answer/reject via `TelecomManager` (runtime `ANSWER_PHONE_CALLS`). |
+`android/app/src/main/kotlin/com/h59/h59/`:
 
-The notification listener also emits the category byte's `buzz` decision;
-`lib/push.dart` `BandPushBridge` writes the 0x72 category frame over the app's
-own BLE link. There is no vendor SDK in the app anymore.
+- `push/NotificationPushPlugin.kt` + `H59NotificationListenerService` —
+  metadata-only notifications / calls / SMS; per-category switches; master;
+  DND / quiet logic; no notification body forwarding.
+- `call/CallControlPlugin.kt` — answer / reject calls.
+- Find-phone ringtone / vibration; action-button handling; flashlight; media;
+  camera app launch; app launching; related helpers.
+- `MainActivity.kt` — plugin registration.
 
-## 5. UI contract
+## UI contract
 
-`main.dart` forces `Brightness.light`, white scaffold and black primary colour
-regardless of OS theme. `ui.dart` states the rule: structure from spacing and
-typography, not boxes; colour for data only. Charts are bars: sleep-stage bars
-from real slices, `BarChart` for HR/SpO₂/stress/HRV, steps bars and `SparkBars`.
+Forced light / white canvas with an iOS-blue accent (tab selection, switches,
+sliders, primary buttons, nav back buttons); settings/list rows use coloured
+icon tiles; bare glyph colour marks data (heart rate red, steps blue, …).
+No fabricated zeros; `kNoData = '—'`; shared honesty; no claims of band-side
+success without evidence; unverified inferred protocols labelled.
 
-## 6. Honesty boundaries
+## Removed
 
-- No fabricated vital values: unknown HR/spot values stay `0`/`null` and render
-  as `—` (`models.dart`, `screens.dart`).
-- No fake "live" HR: only `LiveHrPhase.locked` from a real cmd 105 frame may
-  label a value live (`ble.dart`, `screens.dart`).
-- No invented hardware success: `sendRaw` reports GATT-write acceptance only;
-  haptics, spot measures and live HR remain unverified per `HARDWARE_GATE.md`.
-- No silent network calls: Gemini is opt-in and only sends an aggregated
-  summary (`features.dart`, `ai.dart`).
-- The band has no screen: watch-only features are not built. See
-  [HANDOVER.md](HANDOVER.md) for the 07 Dec 2026 removals.
+Watchface; OTA / DFU; brightness; display; music; weather; contacts; camera
+in-app; ECG; phone GPS; Health Connect; band file transfer; manual health
+logging; Focus timer; duplicate screens / hubs already removed. See
+[`UX_AUDIT.md`](UX_AUDIT.md) for current remaining consolidation.

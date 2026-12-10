@@ -561,7 +561,7 @@ Produce the JSON object now.''';
           'Generative Language API and has billing (Google: $detail).';
     }
     if (status == 404 || haystack.contains('not_found')) {
-      return 'Gemini model "$config.model" was not found. Try another model '
+      return 'Gemini model "${config.model}" was not found. Try another model '
           'such as gemini-3-pro (Google: $detail).';
     }
     if (status == 429 || haystack.contains('resource_exhausted')) {

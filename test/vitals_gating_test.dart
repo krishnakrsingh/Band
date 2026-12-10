@@ -60,7 +60,9 @@ class _FakeSource implements BandSource {
 void main() {
   testWidgets('vitals offers only metrics the band reports', (tester) async {
     final source = _FakeSource();
-    final store = AppStore(source: source, demo: false);
+    final store = AppStore(
+      source: source,
+    );
     addTearDown(store.dispose);
     store.setSyncIntervalMinutes(0);
 

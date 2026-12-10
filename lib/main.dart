@@ -38,17 +38,16 @@ class H59App extends StatefulWidget {
 }
 
 class _H59AppState extends State<H59App> {
-  // Real hardware transport. Set to true only for UI-only screenshot sessions.
-  static const bool demoMode = false;
-  late final AppStore store = demoMode
-      ? AppStore(demo: true, persistence: widget.persistence)
-      : AppStore(source: BleBandSource(), persistence: widget.persistence);
+  // Real hardware transport; no fabricated/demo data path.
+  late final AppStore store =
+      AppStore(source: BleBandSource(), persistence: widget.persistence);
   late final AiConfig _aiConfig = AiConfig(
       apiKey: widget.persistence?.apiKey ?? '',
       enabled: widget.persistence?.aiOptedIn ?? false);
 
-  /// The brief fixes a white canvas with black text, so the theme must stay
-  /// light regardless of the OS setting or any stale stored preference.
+  /// The brief fixes a light canvas, so the theme must stay light regardless
+  /// of the OS setting or any stale stored preference. The accent is iOS blue
+  /// (nav back buttons, text-field caret, dialog default actions).
   Brightness get _brightness => Brightness.light;
 
   @override
@@ -81,13 +80,13 @@ class _H59AppState extends State<H59App> {
           debugShowCheckedModeBanner: false,
           theme: CupertinoThemeData(
             brightness: _brightness,
-            primaryColor: CupertinoColors.black,
+            primaryColor: IosColor.blue,
             primaryContrastingColor: CupertinoColors.white,
             scaffoldBackgroundColor: CupertinoColors.white,
             textTheme: CupertinoTextThemeData(
               primaryColor: CupertinoColors.black,
               // Without an explicit colour the inherited default is white,
-              // which is invisible on the forced-white canvas. All rows that
+              // which is invisible on the forced-light canvas. All rows that
               // do not set a colour (Settings titles etc.) depend on this.
               textStyle: IosType.body.copyWith(color: CupertinoColors.black),
               actionTextStyle:
@@ -95,6 +94,12 @@ class _H59AppState extends State<H59App> {
               navTitleTextStyle: IosType.headline,
               navLargeTitleTextStyle: IosType.largeTitle,
             ),
+          ),
+          builder: (context, child) => Stack(
+            children: [
+              if (child != null) child,
+              if (store.toast != null) ToastPill(message: store.toast!),
+            ],
           ),
           home: store.onboarded
               ? AppShell(
@@ -131,8 +136,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         ? null
         : SharedPreferencesAiReportStorage(widget.persistence!.prefs!),
   );
-  Timer? _focusTimer;
-  DateTime? _focusUntil;
 
   @override
   void initState() {
@@ -143,13 +146,25 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     widget.store.onAiConsentRevoked = () => unawaited(_reportStore.clear());
     // A full wipe also clears the in-memory Gemini key (persistence is gone).
     widget.store.onDataWiped = widget.aiConfig.clearApiKey;
-    PushApi.start();
-    _pushSub = PushApi.events.listen((event) {
-      // Only a category byte is ever sent; the native side decided whether to
-      // buzz (master switch, category, do-not-disturb).
-      if (!widget.store.connected) return;
-      unawaited(_pushBridge.handle(event));
-    });
+    // Respect the user's persisted master push switch instead of overriding it
+    // on every launch.
+    unawaited(PushApi.status().then((s) {
+      if (mounted && s.enabled) {
+        return PushApi.start();
+      }
+      return Future<void>.value();
+    }));
+    _pushSub = PushApi.events.listen(
+      (event) {
+        // Only a category byte is ever sent; the native side decided whether to
+        // buzz (master switch, category, do-not-disturb).
+        if (!widget.store.connected) return;
+        unawaited(_pushBridge.handle(event));
+      },
+      onError: (Object error, StackTrace stack) {
+        debugPrint('[PUSH] event stream error: $error');
+      },
+    );
   }
 
   late final BandPushBridge _pushBridge = BandPushBridge(
@@ -159,7 +174,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _focusTimer?.cancel();
     _pushSub?.cancel();
     widget.store.onAiConsentRevoked = null;
     widget.store.onDataWiped = null;
@@ -230,13 +244,26 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         screen = AiInsightsScreen(
             store: widget.store,
             service: GeminiHealthAiService(config: widget.aiConfig),
-            reportStore: _reportStore);
+            reportStore: _reportStore,
+            onApiKeyChanged: (value) => widget.aiConfig.apiKey = value);
       case 'permissions':
-        screen = OnboardingPermissionsScreen(
-            store: widget.store, onContinue: () => Navigator.pop(context));
+        Navigator.of(context).push(
+          CupertinoPageRoute<void>(
+            builder: (ctx) => OnboardingPermissionsScreen(
+              store: widget.store,
+              onContinue: () => Navigator.pop(ctx),
+            ),
+          ),
+        );
+        return;
       case 'devicectl':
         screen = DeviceControlScreen(
             store: widget.store,
+            onOpenAlarms: () {
+              Navigator.of(context).push(CupertinoPageRoute<void>(
+                builder: (_) => AlarmsScreen(store: widget.store),
+              ));
+            },
             onCommand: (frame, label) async {
               final ok = await widget.store.sendRaw(frame);
               if (ok) widget.store.showMessage('Sent: $label');
@@ -247,78 +274,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }
     Navigator.of(context).push(
       CupertinoPageRoute<void>(builder: (_) => screen),
-    );
-  }
-
-  int get _focusMinutesLeft {
-    final until = _focusUntil;
-    if (until == null) return 0;
-    return until.difference(DateTime.now()).inMinutes.clamp(0, 25);
-  }
-
-  void _startFocus() {
-    _focusUntil = DateTime.now().add(const Duration(minutes: 25));
-    _focusTimer?.cancel();
-    _focusTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      final until = _focusUntil;
-      if (until == null) return;
-      if (DateTime.now().isAfter(until)) {
-        _focusTimer?.cancel();
-        _focusTimer = null;
-        _focusUntil = null;
-        if (mounted) setState(() {});
-        widget.store.showMessage('Focus session complete — 25 minutes elapsed');
-        return;
-      }
-      if (mounted) setState(() {});
-    });
-    if (mounted) setState(() {});
-    widget.store.showMessage('Focus timer started — 25 minutes');
-  }
-
-  void _openFocus() {
-    final active = _focusUntil != null;
-    showCupertinoModalPopup<void>(
-      context: context,
-      builder: (context) => CupertinoAlertDialog(
-        title: const Text('Focus timer'),
-        content: Text(
-          active
-              ? 'A local 25-minute countdown is running — $_focusMinutesLeft min left. '
-                  'This does not mute notifications or control the band.'
-              : 'A local 25-minute countdown. It does not mute notifications '
-                  'or control the band.',
-          style: IosType.subhead,
-        ),
-        actions: <Widget>[
-          if (active)
-            CupertinoDialogAction(
-              isDestructiveAction: true,
-              onPressed: () {
-                _focusTimer?.cancel();
-                _focusTimer = null;
-                _focusUntil = null;
-                Navigator.pop(context);
-                setState(() {});
-                widget.store.showMessage('Focus timer stopped');
-              },
-              child: const Text('Stop'),
-            ),
-          CupertinoDialogAction(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          if (!active)
-            CupertinoDialogAction(
-              isDefaultAction: true,
-              onPressed: () {
-                Navigator.pop(context);
-                _startFocus();
-              },
-              child: const Text('Start'),
-            ),
-        ],
-      ),
     );
   }
 
@@ -337,15 +292,15 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                 TodayScreen(
                   store: widget.store,
                   onInsights: () => setState(() => _index = 1),
-                  onReminders: () => setState(() => _index = 4),
-                  onFocus: _openFocus,
-                  onWorkout: () => setState(() => _index = 2),
+                  onReminders: () => _openFeature('devicectl'),
+                  onWorkout: () => _openFeature('sport'),
                   onMetric: _openMetric,
                 ),
                 InsightsScreen(
                     store: widget.store,
                     aiConfig: widget.aiConfig,
-                    reportStore: _reportStore),
+                    reportStore: _reportStore,
+                    onAiInsights: () => _openFeature('ai')),
                 TrackScreen(store: widget.store, onFeature: _openFeature),
                 BandScreen(store: widget.store),
                 SettingsScreen(store: widget.store, onFeature: _openFeature),
@@ -357,8 +312,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
             bottomInset: bottom,
             onChanged: (i) => setState(() => _index = i),
           ),
-          if (widget.store.toast != null)
-            ToastPill(message: widget.store.toast!),
         ],
       ),
     );

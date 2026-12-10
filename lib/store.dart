@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -16,23 +15,11 @@ import 'band_taps.dart';
 /// are never fabricated; only the oldest are dropped when this bound is hit.
 const int kMaxLiveHrSamples = 1440;
 
-/// Max entries in `Vitals.hrHistory`. Keeps the most recent, drops oldest.
-const int kMaxHrHistory = 120;
-
-List<int> _keepLastN(List<int> values, int n) {
-  if (n <= 0) return <int>[];
-  if (values.length <= n) return List<int>.from(values, growable: false);
-  return List<int>.from(values.sublist(values.length - n), growable: false);
-}
-
-/// All app state in one place. The data layer is deliberately transport-agnostic:
-/// a real BLE transport replaces the demo ticker without touching any UI.
+/// All app state in one place. Real transport readings are the only data shown;
+/// no demo ticker or fabricated readings are generated.
 class AppStore extends ChangeNotifier {
   AppStore(
       {BandSource? source,
-      // Demo data must be asked for explicitly: a caller that forgets `source`
-      // gets an empty, honest store, never fabricated readings.
-      bool demo = false,
       AppPersistence? persistence,
       CallControlApi? callControl,
       Duration? tapWindow}) {
@@ -50,8 +37,8 @@ class AppStore extends ChangeNotifier {
       _autoSync = persistence.autoSync;
       _syncIntervalMinutes = persistence.syncIntervalMinutes;
       _hrAlerts = persistence.hrAlerts;
-      _hrLow = persistence.hrLow;
-      _hrHigh = persistence.hrHigh;
+      _hrLow = persistence.hrLow.clamp(30, 219);
+      _hrHigh = persistence.hrHigh.clamp(_hrLow + 1, 220);
       _reminders = persistence.reminders;
       _quietHours = persistence.quietHours;
       _hrIntervalMin = persistence.hrIntervalMin.clamp(1, 60);
@@ -108,10 +95,11 @@ class AppStore extends ChangeNotifier {
           spo2MinSeriesWithGaps: cached.spo2MinSeriesWithGaps,
           stressSlots: cached.stressSlots,
           hrvSlots: cached.hrvSlots,
-          dayHr: cached.dayHr.map((k, v) {
-            final parsed = DateTime.tryParse(k);
-            return MapEntry(parsed ?? DateTime(1970), List<int>.from(v));
-          }),
+          dayHr: <DateTime, List<int>>{
+            for (final entry in cached.dayHr.entries)
+              if (DateTime.tryParse(entry.key) case final parsed?)
+                parsed: List<int>.from(entry.value),
+          },
           workouts: List<SportSession>.from(cached.workouts),
           naps: List<NapSession>.from(cached.naps),
           stress: cached.stress,
@@ -122,17 +110,11 @@ class AppStore extends ChangeNotifier {
         );
       }
     }
-    if (source == null && demo && persistence?.loadHealthData() == null) {
-      _vitals = buildDemoVitals();
-    }
-    if (source == null) {
-      _ticker = Timer.periodic(const Duration(seconds: 3), (_) => _tick());
-    }
     _statusSub = source?.status.listen(_onStatus);
     _readingSub = source?.readings.listen(_onReading);
 
     // Auto-reconnect from the persisted binding. Only a real transport is
-    // started here; the demo ticker must stay a pure local simulation.
+    // started here.
     final savedName = persistence?.deviceName ?? '';
     if (savedName.isNotEmpty) _vitals.deviceName = savedName;
     // Apply persisted band-side HR sampling interval to a real transport.
@@ -143,7 +125,7 @@ class AppStore extends ChangeNotifier {
       _boundDeviceId = bound;
       _source!.preferredDeviceId = bound;
       Future<void>.microtask(() {
-        if (!_connected && !_connecting) unawaited(connect());
+        if (!_disposed && !_connected && !_connecting) unawaited(connect());
       });
     }
     _restartSyncTimer();
@@ -173,7 +155,6 @@ class AppStore extends ChangeNotifier {
   CallControlApi get callControl => _callControl;
   StreamSubscription<BandStatus>? _statusSub;
   StreamSubscription<BandReading>? _readingSub;
-  Timer? _ticker;
   Timer? _persistTimer;
   Timer? _syncTimer;
   int _syncIntervalMinutes = 15;
@@ -181,7 +162,6 @@ class AppStore extends ChangeNotifier {
 
   /// Interval (minutes) the band reported in its last HR-history header.
   int? _bandHrIntervalMin;
-  final Random _random = Random();
 
   Vitals _vitals = Vitals();
   int _stepGoal = 10000;
@@ -336,12 +316,18 @@ class AppStore extends ChangeNotifier {
   /// (`hr`, `battery`, `steps`) are always available.
   bool supports(String action) => deviceSupportsAction(_capabilities, action);
 
-  void _emit() => notifyListeners();
+  void _emit() {
+    if (!_disposed) notifyListeners();
+  }
 
   /// Persisted Gemini key, if the user entered one. Never printed or toasted.
   String get apiKey => _persistence?.apiKey ?? '';
   bool get hasApiKey => apiKey.isNotEmpty;
-  void setApiKey(String value) => _persistence?.saveApiKey(value);
+
+  /// Returns whether secure persistence accepted the change. On Android failure
+  /// leaves at most runtime memory; it never falls back to plaintext disk.
+  Future<bool> setApiKey(String value) async =>
+      await _persistence?.saveApiKey(value) ?? false;
 
   /// App-side copy of the band alarm list (survives restarts; the band is
   /// the source of truth once written).
@@ -404,6 +390,7 @@ class AppStore extends ChangeNotifier {
     if (reading.callAction != null) {
       final action = reading.callAction!;
       unawaited(actOnCallAction(_callControl, action).then((msg) {
+        if (_disposed) return;
         if (!_quietHours) _setToast(msg);
         debugPrint('[CALL] $msg');
       }));
@@ -412,6 +399,7 @@ class AppStore extends ChangeNotifier {
     if (reading.findPhone != null) {
       final on = reading.findPhone!;
       unawaited((on ? FindPhoneApi.start() : FindPhoneApi.stop()).then((_) {
+        if (_disposed) return;
         if (!_quietHours) {
           _setToast(on ? 'Find phone: ringing' : 'Find phone: stopped');
         }
@@ -442,6 +430,7 @@ class AppStore extends ChangeNotifier {
     if (reading.capabilities != null) _capabilities = reading.capabilities;
     if (reading.deviceId != null && reading.deviceId!.isNotEmpty) {
       _boundDeviceId = reading.deviceId;
+      _source?.preferredDeviceId = _boundDeviceId;
       _persistence?.saveSelectedDeviceId(_boundDeviceId!);
     }
     if (reading.deviceName != null && reading.deviceName!.isNotEmpty) {
@@ -593,7 +582,7 @@ class AppStore extends ChangeNotifier {
       _vitals.lastSyncAt = DateTime.now();
       _persistTimer?.cancel();
       _persistTimer = Timer(const Duration(milliseconds: 800), () {
-        unawaited(persistVitals());
+        if (!_disposed) unawaited(persistVitals());
       });
     }
     _emit();
@@ -630,7 +619,9 @@ class AppStore extends ChangeNotifier {
     _activeHrAlert = event;
     _lastHrAlertAt = now;
     _setToast(event.message);
-    _hrAlertController.add(event);
+    if (!_disposed && !_hrAlertController.isClosed) {
+      _hrAlertController.add(event);
+    }
     onHrAlert?.call(event);
   }
 
@@ -640,10 +631,18 @@ class AppStore extends ChangeNotifier {
     _connecting = true;
     _emit();
     if (_source != null) {
-      await _source!.connect();
+      try {
+        await _source!.connect();
+      } catch (e) {
+        if (_disposed) return;
+        _connecting = false;
+        _fail('Connect failed: $e');
+        _emit();
+      }
       return;
     }
     await Future<void>.delayed(const Duration(milliseconds: 1100));
+    if (_disposed || !_connecting) return;
     _connecting = false;
     _connected = true;
     _setToast('Band connected');
@@ -668,8 +667,10 @@ class AppStore extends ChangeNotifier {
     _setToast(null);
     _emit();
     if (_source != null) {
+      final gen = _wipeGeneration;
       try {
         await _source!.sync();
+        if (_disposed || _wipeGeneration != gen) return;
         // Sport-plus workout history rides the bc/SPP channel after the NUS
         // history pull. Failure/empty is honest: nothing is fabricated.
         try {
@@ -677,6 +678,7 @@ class AppStore extends ChangeNotifier {
         } catch (e) {
           debugPrint('sport-plus sync failed: $e');
         }
+        if (_disposed || _wipeGeneration != gen) return;
         final hadData = _source!.lastSyncHadData;
         final detail = _source!.lastSyncDetail;
         if (hadData) {
@@ -691,29 +693,15 @@ class AppStore extends ChangeNotifier {
               : 'Sync finished — the band sent no new history ($detail)');
         }
       } catch (e) {
-        _fail('Sync failed: $e');
+        if (!_disposed) _fail('Sync failed: $e');
       } finally {
         _syncing = false;
         _emit();
       }
       return;
     }
-    await Future<void>.delayed(const Duration(milliseconds: 1500));
     _syncing = false;
-    _vitals.lastSyncAt = DateTime.now();
-    _setToast('Demo sync complete — no band was contacted');
-    await persistVitals();
-    _emit();
-  }
-
-  void _tick() {
-    if (!_connected) return;
-    final delta = _random.nextInt(5) - 2;
-    final next = (_vitals.heartRate + delta).clamp(55, 110).toDouble();
-    _vitals.heartRate = next;
-    _vitals.hrHistory =
-        _keepLastN(<int>[..._vitals.hrHistory, next.round()], kMaxHrHistory);
-    _vitals.steps += _random.nextInt(3);
+    _setToast('No band connected — nothing to sync');
     _emit();
   }
 
@@ -746,37 +734,35 @@ class AppStore extends ChangeNotifier {
   /// Applies the retention policy to the persisted cache and refreshes the
   /// in-memory day/sleep lists so the UI changes immediately.
   Future<int> pruneHealthData(int retentionDays) async {
+    if (retentionDays <= 0) return 0;
     final removed = await _persistence?.pruneHealthData(retentionDays) ?? 0;
-    final cached = _persistence?.loadHealthData();
-    if (removed > 0 && cached != null) {
-      _vitals.days = cached.days
-          .map((d) => DayRecord(
-                date: d.date,
-                steps: d.steps,
-                activeMinutes: d.activeMinutes,
-                distanceKm: d.distanceKm,
-                calories: d.calories,
-              ))
+    if (_disposed) return removed;
+    final now = DateTime.now();
+    final cutoff =
+        DateTime(now.year, now.month, now.day).subtract(Duration(days: retentionDays));
+    final cutoffSec = cutoff.millisecondsSinceEpoch ~/ 1000;
+    final inMemRemoved = _vitals.days.where((d) => d.date.isBefore(cutoff)).length +
+        _vitals.sleep.where((s) => s.end.isBefore(cutoff)).length +
+        _vitals.hrSamples.where((s) => s.time.isBefore(cutoff)).length +
+        _vitals.naps.where((n) => n.end.isBefore(cutoff)).length +
+        _vitals.workouts
+            .where((w) => w.startTimeUnix > 0 && w.startTimeUnix < cutoffSec)
+            .length +
+        _vitals.dayHr.keys.where((k) => k.isBefore(cutoff)).length;
+    if (removed > 0 || inMemRemoved > 0) {
+      _vitals.days = _vitals.days.where((d) => !d.date.isBefore(cutoff)).toList();
+      _vitals.sleep =
+          _vitals.sleep.where((s) => !s.end.isBefore(cutoff)).toList();
+      _vitals.hrSamples =
+          _vitals.hrSamples.where((s) => !s.time.isBefore(cutoff)).toList();
+      _vitals.naps = _vitals.naps.where((n) => !n.end.isBefore(cutoff)).toList();
+      _vitals.workouts = _vitals.workouts
+          .where((w) => w.startTimeUnix <= 0 || w.startTimeUnix >= cutoffSec)
           .toList();
-      _vitals.sleep = cached.sleep
-          .map((s) => SleepSession(
-                start: s.start,
-                end: s.end,
-                totalMinutes: s.totalMinutes,
-                deepMinutes: s.deepMinutes,
-                remMinutes: s.remMinutes,
-                stages: s.stages
-                    .map((x) => SleepStageSlice(
-                          stage: x.stage,
-                          startMinute: x.startMinute,
-                          minutes: x.minutes,
-                        ))
-                    .toList(),
-              ))
-          .toList();
+      _vitals.dayHr.removeWhere((k, _) => k.isBefore(cutoff));
       _emit();
     }
-    return removed;
+    return removed > 0 ? removed : inMemRemoved;
   }
 
   int get retentionDays => _persistence?.retentionDays ?? 0;
@@ -825,19 +811,21 @@ class AppStore extends ChangeNotifier {
     _emit();
   }
 
-  void setHrLow(int v) {
+  void setHrLow(int v, {bool push = true}) {
     _hrLow = v.clamp(30, _hrHigh - 1);
     _persistence?.saveHrLow(_hrLow);
-    _writeHrThresholds();
+    if (push) _writeHrThresholds();
     _emit();
   }
 
-  void setHrHigh(int v) {
+  void setHrHigh(int v, {bool push = true}) {
     _hrHigh = v.clamp(_hrLow + 1, 220);
     _persistence?.saveHrHigh(_hrHigh);
-    _writeHrThresholds();
+    if (push) _writeHrThresholds();
     _emit();
   }
+
+  void pushHrThresholds() => _writeHrThresholds();
 
   /// Push the user's alert thresholds **and** enabled state to the band. Same
   /// inferred cmd 0x16 payload the Device-control toggle uses, so the two
@@ -1079,6 +1067,9 @@ class AppStore extends ChangeNotifier {
   /// clearing band-side state needs a live link and stays on the
   /// Disconnect/Unbind path. The UI states this scope honestly.
   Future<void> wipeAllData() async {
+    _wipeGeneration++;
+    _persistTimer?.cancel();
+    _persistTimer = null;
     final p = _persistence;
     final wasAiOptedIn = _aiOptedIn;
     // A wipe must also stop the live link, otherwise GATT + live HR keep
@@ -1103,8 +1094,8 @@ class AppStore extends ChangeNotifier {
     final s = _source;
     if (s is BleBandSource) s.hrIntervalMin = _hrIntervalMin;
     _hrAlerts = p?.hrAlerts ?? false;
-    _hrLow = p?.hrLow ?? 50;
-    _hrHigh = p?.hrHigh ?? 120;
+    _hrLow = (p?.hrLow ?? 50).clamp(30, 219);
+    _hrHigh = (p?.hrHigh ?? 120).clamp(_hrLow + 1, 220);
     _reminders = p?.reminders ?? true;
     _quietHours = p?.quietHours ?? false;
     _onboarded = p?.onboarded ?? false;
@@ -1346,9 +1337,12 @@ class AppStore extends ChangeNotifier {
   /// Label for an action, using the loaded app names when available.
   String actionLabel(TapAction action) => action.label(_appLabels);
 
+  bool _disposed = false;
+  int _wipeGeneration = 0;
+
   @override
   void dispose() {
-    _ticker?.cancel();
+    _disposed = true;
     _persistTimer?.cancel();
     _syncTimer?.cancel();
     _toastTimer?.cancel();

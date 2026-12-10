@@ -1,0 +1,508 @@
+# UX Audit — H59 Band app
+
+**Date:** 10 Dec 2026
+**Scope:** static read of every UI file in `lib/` (`main.dart`, `screens.dart`,
+`features.dart`, `device_features.dart`, `data_features.dart`, `onboarding.dart`,
+`ui.dart`, `theme.dart`), the full route map, and every screen/widget.
+**Method:** source-only inventory and cross-reference of entry points,
+destinations and duplicated controls. No on-device walkthrough was performed in
+this pass, so interaction/visual judgments come from code, not a live build.
+Where a claim depends on the real band it is marked unverified.
+
+**One-line verdict:** there are no dead pages, but there are too many pages and
+doors doing the same jobs. The app needs consolidation, not new features.
+
+**Reading order:** sections 1-10 below are the *original pre-change audit*;
+see **Implementation status** at the bottom for what was subsequently changed
+and what remains. Canonical current docs live in [`README.md`](README.md).
+
+---
+
+## 1. Inventory
+
+The app is 5 tabs plus 11 pushed screens plus onboarding (17 screens total).
+Every screen below is reachable.
+
+| Surface | File | Entry points | What it really is |
+|---|---|---|---|
+| Today | `screens.dart:39` | tab | dashboard, Connect/Sync, quick actions |
+| Insights | `screens.dart:328` | tab; Today quick action | chart explorer for 4 metrics |
+| Track | `screens.dart:644` | tab; Today "Workout" | today summary + sleep + **feature hub** |
+| Band | `screens.dart:909` | tab | device status card + static info rows |
+| Settings | `screens.dart:1081` | tab; Today "Reminders" | band switches, notifications, privacy, advanced hub |
+| DetailScreen | `screens.dart:1442` | Today HR/Steps/Battery cards | generic metric page (HR/Steps/Battery) |
+| SleepDetailScreen | `features.dart:569` | Today Sleep card; Track sleep row; Track Explore (only when empty); `DetailScreen('Sleep')` redirect | rich sleep page |
+| VitalsDetailScreen | `features.dart:270` | Track Explore | HR/SpO2/BP/stress/HRV selector |
+| SportScreen | `features.dart:998` | Track Explore | stopwatch + band session + band workouts |
+| AlarmsScreen | `features.dart:1358` | Track Explore; DeviceControl | alarm CRUD |
+| FindBandScreen | `features.dart:1746` | Track Explore | one button + haptics toggle |
+| DataScreen | `features.dart:1940` | Track Explore | sync, export/import, retention, AI history, API key |
+| AiInsightsScreen | `features.dart:2488` | Insights; Settings -> Advanced | generate AI report |
+| OnboardingPermissionsScreen | `features.dart:2710` | onboarding; Settings -> Advanced | permission explainer |
+| PushRulesScreen | `features.dart:2851` | Settings -> Advanced | notification access + call/SMS + category switches |
+| DeviceControlScreen | `device_features.dart:375` | Settings -> Notifications "Reminders"; Settings -> Advanced | alarms, reminders, HR, calls, touch, power, find-phone |
+| OnboardingScreen | `onboarding.dart:8` | root when not onboarded | 4-page intro |
+
+### Confirmed page-inventory facts
+
+- There are **no unreachable screens**. The problem is overlapping
+  reachability, not dead code.
+- `DetailScreen` has a `Sleep` branch (`screens.dart:1485-1487`) that can never
+  be reached through the app: `_openMetric` special-cases Sleep first
+  (`main.dart:184-190`).
+- `VitalsDetailScreen.initialIndex` is never passed by any caller.
+- `DeviceControl.pauseSport` / `resumeSport` (`device_features.dart:134-139`)
+  have no UI caller.
+- `store.setReminders` (`store.dart:829`) has no UI caller, while Today still
+  displays the `reminders` state.
+
+---
+
+## 2. Duplicate clusters
+
+These are the genuine duplicates, ranked by how much confusion they cause.
+
+### A. Metric detail is built three times (worst offender)
+
+- `InsightsScreen` (`screens.dart:328`) — chart + range + statistics.
+- `VitalsDetailScreen` (`features.dart:270`) — chart + measure now + details.
+- `DetailScreen` (`screens.dart:1442`) — chart + past-day loader + details.
+- `SleepDetailScreen` adds a fourth sleep-specific rendering, and Insights has
+  its own Sleep chart.
+
+Heart rate alone appears in six places: Today card, Insights tab, Track
+section, Vitals tab, DetailScreen, Sport row. Each offers a different subset of
+actions (measure now / load past day / range selector / live label).
+
+**Recommendation:** one metric page per metric (HR, Steps, Sleep, SpO2),
+opened from Today, Insights or Vitals, containing range, measure, past-day
+loader and details. Delete `DetailScreen` as a generic shell.
+
+### B. AI is split across four surfaces
+
+- Entries: Insights "Intelligence" row (`screens.dart:624-631`) **and**
+  Settings -> Advanced (`screens.dart:1318-1323`).
+- Generation/consent: `AiInsightsScreen` (`features.dart:2488`).
+- API key: Data -> Integrations (`features.dart:2392-2407`).
+- Report history: Data (`features.dart:2314-2359`).
+
+A user who generates a report must visit another tab to find its history, and
+another section to set the key. The AI screen's failure copy says to
+"configure a provider" (`features.dart:2669-2674`) with no link to the key
+dialog — a dead end.
+
+**Recommendation:** one AI page: consent, key, generate, history, clear
+history. Multiple entry points are fine; multiple destinations are not.
+
+### C. Permissions are managed in three places
+
+- `OnboardingPermissionsScreen` (`features.dart:2710`) — used by onboarding
+  **and** Settings -> Permissions guide. Contains "Grant call & SMS access"
+  and "Open notification access".
+- `PushRulesScreen` (`features.dart:2851`) — notification access, call/SMS
+  status, the same grant button, plus category switches.
+- `DeviceControlScreen` -> Calls (`device_features.dart:1197`) — call-answer
+  permission.
+
+**Recommendation:** one "Permissions & alerts" page combining notification
+access, call/SMS, push categories and quiet hours. Remove the Settings
+"Permissions guide" reuse and the call row from DeviceControl (link instead).
+
+### D. Device status / connect is expressed four ways
+
+- Today header: Connect / Connected (`screens.dart:100-135`).
+- Band tab: status pip + Connect/Disconnect (`screens.dart:939-1004`).
+- Settings profile: band name + "Connected band"/"No profile on device"
+  (`screens.dart:1127-1152`).
+- Data hero: device name + connection text + Sync now
+  (`features.dart:2146-2217`).
+
+Vocabulary differs: "Connected", "Active", green pip, "No profile on device",
+"Not connected".
+
+**Recommendation:** one authoritative status on Band; compact status
+elsewhere; align wording to Connected / Not connected / Connecting.
+
+### E. Sync buttons: six
+
+Today, Insights, Band, Vitals, Sleep, Data:
+`screens.dart:127, 464, 931`; `features.dart:407, 607, 2207`.
+
+They are also inconsistent: Insights always says "Sync" while syncing; the
+others say "Syncing".
+
+**Recommendation:** keep contextual sync where it matters, but implement it as
+one shared widget with one state machine.
+
+### F. Auto-sync and haptics each have two controls
+
+- Auto sync: Settings -> Band (`screens.dart:1184-1189`) and Data ->
+  Automatic sync with interval (`features.dart:2221-2249`). Same store setter,
+  different UI; the interval is editable in only one.
+- Haptics: Settings (`screens.dart:1227-1229`) and FindBand
+  (`features.dart:1877-1884`). Both control *phone* haptics, not band haptics.
+
+### G. Sleep appears four ways
+
+Today highlight graph, Track sleep row, Insights Sleep chart, SleepDetail
+page. SleepDetail itself repeats stage numbers twice: the legend under the
+graph (`features.dart:658-671`) and the Stages section
+(`features.dart:677-702`).
+
+### H. Alarms have two routes
+
+Track -> Explore and Settings -> Device control both push the same
+`AlarmsScreen`. Duplicate routes are cheaper to fix than duplicate
+implementations, but it is still two doors to one room.
+
+---
+
+## 3. Unnecessary or low-value surfaces
+
+Ranked by how confidently they can be cut or merged.
+
+1. **Battery detail page** (`screens.dart:1489-1494`). The Today battery card
+   opens a page whose chart is intentionally empty and whose content is the
+   current charge plus "history is not recorded". Make the card non-tappable or
+   show the level inline. It cannot become useful without battery history.
+2. **FindBand as a full page** (`features.dart:1746`). One action, a pulse
+   animation, connection status and a haptics switch that duplicates Settings.
+   Make it a Band-tab action or a sheet. Pair it with the inverse "find phone"
+   test currently buried in DeviceControl (`device_features.dart:1090-1114`).
+3. **Band tab as it exists now** (`screens.dart:909`). Device card +
+   firmware/battery/error rows + "What the band does" marketing filler. Either
+   make it the device-control hub (move alarms, reminders, HR, touch, calls,
+   power, find band/phone there) or fold it into Settings. Currently it is a
+   whole tab with almost nothing only it can do.
+4. **Focus timer** (`main.dart:262-326`). Not a page, but a "feature" that does
+   not mute notifications, does not control the band, is not persisted, and has
+   no visible countdown unless the dialog is reopened. Remove it, or make it
+   real (visible countdown, band DND, persistence).
+5. **Manual "Set band time" row** (`device_features.dart:870-887`). The app
+   already sets the band clock automatically on connect (`ble.dart:671`).
+6. **Sport summary rows when idle** (`features.dart:1232-1251`). Four rows that
+   always read "—" (distance, calories, steps, route), plus a footnote. Show the
+   summary only after a session, or replace with one honest empty state.
+7. **Sleep goal slider inside "Quality"** (`features.dart:724-737`). It is a
+   goal, not quality. Move it to a sleep-settings area.
+8. **"Pull recovered sleep details" + "Unverified recovered sleep"**
+   (`features.dart:740-787`). Diagnostic workflow with protocol jargon on a
+   consumer page. Move to diagnostics.
+9. **Insights "Insight" section** (`screens.dart:593-619`). It only says
+   "based on N records, more data gives a clearer trend" and sits directly
+   above a section called "Intelligence". Merge or make it data-driven.
+10. **Settings "Permissions guide"** reuse of an onboarding page with a
+    "Continue" button that just pops (`main.dart:232-234`;
+    `features.dart:2818-2835`). If it stays, it should be a real permissions
+    page, not onboarding with a different title.
+
+---
+
+## 4. Navigation traps and misleading labels
+
+| Where | Label | What actually happens | Fix |
+|---|---|---|---|
+| Today header (`screens.dart:103-120`) | "Connected" | Tapping **disconnects** | Show status separately; label the action "Disconnect" or use a menu |
+| Today quick actions (`main.dart:343`) | "Reminders" | Switches to the **Settings tab** | Open a Reminders page/sheet |
+| Today quick actions (`main.dart:345`) | "Workout" | Switches to the **Track tab** (no recording UI there) | Open Sport |
+| Settings -> Notifications (`screens.dart:1239-1245`) | "Reminders" | Opens a page titled **"Device control"** | Rename or route to the reminders page |
+| Track -> Explore (`screens.dart:882`) | "Data & sync" subtitle "Export, import, **Health Connect**" | Health Connect was removed; Data has no Health Connect | Fix copy |
+| Track -> Explore (`screens.dart:868`) | "All vitals" subtitle includes **temperature** | Vitals has HR, SpO2, BP, stress, HRV only | Remove temperature or add it |
+| Data (`features.dart:2256-2299`) | "Export JSON/CSV" | Copies to clipboard (`main.dart:218-221`) | Say "Copy JSON/CSV" or add a share sheet |
+| Settings (`screens.dart:1246-1252`) | "Quiet hours" | A manual switch, no time window | Rename "Quiet mode" or add a schedule |
+| Settings / FindBand | "Haptics" | Controls phone haptics, not band haptics | Rename "Phone haptics" |
+| Onboarding (`onboarding.dart:46-47`) | "pick your H59 from the list" | There is **no list**; connect auto-scans and picks the best match (`ble.dart:525-577`) | Fix copy or add a real picker |
+| Tab bar (`ui.dart:886-899`) | Track = grid icon, Band = gauge icon | Semantics do not match | Use activity/watch icons |
+| Settings -> Privacy (`screens.dart:1281-1286`) | "Replay setup" | Immediately swaps the app to onboarding, no confirmation | Confirm or label clearly |
+
+### "Reminders" has three meanings
+
+1. Today quick action -> Settings tab.
+2. Settings row -> DeviceControl page.
+3. DeviceControl section -> alarms + sedentary + drink.
+
+And the actual `store.reminders` state shown on Today ("Reminders on") has no
+control anywhere (`store.dart:829-834` has no UI caller). That is an orphan
+setting.
+
+---
+
+## 5. Junk-drawer pages
+
+These pages are not unnecessary, but each does 5-8 unrelated jobs. Split by
+user goal, not by protocol.
+
+- **DeviceControlScreen** (`device_features.dart:865-1185`): Clock, Action
+  button (3 concepts), Calls permission, Reminders (alarms + sedentary +
+  drink), HR sampling, Firmware gesture, Find-phone test, Battery saver,
+  Reboot, Close Bluetooth, Factory reset.
+  Split into **Band controls** (HR, touch, action button, find phone),
+  **Reminders** (alarms, sedentary, drink), **Power/diagnostics** (reboot,
+  close BT, factory reset, set time), and move call permission to Alerts.
+- **DataScreen** (`features.dart:1940-2420`): sync hero, auto-sync, export,
+  import, AI report history, retention, API key, privacy notes.
+  Split into **Data** (export/import/retention), **AI**, **Alerts/sync**.
+- **Settings -> Advanced** (`screens.dart:1312-1345`): AI, Device control,
+  Band alerts, Permissions guide. Four unrelated destinations under one vague
+  label.
+- **Track -> Explore** (`screens.dart:838-888`): Sport, Alarms, All vitals,
+  Find band, Data & sync (+ conditional Sleep detail). A settings menu hiding
+  under Track.
+- **AiInsightsScreen**: generate + consent, while key and history live
+  elsewhere.
+
+---
+
+## 6. Jargon leaking into the user-facing UI
+
+The honesty effort is commendable, but technical explanations are now part of
+normal screens instead of a diagnostics area:
+
+- Track: "Lunch-sleep protocol (bc 0x3E)" (`screens.dart:832`).
+- Sleep: "no recovered sleep TargetSettingReq", "sleep_lunch_protocol",
+  "bc 0x27", "cmd 13" (`features.dart:724-787`).
+- Vitals: "Hourly maxima from the bc 0x2A history" (`features.dart:512, 542`).
+- Sport: "Band session (cmd 0x77)", "ACK not decoded yet", "sport-plus sync
+  (bc 0x41/0x43)" (`features.dart:1206-1214, 1299`).
+- Device control: "Vendor appType table; write payload is inferred", "Keys come
+  from the recovered H59/vendor bytecode" (`device_features.dart:1030,
+  1170-1173`).
+
+**Recommendation:** plain-language sentence first ("Band vibration is
+unverified"), technical detail behind an "Advanced/Diagnostics" page or a
+disclosure. Keep the honesty; change the audience.
+
+There is also a mechanical problem: `IosRow` forces **subtitle maxLines: 1**
+(`ui.dart:156-160`), so many of these careful explanations are ellipsized
+anyway. The honesty copy is often literally unreadable. Allow 2-3 lines for
+explanatory rows.
+
+---
+
+## 7. Smaller but real defects
+
+- **Pushed pages have 160px of blank space at the bottom** (`ui.dart:45`) even
+  though the tab bar does not exist on pushed routes. On tab pages it is also
+  more than the 62px bar + inset needs. Every screen is longer than it is.
+- **Settings search only filters whole sections** (`screens.dart:1093-1098`),
+  and there is **no "no results" state**; gibberish gives an almost empty page
+  with no feedback.
+- **Import silently replaces all health data** (`main.dart:222-224` ->
+  `store.replaceVitals`, `store.dart:1244`). The dialog never warns. Add a
+  confirmation and state what is replaced.
+- **Retention prunes immediately** when 90 days is tapped
+  (`features.dart:2376-2385`). Destructive choice, no confirmation, only an
+  after-the-fact toast.
+- **"Clear saved AI reports"** has no confirmation
+  (`features.dart:2345-2354`).
+- **AI "Enable & generate" turns consent on and sends in one tap**
+  (`features.dart:2598-2612`), while the copy says "Nothing is sent until you
+  turn this on". That is consent by convenience; require the switch first, or
+  label the button "Turn on and send".
+- **Alarms has two add CTAs** on one page: nav "Add" and a full-width
+  "Add alarm" (`features.dart:1500-1542`).
+- **Sport picker shows raw IDs** ("4 · Walk") and the 176-item catalog has
+  duplicate names (two Kendo, two Snowboard, multiple Football)
+  (`features.dart:819-996, 1133-1139`). A 176-item spinner without search is
+  also painful.
+- **Connect/Sync text buttons use `minimumSize: Size.zero`**
+  (`screens.dart:103-133` and others), well below a 44pt target.
+- **No Dynamic Type handling**: fixed type sizes and fixed row minimum heights
+  (`theme.dart`, `ui.dart`). This was flagged in earlier UI reviews and is
+  still true.
+
+---
+
+## 8. Cross-cutting patterns
+
+1. **Three competing hubs.** Track -> Explore, Settings, and DeviceControl all
+   contain device features. A user can reach alarms, HR, permissions and data
+   from more than one place, with different labels.
+2. **The Band tab is a status page, not a control surface.** Meanwhile the
+   controls live in Settings and DeviceControl.
+3. **The Track tab is half activity, half settings.** Its Explore list is the
+   real feature menu of the app.
+4. **Data management is buried under Track.** Export/import, retention and the
+   AI key are in Track -> Explore -> Data, not Settings.
+5. **Technical confidence is surfaced as product copy.** Protocol details and
+   "inferred/unverified" notes appear on consumer pages rather than a
+   diagnostics surface.
+6. **The same honesty copy is often truncated** by one-line subtitles.
+
+---
+
+## 9. Recommended target structure
+
+Keep the 5 tabs, but give each tab exactly one job:
+
+```
+Today      Dashboard. Quick actions that actually act:
+           Reminders -> Reminders page, Workout -> Sport, Insights -> tab.
+Insights   The single home for exploring a metric (HR / Steps / Sleep / SpO2)
+           plus the Vitals catalog (SpO2, BP, stress, HRV measurement).
+Track      Activity history only: today summary, sleep, sport sessions,
+           band workouts, naps. No feature hub.
+Band       Device hub: connect/sync/status + alarms, reminders, HR interval,
+           touch/action button, calls, power, find band/phone, diagnostics.
+Settings   App-level only: alerts/push rules, permissions, quiet mode,
+           data export/import/retention/delete, AI (key+consent+history),
+           privacy, about.
+```
+
+This removes the need for:
+
+- `Track -> Explore` as a second settings menu.
+- `DeviceControlScreen` as a separate mega-page (sections move to Band /
+  Alerts / Diagnostics).
+- `FindBandScreen` as a full page (Band action).
+- `DetailScreen` (folded into metric pages).
+- `DataScreen`'s AI sections (move to AI).
+- `OnboardingPermissionsScreen` in Settings (replaced by Permissions &
+  alerts).
+
+The pushed-page set then drops from 11 to roughly 7-8: Sleep, Sport, Alarms,
+Data, AI, Permissions & alerts, Diagnostics, optionally Band advanced.
+
+---
+
+## 10. Priority roadmap
+
+### P0 - do first (cheap, high trust impact)
+
+1. Fix Today quick actions: Reminders -> real page, Workout -> Sport.
+2. "Connected" header button -> explicit Disconnect / status.
+3. Remove the Battery detail page (or stop linking to it).
+4. Fix stale copy: Health Connect, temperature, "pick from list".
+5. Remove the duplicate Haptics switch; rename to "Phone haptics".
+6. Remove or wire the orphan `reminders` toggle.
+7. Allow multi-line row subtitles so honesty copy is readable.
+
+### P1 - structural
+
+8. One AI page (key + consent + generate + history).
+9. Split Data into Data / AI / sync settings; move the entry to Settings.
+10. Split DeviceControl by goal; move sections to Band / Alerts / Diagnostics.
+11. One metric-detail pattern; delete `DetailScreen`.
+12. One Permissions & alerts page.
+13. Decide what Band tab is: device hub, or merge into Settings.
+14. Add confirmations for import, retention and AI-history clear.
+
+### P2 - polish
+
+15. Sport summary only when a session exists; searchable/deduplicated sport
+    picker.
+16. Settings search: row-level filtering + no-results state.
+17. Bottom spacer per route type; tab icons; tap targets; Dynamic Type.
+18. Move protocol jargon behind a Diagnostics page.
+
+---
+
+## 11. What to keep
+
+- The 5-tab shell and Today as the dashboard.
+- `SleepDetailScreen` as the single rich sleep renderer.
+- `AlarmsScreen` (one implementation, two routes at most).
+- The push-rules idea (after merging permissions).
+- The export/import engine (after renaming "export" to what it does).
+- The honesty policy itself, including explicit "unverified" labels.
+
+The bones are good. The problem is that every new capability got its own page
+and its own door, and the old doors were never closed.
+
+---
+
+## Appendix - screens by reachability
+
+| Screen | Reachable from | Verdict |
+|---|---|---|
+| Today | tab | keep |
+| Insights | tab, Today | keep as the single chart explorer |
+| Track | tab, Today | re-scope to activity only |
+| Band | tab | make the device hub or merge |
+| Settings | tab, Today | re-scope to app-level settings |
+| DetailScreen | Today cards | merge into metric pages, delete |
+| SleepDetailScreen | Today, Track (x2), DetailScreen | keep, single renderer |
+| VitalsDetailScreen | Track Explore | keep, merge HR/SpO2 with metric pages |
+| SportScreen | Track Explore | keep, fix summary + picker |
+| AlarmsScreen | Track Explore, DeviceControl | keep, one route ideally |
+| FindBandScreen | Track Explore | merge into Band |
+| DataScreen | Track Explore | keep, split, move entry to Settings |
+| AiInsightsScreen | Insights, Settings | keep, absorb AI key + history |
+| OnboardingPermissionsScreen | Onboarding, Settings | keep for onboarding; remove Settings reuse |
+| PushRulesScreen | Settings Advanced | keep, merge permissions |
+| DeviceControlScreen | Settings (x2) | keep, split |
+| OnboardingScreen | root | keep |
+
+
+---
+
+## Implementation status - 10 Dec 2026
+
+**Verification limitation:** no Flutter/Dart SDK is installed in this
+environment. Changes were made mechanically; `flutter analyze`, `flutter test`
+and `flutter build apk` could not be run. Source-level brace/string scans were
+run on the edited Dart files only. Nothing here is claimed verified on-device.
+
+### Navigation traps - done
+- Today "Connected" -> "Disconnect"; Connect/Disconnect retained.
+- Today Reminders -> Device control (Reminders section); orphan
+  `store.reminders` toggle wired in; Today display now has a matching control.
+- Today Workout -> Sport.
+- Settings "Reminders" copy corrected; quiet hours -> Quiet mode; phone
+  haptics renamed; duplicate phone-haptics switch removed from Find band.
+- Stale copy removed: Health Connect; temperature; export labeling
+  (Export JSON/CSV -> Copy JSON/CSV); protocol names in user copy;
+  onboarding "pick your H59 from the list".
+- Tab icons updated for Track/Band.
+- Replay setup requires confirmation.
+
+### Unnecessary surfaces - done
+- Focus timer removed.
+- Battery detail page unlinked from Today (implementation left harmless).
+- Duplicate Add alarm CTA removed.
+- Find band moved into Band tab as inline action; FindBandScreen remains
+  registered but no longer in Track.
+- Manual set band time removed (app sets time on connect).
+- Sport summary shown only after a session; honest blank fields only inside it.
+- Settings Advanced split into Band control / Alerts & permissions / AI.
+
+### Junk drawers - partial
+- **Device control:** Clock removed; Find band moved out; Reminders expanded;
+  misleading protocol copy rewritten; sections not fully split into separate
+  pushed pages.
+- **Data:** AI report history, clear history, and Gemini API key moved to AI;
+  confirmation added. Sync + auto-sync + export + import + retention +
+  privacy remain in Data; not fully renamed/split.
+- **Track Explore:** stale rows removed; Find band removed; still contains
+  multiple destinations.
+- **Settings Advanced:** renamed/regrouped into three goal sections; permissions
+  guide and DeviceControl not merged.
+
+### Jargon - partial
+- Reworded user-facing jargon in Track, Sleep, Vitals, Sport, Device control,
+  Settings (bc/cmd/0xNN references removed from listed consumer copy;
+  "inferred/unverified" honesty preserved in plain language).
+- Full diagnostics page not added.
+- `IosRow` subtitles: maxLines 1 -> 3.
+
+### Smaller defects - done
+- Bottom spacer per route type; shorter on pushed pages; tab clearance on tabs.
+- Settings search no-results state; matching remains section-level
+  (not row-level).
+- Import confirmation + replace-all warning.
+- Retention confirmation when shortening; retention index bug fixed
+  (persisted days were used as a pill index); immediate-prune warning.
+- Clear AI reports confirmation.
+- AI consent no longer auto-sends; button splits Turn on insights ->
+  Generate report; failure offers API key; "Enable & generate" removed.
+- All `minimumSize: Size.zero` (and formerly `minSize: 0`) on interactive
+  widgets replaced with 44x44 minimums.
+- Sport picker: raw IDs removed; duplicate names removed; search added.
+- Sport rendering bug `${_when(...)}` interpolation fixed.
+- Insights Sync shows Syncing while syncing.
+
+### Smaller defects - not done
+- Dynamic Type full verification (Flutter auto-scales text but fixed-height
+  layouts/clipping cannot be checked without building); row-level settings
+  search; diagnostics page; FindBandScreen code removal; battery
+  implementation removal; complete metric-detail consolidation.

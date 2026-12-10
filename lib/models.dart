@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 /// One real reading with its real timestamp. `value==0` means "no reading"
 /// when used as a gap placeholder; never fabricated. Per-point timing.
 class TimedReading {
@@ -90,7 +92,8 @@ class SleepSession {
           .where((s) => s.stage == 'light')
           .fold<int>(0, (sum, s) => sum + s.minutes);
     }
-    return (totalMinutes - deepMinutes - remMinutes).clamp(0, totalMinutes);
+    return (totalMinutes - deepMinutes - remMinutes)
+        .clamp(0, math.max(0, totalMinutes));
   }
 
   /// Awake minutes reported inside [totalMinutes]. Summed from the real
@@ -105,7 +108,8 @@ class SleepSession {
 
   /// Time actually asleep (total minus awake), clamped. Matches the sleep
   /// efficiency numerator; `totalMinutes` alone counts awake time as sleep.
-  int get asleepMinutes => (totalMinutes - awakeMinutes).clamp(0, totalMinutes);
+  int get asleepMinutes =>
+      (totalMinutes - awakeMinutes).clamp(0, math.max(0, totalMinutes));
 
   /// CLEARLY-LABELED DERIVED sleep score (0..100), NOT band-reported. The band
   /// sends no score; this is computed only from real recorded data and is null
@@ -346,9 +350,9 @@ class NapSession {
   final DateTime end;
   final List<NapStage> stages;
 
-  int get totalMinutes =>
-      stages.fold<int>(0, (sum, s) => sum + s.minutes).clamp(
-          0, end.difference(start).inMinutes);
+  int get totalMinutes => stages
+      .fold<int>(0, (sum, s) => sum + s.minutes)
+      .clamp(0, math.max(0, end.difference(start).inMinutes));
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'dayIndex': dayIndex,
@@ -498,117 +502,4 @@ class SportSession {
           : const <int>[],
     );
   }
-}
-
-/// Deterministic demo data so the emulator shows a populated, believable UI.
-/// The app still works with zeroes when no band is connected.
-Vitals buildDemoVitals() {
-  final now = DateTime.now();
-  final today = DateTime(now.year, now.month, now.day);
-
-  const stepValues = <int>[7234, 10432, 8910, 12043, 6543, 11220, 8421];
-  final days = <DayRecord>[];
-  for (var i = 0; i < stepValues.length; i++) {
-    final date = today.subtract(Duration(days: 6 - i));
-    final steps = stepValues[i];
-    days.add(DayRecord(
-      date: date,
-      steps: steps,
-      activeMinutes: (steps / 105).round(),
-      distanceKm: steps * 0.00072,
-    ));
-  }
-
-  const durations = <int>[432, 398, 465, 351, 487, 410, 442];
-  final sleep = <SleepSession>[];
-  for (var i = 0; i < durations.length; i++) {
-    final night = today.subtract(Duration(days: 6 - i));
-    final start = night.subtract(const Duration(hours: 7, minutes: 40));
-    final total = durations[i];
-    sleep.add(SleepSession(
-      start: start,
-      end: start.add(Duration(minutes: total)),
-      totalMinutes: total,
-      deepMinutes: (total * 0.19).round(),
-      remMinutes: (total * 0.23).round(),
-    ));
-  }
-
-  // A plausible resting HR trace with small natural variation.
-  const base = <int>[
-    66,
-    65,
-    67,
-    68,
-    70,
-    72,
-    74,
-    76,
-    73,
-    70,
-    68,
-    66,
-    65,
-    64,
-    66,
-    68,
-    71,
-    73,
-    75,
-    77,
-    79,
-    76,
-    73,
-    70,
-    68,
-    67,
-    66,
-    65,
-    67,
-    69,
-    71,
-    74,
-    76,
-    78,
-    75,
-    72,
-    70,
-    68,
-    66,
-    65,
-    64,
-    66,
-    68,
-    70,
-    72,
-    75,
-    77,
-    74,
-    71,
-    69,
-    67,
-    66,
-    65,
-    67,
-    69,
-    71,
-    73,
-    76,
-    78,
-    75,
-  ];
-
-  return Vitals(
-    heartRate: 72,
-    steps: 8421,
-    battery: 78,
-    charging: false,
-    lastSyncAt: now.subtract(const Duration(minutes: 12)),
-    hrHistory: base,
-    days: days,
-    sleep: sleep,
-    restingHr: 62,
-    spo2: 98,
-    firmware: '2.1.4',
-  );
 }

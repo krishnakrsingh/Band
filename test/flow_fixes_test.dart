@@ -8,7 +8,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   test('DayRecord.goalFractionFor uses the real goal, clamps, guards <=0', () {
-    final day = DayRecord(date: DateTime(2026, 12, 5), steps: 5000, activeMinutes: 30, distanceKm: 3.5);
+    final day = DayRecord(
+        date: DateTime(2026, 12, 5),
+        steps: 5000,
+        activeMinutes: 30,
+        distanceKm: 3.5);
     expect(day.goalFractionFor(10000), closeTo(0.5, 1e-9));
     expect(day.goalFractionFor(1000), 1.0); // 5000/1000 clamped to 1
     expect(day.goalFractionFor(50000), closeTo(0.1, 1e-9));
@@ -42,6 +46,7 @@ void main() {
     expect(s.listenerConnected, isFalse);
     // Native is authoritative; a missing field does not mean enabled.
     expect(PushStatus.fromMap(<Object?, Object?>{}).enabled, isFalse);
-    expect(PushStatus.fromMap(<Object?, Object?>{'enabled': true}).enabled, isTrue);
+    expect(PushStatus.fromMap(<Object?, Object?>{'enabled': true}).enabled,
+        isTrue);
   });
 }

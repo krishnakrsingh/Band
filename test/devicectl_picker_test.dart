@@ -61,7 +61,9 @@ class _FakeSource implements BandSource {
 }
 
 Future<AppStore> _pumpScreen(WidgetTester tester) async {
-  final store = AppStore(source: _FakeSource(), demo: false);
+  final store = AppStore(
+    source: _FakeSource(),
+  );
   addTearDown(store.dispose);
   store.setSyncIntervalMinutes(0);
 

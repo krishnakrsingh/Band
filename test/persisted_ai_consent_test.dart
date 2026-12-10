@@ -25,13 +25,16 @@ void main() {
     });
     final p = AppPersistence(prefs: await SharedPreferences.getInstance());
     await p.init();
-    final store = AppStore(persistence: p, demo: false);
+    final store = AppStore(
+      persistence: p,
+    );
     addTearDown(store.dispose);
     expect(store.aiOptedIn, isTrue);
 
     store.setAiOptedIn(false);
     expect(store.aiOptedIn, isFalse);
-    final reloaded = AppPersistence(prefs: await SharedPreferences.getInstance());
+    final reloaded =
+        AppPersistence(prefs: await SharedPreferences.getInstance());
     await reloaded.init();
     expect(reloaded.aiOptedIn, isFalse);
   });
@@ -40,7 +43,9 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     final p = AppPersistence(prefs: await SharedPreferences.getInstance());
     await p.init();
-    final store = AppStore(persistence: p, demo: false);
+    final store = AppStore(
+      persistence: p,
+    );
     addTearDown(store.dispose);
     var clears = 0;
     store.onAiConsentRevoked = () => clears++;

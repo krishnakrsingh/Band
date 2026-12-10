@@ -1,111 +1,64 @@
-# H59 — Flutter companion app (current state)
+# H59 Band Companion
 
-A Flutter companion for the screenless **H59 / Colmi / QWatch Pro** fitness band.
-It talks to the band over real BLE, decodes the recovered wire protocol, and
-shows health data on a borderless white canvas: **black text and buttons,
-colour reserved for health data** (`lib/main.dart`, `lib/ui.dart`,
-`lib/theme.dart`). The app is Android-only in practice; the native
-plugins are registered in
-`android/app/src/main/kotlin/com/h59/h59/MainActivity.kt`.
+A Flutter companion app for the screenless **H59** smart band (`H59_BA06`),
+connected over BLE. It shows real band-derived data; it never fabricates health
+readings.
 
-**Size:** see `lib/` and `test/`.
-`flutter test --no-pub` runs **207 tests across 29 files**;
-`flutter analyze --no-pub` reports **no issues**. Re-verified on Flutter
-3.35.7 on 9 Dec 2026 after this session's edits.
-
-> **New agent? Start with [docs/HANDOVER.md](docs/HANDOVER.md)** (also summarized
-> in [AGENTS.md](AGENTS.md)): objective, architecture, verified-vs-unverified lists,
-> on-air verification recipe, pending user inputs.
-
-## Honest status (7 Dec 2026)
-
-The real hardware evidence lives in **[docs/HARDWARE_GATE.md](docs/HARDWARE_GATE.md)**,
-not in this README. Its captured bytes are golden fixtures in
-`test/hardware_golden_test.dart:15-91`.
-
-- **Hardware-verified on the S25:** connect/GATT, capability response, HR
-  history, steps + calories, stress, HRV, sleep decode, battery, SPP routing,
-  persistence, and cached-vitals UI (`docs/HARDWARE_GATE.md:35-54,56-76,112-114`).
-- **Implemented but unverified on wrist:** optical live-HR lock
-  (`lib/ble.dart`), on-demand SpO₂/BP/stress/HRV measurement, notification
-  category → band buzz (`lib/push.dart` `BandPushBridge`,
-  `lib/device_features.dart` `notifyCategory`), and 24 h SpO₂ history
-  (`docs/HARDWARE_GATE.md:97-102`).
-- **Gemini health report needs a valid, API-enabled key**; with no key the
-  client fails explicitly instead of inventing a report (`lib/ai.dart`).
-- **Deliberately not built:** watch-only features for a screenless band
-  (watchfaces, OTA/DFU, brightness, camera, music, weather, contacts), ECG,
-  phone-GPS runs, Health Connect export, band file transfer, and
-  social/prayer/community content. The 7 Dec 2026 slop audit removed them; see
-  [docs/HANDOVER.md](docs/HANDOVER.md) and [docs/REALNESS.md](docs/REALNESS.md).
-- **Not implemented in this build:** Strava sign-in (the button says so).
-
-See [docs/FEATURE_COVERAGE.md](docs/FEATURE_COVERAGE.md) for the full
-feature-by-feature status table and [docs/ROADMAP.md](docs/ROADMAP.md) for
-historical remaining-work planning.
+**New agent? Start with [`docs/HANDOVER.md`](docs/HANDOVER.md).**
+Follow [`AGENTS.md`](AGENTS.md) for repository rules.
 
 ## Build and test
 
-Verified toolchain: **Flutter 3.35.7** (Dart 3.9.2) and **JDK 17**
-(`java -version` reports OpenJDK 17.0.21 here). The Android build uses the
-Gradle wrapper (8.12); the vendor AAR is no longer a build input.
+Required by the repository: Flutter 3.35.7 / Dart 3.9.2 / JDK 17.
 
 ```powershell
-flutter pub get
 flutter analyze --no-pub
 flutter test --no-pub
-flutter build apk --debug
+flutter build apk --debug --no-pub
 ```
 
-Install on a connected device (use the serial from `adb devices`; the hardware
-gate used `RZGL325K28P`):
+Install on a connected device:
 
 ```powershell
 adb devices
 adb -s <device> install -r build\app\outputs\flutter-apk\app-debug.apk
+adb shell am force-stop com.qcwireless.qcwatch
 ```
 
-Force-stop the vendor app before testing — it holds the band's GATT
-connection. The exact session commands are in `docs/HARDWARE_GATE.md:20-31`.
+The vendor app holds the band's GATT connection; stop it before testing.
 
-## Configure GEMINI_API_KEY
+## Product shape
 
-Two supported paths (both feed `AiConfig`, `lib/ai.dart`):
+Five tabs:
 
-1. **Build-time dart-define:**
-   `flutter run --dart-define=GEMINI_API_KEY=<key>` or
-   `flutter build apk --debug --dart-define=GEMINI_API_KEY=<key>`.
-2. **On the device:** Data → "Gemini API key"; the dialog stores it through
-   `AppPersistence.saveApiKey` and startup copies it into `AiConfig`
-   (`lib/main.dart`).
+- **Today** — heart rate, steps, sleep, battery, highlights, quick actions.
+- **Insights** — heart rate / steps / sleep / SpO₂, ranges, statistics,
+  optional Gemini report.
+- **Track** — band-derived activity, sleep, sport, naps, band workouts.
+- **Band** — connection, battery, firmware, find band, last events.
+- **Settings** — band and app controls, reminders, alerts, permissions,
+  privacy, data, AI, about.
 
-Nothing is sent until the user switches **Enable AI insights** on
-(`lib/ai.dart`). The default model is `gemini-3-flash`; the key travels in the
-`x-goog-api-key` header, never in a URL, and the app declares `INTERNET`
-permission for this opt-in path. See
-[docs/AI_INTEGRATION.md](docs/AI_INTEGRATION.md) for the full contract.
+Additional pushed pages include sleep, sport, alarms, vitals, device control,
+data, AI, permissions and push rules. See [`docs/UX_AUDIT.md`](docs/UX_AUDIT.md)
+for the current audit and a recommended consolidation.
 
-## Charts and visual language
+## Privacy and honesty
 
-Charts are **bar graphs**, not smooth interpolations: sleep stages are drawn as
-coloured horizontal/level bars from real stage slices
-(`lib/features.dart`); HR, SpO₂, stress and HRV trends use
-`BarChart`, one bar per real sample with an honest empty state
-(`lib/ui.dart`, `lib/features.dart`, `lib/screens.dart`).
-Steps use rounded bars with a dashed goal line (`lib/ui.dart`); metric
-tiles have small `SparkBars` (`lib/ui.dart`).
+- Unknown data renders as `—`; nothing is invented.
+- Only notification **category bytes** go to the band; message text, titles,
+  senders and package names stay on the phone.
+- `sendRaw` means the phone's BLE stack accepted a write, **not** band-side
+  acknowledgement; toasts say "sent", never "done".
+- AI insights are opt-in. Gemini receives aggregated health data, never raw
+  sensor samples or notification text. Requires a valid Gemini API key
+  (`GEMINI_API_KEY`, or **Settings → AI → Gemini API key**).
+- The screenless H59 has no watchface, OTA, camera, ECG, GPS, music, weather,
+  contacts, temperature, blood-sugar, UV or body-battery feature.
 
-## Current-state documentation
+## Documentation
 
-- [USER_MANUAL.md](docs/USER_MANUAL.md) — every shipped screen and flow.
-- [ARCHITECTURE.md](docs/ARCHITECTURE.md) — layers, class map, data flow, native bridges.
-- [API_REFERENCE.md](docs/API_REFERENCE.md) — public Dart API index.
-- [TEST_PLAN.md](docs/TEST_PLAN.md) — what the 207 tests cover and what still needs hardware.
-- [PERSISTENCE.md](docs/PERSISTENCE.md) — on-disk keys, schema, cache, retention.
-- [DATA_FEATURES.md](docs/DATA_FEATURES.md) — export/import and report cache.
-- [AI_INTEGRATION.md](docs/AI_INTEGRATION.md) — opt-in Gemini contract and failures.
-- [FEATURE_COVERAGE.md](docs/FEATURE_COVERAGE.md) — status of every feature family.
+See [`docs/README.md`](docs/README.md).
 
-The reverse-engineering notes (`docs/RE_*.md`), critiques, reviews, work logs,
-`docs/HARDWARE_GATE.md`, and `docs/ROADMAP.md` are **historical records** and
-may describe older states; they are kept as evidence and are not rewritten here.
+Honesty ledger: [`docs/REALNESS.md`](docs/REALNESS.md).
+Protocol reverse engineering: `docs/RE_*.md`.

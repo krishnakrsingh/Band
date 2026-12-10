@@ -3,9 +3,9 @@ package com.h59.h59.call
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import android.telecom.TelecomManager
 import android.telephony.TelephonyManager
-import androidx.core.content.ContextCompat
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
@@ -29,6 +29,7 @@ class CallControlPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     }
 
     private var appContext: Context? = null
+    private var channel: MethodChannel? = null
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         attach(binding.binaryMessenger, binding.applicationContext)
@@ -36,10 +37,17 @@ class CallControlPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     fun attach(messenger: BinaryMessenger, context: Context) {
         appContext = context.applicationContext
-        MethodChannel(messenger, CHANNEL).setMethodCallHandler(this)
+        channel?.setMethodCallHandler(null)
+        channel = MethodChannel(messenger, CHANNEL).also { it.setMethodCallHandler(this) }
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        detach()
+    }
+
+    fun detach() {
+        channel?.setMethodCallHandler(null)
+        channel = null
         appContext = null
     }
 
@@ -50,14 +58,8 @@ class CallControlPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             return
         }
         when (call.method) {
-            "hasPermission" -> result.success(
-                ContextCompat.checkSelfPermission(ctx, Manifest.permission.ANSWER_PHONE_CALLS) ==
-                    PackageManager.PERMISSION_GRANTED
-            )
-            "callState" -> {
-                val tm = ctx.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
-                result.success(tm?.callState ?: TelephonyManager.CALL_STATE_IDLE)
-            }
+            "hasPermission" -> result.success(hasAnswerPermission(ctx))
+            "callState" -> result.success(readCallState(ctx))
             "answer" -> result.success(answerCall(ctx))
             "reject" -> result.success(endCall(ctx))
             "openAppSettings" -> result.success(openAppSettings(ctx))
@@ -66,10 +68,32 @@ class CallControlPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     }
 
     private fun hasAnswerPermission(ctx: Context): Boolean =
-        ContextCompat.checkSelfPermission(ctx, Manifest.permission.ANSWER_PHONE_CALLS) ==
-            PackageManager.PERMISSION_GRANTED
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            ctx.checkSelfPermission(Manifest.permission.ANSWER_PHONE_CALLS) ==
+                PackageManager.PERMISSION_GRANTED
+        } else {
+            false
+        }
 
+    @Suppress("DEPRECATION")
+    private fun readCallState(ctx: Context): Int {
+        if (ctx.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return TelephonyManager.CALL_STATE_IDLE
+        }
+        val tm = ctx.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+            ?: return TelephonyManager.CALL_STATE_IDLE
+        return try {
+            tm.callState
+        } catch (_: SecurityException) {
+            TelephonyManager.CALL_STATE_IDLE
+        }
+    }
+
+    @Suppress("DEPRECATION")
     private fun answerCall(ctx: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
         if (!hasAnswerPermission(ctx)) return false
         val telecom = ctx.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager ?: return false
         return try {
@@ -80,7 +104,9 @@ class CallControlPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         }
     }
 
+    @Suppress("DEPRECATION")
     private fun endCall(ctx: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
         if (!hasAnswerPermission(ctx)) return false
         val telecom = ctx.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager ?: return false
         return try {

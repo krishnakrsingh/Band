@@ -227,7 +227,10 @@ class PushApi {
   /// Metadata-only event stream. Buffer flush is handled natively.
   static Stream<PushEvent> get events {
     if (!isSupported) return Stream<PushEvent>.empty();
-    return _events.receiveBroadcastStream().map<PushEvent>(
+    return _events
+        .receiveBroadcastStream()
+        .where((dynamic e) => e is Map<Object?, Object?>)
+        .map<PushEvent>(
           (dynamic e) => PushEvent.fromMap(e as Map<Object?, Object?>),
         );
   }

@@ -10,10 +10,14 @@ object CallMonitor {
     fun start(context: Context) {
         if (!PushPermissions.phone(context)) return
         val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager ?: return
-        @Suppress("DEPRECATION")
-        onState(context.applicationContext, tm.callState)
+        try {
+            @Suppress("DEPRECATION")
+            onState(context.applicationContext, tm.callState)
+        } catch (_: SecurityException) {
+        }
     }
 
+    @Synchronized
     fun onState(context: Context, state: Int) {
         if (state == last) return
         val previous = last

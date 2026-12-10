@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'models.dart';
@@ -158,22 +160,22 @@ class HealthSnapshot {
     this.bpSystolic = 0,
     this.bpDiastolic = 0,
     this.bpHeartRate = 0,
-  })  : hrHistory = hrHistory ?? const <int>[],
-        hrSamples = hrSamples ?? const <TimedReading>[],
-        days = days ?? const <PersistedDay>[],
-        sleep = sleep ?? const <PersistedSleep>[],
-        hrvSamples = hrvSamples ?? const <int>[],
-        stressSamples = stressSamples ?? const <int>[],
-        spo2Series = spo2Series ?? const <int>[],
-        spo2MinSeries = spo2MinSeries ?? const <int>[],
-        spo2HourKeys = spo2HourKeys ?? const <int>[],
-        spo2SeriesWithGaps = spo2SeriesWithGaps ?? const <int>[],
-        spo2MinSeriesWithGaps = spo2MinSeriesWithGaps ?? const <int>[],
-        stressSlots = stressSlots ?? const <int>[],
-        hrvSlots = hrvSlots ?? const <int>[],
-        dayHr = dayHr ?? const <String, List<int>>{},
-        workouts = workouts ?? const <SportSession>[],
-        naps = naps ?? const <NapSession>[];
+  })  : hrHistory = hrHistory ?? <int>[],
+        hrSamples = hrSamples ?? <TimedReading>[],
+        days = days ?? <PersistedDay>[],
+        sleep = sleep ?? <PersistedSleep>[],
+        hrvSamples = hrvSamples ?? <int>[],
+        stressSamples = stressSamples ?? <int>[],
+        spo2Series = spo2Series ?? <int>[],
+        spo2MinSeries = spo2MinSeries ?? <int>[],
+        spo2HourKeys = spo2HourKeys ?? <int>[],
+        spo2SeriesWithGaps = spo2SeriesWithGaps ?? <int>[],
+        spo2MinSeriesWithGaps = spo2MinSeriesWithGaps ?? <int>[],
+        stressSlots = stressSlots ?? <int>[],
+        hrvSlots = hrvSlots ?? <int>[],
+        dayHr = dayHr ?? <String, List<int>>{},
+        workouts = workouts ?? <SportSession>[],
+        naps = naps ?? <NapSession>[];
 
   double heartRate;
   int steps;
@@ -307,6 +309,14 @@ class HealthSnapshot {
 class AppPersistence {
   AppPersistence({SharedPreferences? prefs}) : _injectedPrefs = prefs;
 
+  static bool get _secureStorageSupported {
+    try {
+      return Platform.isAndroid;
+    } catch (_) {
+      return false;
+    }
+  }
+
   final SharedPreferences? _injectedPrefs;
   SharedPreferences? _prefs;
 
@@ -316,6 +326,15 @@ class AppPersistence {
 
   final Map<String, dynamic> _settings = <String, dynamic>{};
   HealthSnapshot? _health;
+
+  /// Runtime cache for [apiKey]. On Android the persisted value lives only in
+  /// [SecureStorePlugin], encrypted with Android Keystore. Other platforms use
+  /// the legacy settings blob. Never print this value.
+  String _apiKey = '';
+  bool _secureStorageAvailable = false;
+  static const MethodChannel _secureChannel = MethodChannel(
+    'com.h59.h59/secure',
+  );
 
   static const String _settingsKey = 'h59.settings';
   static const String _healthKey = 'h59.health';
@@ -336,13 +355,22 @@ class AppPersistence {
   /// True when writes are memory-only (no usable SharedPreferences).
   bool get usingFallback => _prefs == null;
 
+  Future<void>? _initFuture;
+
   Future<void> init() async {
+    if (_initialized) return;
+    await (_initFuture ??= _initImpl().whenComplete(() => _initFuture = null));
+  }
+
+  Future<void> _initImpl() async {
     if (_initialized) return;
     try {
       _prefs = _injectedPrefs ?? await SharedPreferences.getInstance();
       _loadSettings();
+      _apiKey = readString(_settings, 'apiKey', '');
       _loadHealth();
       await _checkVersion();
+      await _migrateApiKeyToSecureStore();
     } catch (_) {
       // Platform store unavailable: keep defaults in memory and carry on.
       _prefs = null;
@@ -385,7 +413,7 @@ class AppPersistence {
   /// user explicitly switches AI insights on, and the choice survives restart.
   bool get aiOptedIn => readBool(_settings, 'aiOptedIn', false);
 
-  String get apiKey => readString(_settings, 'apiKey', '');
+  String get apiKey => _apiKey;
   String get selectedDeviceId => readString(_settings, 'selectedDeviceId', '');
   String get deviceName => readString(_settings, 'deviceName', '');
 
@@ -411,7 +439,34 @@ class AppPersistence {
   Future<void> saveQuietHours(bool value) => _saveSetting('quietHours', value);
   Future<void> saveOnboarded(bool value) => _saveSetting('onboarded', value);
   Future<void> saveAiOptedIn(bool value) => _saveSetting('aiOptedIn', value);
-  Future<void> saveApiKey(String value) => _saveSetting('apiKey', value);
+  Future<bool> saveApiKey(String value) async {
+    _apiKey = value;
+    if (_secureStorageSupported) {
+      // Android never silently downgrades secrets to plaintext SharedPreferences.
+      _settings.remove('apiKey');
+      var secureOk = false;
+      if (_secureStorageAvailable) {
+        try {
+          secureOk = value.isEmpty
+              ? await _secureChannel.invokeMethod<bool>('clear') ?? false
+              : await _secureChannel.invokeMethod<bool>(
+                      'write', <String, Object?>{'value': value}) ??
+                  false;
+        } on PlatformException {
+          // Keep the key only in memory rather than persisting plaintext.
+        } on MissingPluginException {
+          _secureStorageAvailable = false;
+        }
+      }
+      // Remove any legacy plaintext; persist no API key in SharedPreferences.
+      await _persistSettings();
+      return secureOk;
+    }
+    _settings['apiKey'] = value;
+    await _persistSettings();
+    return true;
+  }
+
   Future<void> saveSelectedDeviceId(String value) =>
       _saveSetting('selectedDeviceId', value);
   Future<void> saveDeviceName(String value) =>
@@ -468,22 +523,57 @@ class AppPersistence {
     if (retentionDays <= 0) return 0;
     final snapshot = _health;
     if (snapshot == null) return 0;
-    final cutoff = DateTime.now().subtract(Duration(days: retentionDays));
+    final now = DateTime.now();
+    final cutoff =
+        DateTime(now.year, now.month, now.day).subtract(Duration(days: retentionDays));
+    final cutoffSec = cutoff.millisecondsSinceEpoch ~/ 1000;
     final oldDays = snapshot.days.where((d) => d.date.isBefore(cutoff)).length;
     final oldSleep = snapshot.sleep.where((s) => s.end.isBefore(cutoff)).length;
-    if (oldDays == 0 && oldSleep == 0) return 0;
+    final oldHrSamples =
+        snapshot.hrSamples.where((s) => s.time.isBefore(cutoff)).length;
+    final oldNaps = snapshot.naps.where((n) => n.end.isBefore(cutoff)).length;
+    final oldWorkouts = snapshot.workouts
+        .where((w) => w.startTimeUnix > 0 && w.startTimeUnix < cutoffSec)
+        .length;
+    final oldDayHrKeys = snapshot.dayHr.keys.where((k) {
+      final dt = DateTime.tryParse(k);
+      return dt != null && dt.isBefore(cutoff);
+    }).length;
+    final removed =
+        oldDays + oldSleep + oldHrSamples + oldNaps + oldWorkouts + oldDayHrKeys;
+    if (removed == 0) return 0;
     snapshot.days =
         snapshot.days.where((d) => !d.date.isBefore(cutoff)).toList();
     snapshot.sleep =
         snapshot.sleep.where((s) => !s.end.isBefore(cutoff)).toList();
+    snapshot.hrSamples =
+        snapshot.hrSamples.where((s) => !s.time.isBefore(cutoff)).toList();
+    snapshot.naps = snapshot.naps.where((n) => !n.end.isBefore(cutoff)).toList();
+    snapshot.workouts = snapshot.workouts
+        .where((w) => w.startTimeUnix <= 0 || w.startTimeUnix >= cutoffSec)
+        .toList();
+    snapshot.dayHr.removeWhere((k, _) {
+      final dt = DateTime.tryParse(k);
+      return dt != null && dt.isBefore(cutoff);
+    });
     await saveHealthData(snapshot);
-    return oldDays + oldSleep;
+    return removed;
   }
 
   /// Removes only the keys owned by this class and resets the in-memory cache.
   Future<void> clearAll() async {
     _settings.clear();
+    _apiKey = '';
     _health = null;
+    if (_secureStorageAvailable) {
+      try {
+        await _secureChannel.invokeMethod<bool>('clear');
+      } on PlatformException {
+        // Best effort; encrypted prefs still contain no readable plaintext key.
+      } on MissingPluginException {
+        _secureStorageAvailable = false;
+      }
+    }
     final prefs = _prefs;
     if (prefs == null) return;
     try {
@@ -507,11 +597,55 @@ class AppPersistence {
     await _persistSettings();
   }
 
+  /// Move a legacy plaintext key to Android Keystore when native secure
+  /// storage is available, then rewrite SharedPreferences without `apiKey`.
+  Future<void> _migrateApiKeyToSecureStore() async {
+    if (!_secureStorageSupported) return;
+    try {
+      _secureStorageAvailable =
+          await _secureChannel.invokeMethod<bool>('isAvailable') ?? false;
+    } on PlatformException {
+      _secureStorageAvailable = false;
+    } on MissingPluginException {
+      _secureStorageAvailable = false;
+    } catch (_) {
+      _secureStorageAvailable = false;
+    }
+    if (!_secureStorageAvailable) {
+      // Fail closed on Android: no legacy plaintext key may remain at rest.
+      _apiKey = '';
+      _settings.remove('apiKey');
+      await _persistSettings();
+      return;
+    }
+
+    try {
+      final secureKey = await _secureChannel.invokeMethod<String>('read') ?? '';
+      if (secureKey.isNotEmpty) {
+        _apiKey = secureKey;
+      } else if (_apiKey.isNotEmpty) {
+        await _secureChannel
+            .invokeMethod<bool>('write', <String, Object?>{'value': _apiKey});
+      }
+      _settings.remove('apiKey');
+      await _persistSettings();
+    } on PlatformException {
+      _settings.remove('apiKey');
+      await _persistSettings();
+    } on MissingPluginException {
+      _secureStorageAvailable = false;
+      _apiKey = '';
+      _settings.remove('apiKey');
+      await _persistSettings();
+    }
+  }
+
   Future<void> _persistSettings() async {
     final Map<String, dynamic> json = <String, dynamic>{
       ..._settings,
       'schemaVersion': persistenceSchemaVersion,
     };
+    if (_secureStorageSupported) json.remove('apiKey');
     await _writeBlob(_settingsKey, json);
   }
 

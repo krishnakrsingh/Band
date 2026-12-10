@@ -77,7 +77,7 @@ void main() {
     test('reject action calls api.reject and toasts the real result', () async {
       final fake = _FakeSource();
       final calls = _FakeCallControl(rejectResult: true);
-      final store = AppStore(source: fake, demo: false, callControl: calls);
+      final store = AppStore(source: fake, callControl: calls);
       addTearDown(store.dispose);
       store.setSyncIntervalMinutes(0);
 
@@ -92,7 +92,7 @@ void main() {
         () async {
       final fake = _FakeSource();
       final calls = _FakeCallControl(answerResult: false);
-      final store = AppStore(source: fake, demo: false, callControl: calls);
+      final store = AppStore(source: fake, callControl: calls);
       addTearDown(store.dispose);
       store.setSyncIntervalMinutes(0);
 
@@ -105,7 +105,7 @@ void main() {
     test('unknown action is reported, not acted on', () async {
       final fake = _FakeSource();
       final calls = _FakeCallControl();
-      final store = AppStore(source: fake, demo: false, callControl: calls);
+      final store = AppStore(source: fake, callControl: calls);
       addTearDown(store.dispose);
       store.setSyncIntervalMinutes(0);
 

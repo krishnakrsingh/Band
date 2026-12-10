@@ -43,14 +43,24 @@ class NotificationPushPlugin :
         attach(binding.binaryMessenger, binding.applicationContext)
     }
 
+    private var methodChannel: MethodChannel? = null
+    private var eventChannel: EventChannel? = null
+
     /** Also allows manual registration from MainActivity without the plugin registry. */
     fun attach(messenger: BinaryMessenger, context: Context) {
         appContext = context.applicationContext
-        MethodChannel(messenger, METHOD_CHANNEL).setMethodCallHandler(this)
-        EventChannel(messenger, EVENT_CHANNEL).setStreamHandler(this)
+        methodChannel?.setMethodCallHandler(null)
+        eventChannel?.setStreamHandler(null)
+        methodChannel = MethodChannel(messenger, METHOD_CHANNEL).also { it.setMethodCallHandler(this) }
+        eventChannel = EventChannel(messenger, EVENT_CHANNEL).also { it.setStreamHandler(this) }
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        methodChannel?.setMethodCallHandler(null)
+        methodChannel = null
+        eventChannel?.setStreamHandler(null)
+        eventChannel = null
+        PushEventBus.detach()
         appContext = null
     }
 
@@ -129,13 +139,14 @@ class NotificationPushPlugin :
                 result.success(true)
             }
             "setCategoryEnabled" -> {
-                val type = call.argument<Int>("type") ?: PushTypes.OTHER
-                val enabled = call.argument<Boolean>("enabled") ?: true
+                val type = (call.argument<Any>("type") as? Number)?.toInt() ?: PushTypes.OTHER
+                val enabled = call.argument<Any>("enabled") as? Boolean ?: true
                 CategoryPrefs.setEnabled(ctx, type, enabled)
                 result.success(null)
             }
             "sendQuickReply" -> {
-                val number = call.argument<String>("number")
+                val rawNumber = call.argument<String>("number")
+                val number = rawNumber?.trim()?.replace(Regex("\\s+"), "")
                 val text = call.argument<String>("text")
                 if (number.isNullOrBlank() || text.isNullOrBlank()) {
                     result.error("BAD_ARGS", "number and text required", null)
@@ -146,8 +157,23 @@ class NotificationPushPlugin :
                     result.error("BAD_NUMBER", "Not a valid phone number", null)
                 } else {
                     try {
-                        SmsManager.getDefault().sendTextMessage(number, null, text, null, null)
-                        result.success(true)
+                        @Suppress("DEPRECATION")
+                        val sms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            ctx.getSystemService(SmsManager::class.java)
+                        } else {
+                            SmsManager.getDefault()
+                        }
+                        if (sms == null) {
+                            result.error("SMS_FAILED", "SmsManager unavailable", null)
+                        } else {
+                            val parts = sms.divideMessage(text)
+                            if (parts.size > 1) {
+                                sms.sendMultipartTextMessage(number, null, parts, null, null)
+                            } else {
+                                sms.sendTextMessage(number, null, text, null, null)
+                            }
+                            result.success(true)
+                        }
                     } catch (e: Exception) {
                         // Some OEM exceptions embed recipient/text fragments.
                         result.error("SMS_FAILED", "Could not send SMS", null)

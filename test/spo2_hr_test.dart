@@ -7,7 +7,7 @@
 //
 // The SpO2 body is the byte-for-byte verified example from the authoritative
 // docs/APPUNTI-TECNICI.md §"Canale ricco bc": hours 07..16 max values. No
-// hardware SpO2 capture exists yet — see docs/HARDWARE_GATE.md case 10.
+// hardware SpO2 capture exists yet — see docs/REALNESS.md.
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -133,7 +133,9 @@ void main() {
   group('store keeps spot SpO2 and the hourly series separate', () {
     test('series reaches Vitals without touching hrHistory', () async {
       final source = _FakeSource();
-      final store = AppStore(source: source, demo: false);
+      final store = AppStore(
+        source: source,
+      );
       addTearDown(store.dispose);
 
       source.pushReading(const BandReading(spo2Series: <int>[98, 97, 99]));
@@ -259,7 +261,9 @@ void main() {
     test('phase detail is a state, not a toast; ordinary details still are',
         () async {
       final source = _FakeSource();
-      final store = AppStore(source: source, demo: false);
+      final store = AppStore(
+        source: source,
+      );
       addTearDown(store.dispose);
 
       source.pushStatus(BandStatus(

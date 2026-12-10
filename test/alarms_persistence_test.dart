@@ -48,7 +48,9 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     final p = AppPersistence(prefs: await SharedPreferences.getInstance());
     await p.init();
-    final store = AppStore(persistence: p, demo: false);
+    final store = AppStore(
+      persistence: p,
+    );
     addTearDown(store.dispose);
     expect(store.loadAlarms(), isEmpty);
 
@@ -62,7 +64,8 @@ void main() {
       },
     ]);
 
-    final reloaded = AppPersistence(prefs: await SharedPreferences.getInstance());
+    final reloaded =
+        AppPersistence(prefs: await SharedPreferences.getInstance());
     await reloaded.init();
     expect(reloaded.loadAlarms().single['slot'], 1);
     expect(reloaded.loadAlarms().single['repeat'], 31);
@@ -104,7 +107,8 @@ void main() {
       },
     ]);
     await p.clearAll();
-    final reloaded = AppPersistence(prefs: await SharedPreferences.getInstance());
+    final reloaded =
+        AppPersistence(prefs: await SharedPreferences.getInstance());
     await reloaded.init();
     expect(reloaded.loadAlarms(), isEmpty);
   });

@@ -2,7 +2,7 @@
 /// AI report cache. This file completes the data/AI feature family without
 /// touching the transport, protocol or persistence layers.
 ///
-/// Design rules (mirrors docs/AI_INTEGRATION.md and docs/PERSISTENCE.md):
+/// Design rules (mirrors docs/DATA_FEATURES.md and docs/PERSISTENCE.md):
 /// - Exports are explicit, versioned JSON/CSV with UTC timestamps.
 /// - Imports are strict: malformed input fails, bad individual records are
 ///   skipped with a warning, and no value is ever fabricated.
@@ -598,7 +598,7 @@ class HealthImporter {
 
   static DateTime? _readRequiredDate(Map<String, dynamic> map, String key) {
     final value = map[key];
-    return value is String ? DateTime.tryParse(value) : null;
+    return value is String ? DateTime.tryParse(value)?.toLocal() : null;
   }
 
   static DateTime? _readOptionalDate(
@@ -608,7 +608,7 @@ class HealthImporter {
   ) {
     final value = map[key];
     if (value == null) return null;
-    final parsed = value is String ? DateTime.tryParse(value) : null;
+    final parsed = value is String ? DateTime.tryParse(value)?.toLocal() : null;
     if (parsed == null) warn('Ignored invalid date for "$key".');
     return parsed;
   }
@@ -749,7 +749,10 @@ class AiSummaryBuilder {
         if (session.awakeMinutes > 0)
           SleepSegment('awake', session.awakeMinutes),
       ];
-      sleep[key] = segments;
+      final existing = sleep[key];
+      sleep[key] = existing == null
+          ? segments
+          : <SleepSegment>[...existing, ...segments];
     }
 
     final mergedNotes = <DateTime, String>{...?notes};
@@ -795,7 +798,7 @@ class AiSummaryBuilder {
         : vitals.spo2Series;
     final spo2 = slots(spo2Values, const Duration(hours: 1),
         keys: spo2Values == vitals.spo2SeriesWithGaps
-            ? null // contiguous 24 slots; position==hour; base day0
+            ? List<int>.generate(spo2Values.length, (i) => i)
             : vitals.spo2HourKeys,
         base: day0);
     final stress = slots(vitals.stressSamples, const Duration(minutes: 30),
@@ -942,9 +945,11 @@ class AiReportStore extends ChangeNotifier {
 
   bool get loaded => _loaded;
 
+  Future<void>? _initFuture;
+
   Future<void> init() async {
     if (_loaded) return;
-    await reload();
+    await (_initFuture ??= reload().whenComplete(() => _initFuture = null));
   }
 
   /// Re-reads storage, replacing the in-memory history. Corrupt blobs are

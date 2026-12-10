@@ -42,9 +42,8 @@ app.*.map.json
 # Local machine paths — never commit
 /android/local.properties
 
-# Research artifacts. The app's vendored AAR is a build input and is kept.
+# Research artifacts (not build inputs or shipped assets).
 *.aar
-!android/app/libs/qring_sdk_1.0.0.60.aar
 *.zip
 *.pdf
 $tmp/

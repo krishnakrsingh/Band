@@ -91,7 +91,9 @@ void main() {
   testWidgets('resume triggers a sync when connected and autoSync is on',
       (tester) async {
     final fake = FakeSource();
-    final store = AppStore(source: fake, demo: false);
+    final store = AppStore(
+      source: fake,
+    );
     fake._status.add(const BandStatus(BandLinkState.connected));
     await pumpShell(tester, store);
     expect(store.connected, isTrue);
@@ -117,7 +119,9 @@ void main() {
   testWidgets('resume does NOT sync when autoSync is off (manual mode)',
       (tester) async {
     final fake = FakeSource();
-    final store = AppStore(source: fake, demo: false);
+    final store = AppStore(
+      source: fake,
+    );
     store.setAutoSync(false);
     fake._status.add(const BandStatus(BandLinkState.connected));
     await pumpShell(tester, store);
@@ -133,7 +137,9 @@ void main() {
   testWidgets('resume does NOT sync when the band is disconnected',
       (tester) async {
     final fake = FakeSource();
-    final store = AppStore(source: fake, demo: false);
+    final store = AppStore(
+      source: fake,
+    );
     fake._status.add(const BandStatus(BandLinkState.idle));
     await pumpShell(tester, store);
     expect(store.connected, isFalse);

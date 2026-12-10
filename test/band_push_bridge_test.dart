@@ -37,20 +37,22 @@ void main() {
         sent.add(type);
         return true;
       });
-      await bridge.handle(
-          const PushEvent(kind: PushKind.listener, state: 'connected', buzz: true));
+      await bridge.handle(const PushEvent(
+          kind: PushKind.listener, state: 'connected', buzz: true));
       expect(sent, isEmpty);
     });
 
     test('fromMap reads buzz only when it is literally true', () {
       expect(
-          PushEvent.fromMap(<Object?, Object?>{'kind': 'sms', 'buzz': true}).buzz,
+          PushEvent.fromMap(<Object?, Object?>{'kind': 'sms', 'buzz': true})
+              .buzz,
           isTrue);
       expect(
           PushEvent.fromMap(<Object?, Object?>{'kind': 'sms', 'buzz': 'yes'})
               .buzz,
           isFalse);
-      expect(PushEvent.fromMap(<Object?, Object?>{'kind': 'sms'}).buzz, isFalse);
+      expect(
+          PushEvent.fromMap(<Object?, Object?>{'kind': 'sms'}).buzz, isFalse);
     });
   });
 

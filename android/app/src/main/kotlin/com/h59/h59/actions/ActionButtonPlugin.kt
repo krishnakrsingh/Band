@@ -13,11 +13,14 @@ import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.util.Log
 import android.view.KeyEvent
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
+import java.lang.ref.WeakReference
 
 /**
  * Phone actions the H59 action button can run after the app counts a tap
@@ -26,13 +29,27 @@ import io.flutter.plugin.common.MethodChannel
  * Every method reports the real outcome. Nothing here claims an action
  * succeeded unless the platform call actually went through.
  */
-class ActionButtonPlugin(private val activity: Activity) {
-    private val context: Context get() = activity.applicationContext
+class ActionButtonPlugin(context: Context) {
+    private val context: Context = context.applicationContext
+    private var activityRef: WeakReference<Activity>? = null
     private val tag = "H59ActionButton"
 
     private var torchOn = false
     private var torchCameraId: String? = null
+    private var torchCallbackRegistered = false
     private var channel: MethodChannel? = null
+
+    private val torchCallback = object : CameraManager.TorchCallback() {
+        override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+            if (torchCameraId == null || cameraId == torchCameraId) {
+                torchOn = enabled
+            }
+        }
+    }
+
+    fun setActivity(activity: Activity?) {
+        activityRef = activity?.let { WeakReference(it) }
+    }
 
     fun attach(messenger: BinaryMessenger) {
         if (channel != null) return
@@ -52,11 +69,29 @@ class ActionButtonPlugin(private val activity: Activity) {
         }
     }
 
+    fun detach() {
+        channel?.setMethodCallHandler(null)
+        channel = null
+        if (torchCallbackRegistered) {
+            try {
+                val manager =
+                    context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+                manager?.unregisterTorchCallback(torchCallback)
+            } catch (_: Exception) {
+            }
+            torchCallbackRegistered = false
+        }
+    }
+
     /** Returns the new torch state, or null when this phone has no usable flash. */
     private fun toggleTorch(): Boolean? {
         return try {
             val manager =
                 context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            if (!torchCallbackRegistered) {
+                manager.registerTorchCallback(torchCallback, Handler(Looper.getMainLooper()))
+                torchCallbackRegistered = true
+            }
             val id = torchCameraId ?: manager.cameraIdList.firstOrNull { candidate ->
                 manager.getCameraCharacteristics(candidate)
                     .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
@@ -65,8 +100,9 @@ class ActionButtonPlugin(private val activity: Activity) {
                 return null
             }
             torchCameraId = id
-            torchOn = !torchOn
-            manager.setTorchMode(id, torchOn)
+            val next = !torchOn
+            manager.setTorchMode(id, next)
+            torchOn = next
             Log.i(tag, "torch=$torchOn camera=$id")
             torchOn
         } catch (e: CameraAccessException) {
@@ -102,8 +138,8 @@ class ActionButtonPlugin(private val activity: Activity) {
         // STILL_IMAGE_CAMERA also matches Snapchat/GPS-camera and would show a
         // chooser. Try the unambiguous intent first, keep the other as fallback.
         val attempts = listOf(
-            Intent(MediaStore.ACTION_IMAGE_CAPTURE),
             Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA),
+            Intent(MediaStore.ACTION_IMAGE_CAPTURE),
         )
         for (intent in attempts) {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -145,14 +181,14 @@ class ActionButtonPlugin(private val activity: Activity) {
     private fun quickCall(number: String?): String {
         val tel = number?.trim()?.replace(" ", "") ?: ""
         if (tel.isEmpty()) return "no-number"
-        val uri = Uri.parse("tel:$tel")
+        val uri = Uri.fromParts("tel", tel, null)
         if (hasCallPermission()) {
             try {
                 context.startActivity(
                     Intent(Intent.ACTION_CALL, uri)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
-                Log.i(tag, "quickCall: ACTION_CALL $tel")
+                Log.i(tag, "quickCall: ACTION_CALL")
                 return "called"
             } catch (e: SecurityException) {
                 Log.w(tag, "ACTION_CALL denied, falling back to dialer", e)
@@ -165,16 +201,17 @@ class ActionButtonPlugin(private val activity: Activity) {
                 Intent(Intent.ACTION_DIAL, uri)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
-            Log.i(tag, "quickCall: ACTION_DIAL $tel")
+            Log.i(tag, "quickCall: ACTION_DIAL")
             "dialer"
         } catch (e: Exception) {
-            Log.w(tag, "dialer failed for $tel", e)
+            Log.w(tag, "dialer failed", e)
             "failed"
         }
     }
 
     private fun ensureCallPermission(): Boolean {
         if (hasCallPermission()) return true
+        val activity = activityRef?.get() ?: return false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             activity.requestPermissions(
                 arrayOf(Manifest.permission.CALL_PHONE),

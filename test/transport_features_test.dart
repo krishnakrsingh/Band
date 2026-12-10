@@ -117,7 +117,9 @@ void main() {
 
     test('store gates until the band reports capabilities', () async {
       final source = FakeSource();
-      final store = AppStore(source: source, demo: false);
+      final store = AppStore(
+        source: source,
+      );
       addTearDown(store.dispose);
 
       expect(store.capabilities, isNull);
@@ -144,7 +146,6 @@ void main() {
       final source = FakeSource();
       final store = AppStore(
         source: source,
-        demo: false,
         persistence: persistence,
       );
       addTearDown(store.dispose);
@@ -171,7 +172,6 @@ void main() {
       final source = FakeSource();
       final store = AppStore(
         source: source,
-        demo: false,
         persistence: persistence,
       );
       addTearDown(store.dispose);
@@ -194,7 +194,6 @@ void main() {
       final source = FakeSource();
       final store = AppStore(
         source: source,
-        demo: false,
         persistence: persistence,
       );
       addTearDown(store.dispose);
@@ -238,7 +237,6 @@ void main() {
       final source = FakeSource();
       final store = AppStore(
         source: source,
-        demo: false,
         persistence: persistence,
       );
       addTearDown(store.dispose);
@@ -273,7 +271,9 @@ void main() {
 
     test('stress and HRV history frames map to typed series', () async {
       final source = FakeSource();
-      final store = AppStore(source: source, demo: false);
+      final store = AppStore(
+        source: source,
+      );
       addTearDown(store.dispose);
 
       source.push(const BandReading(
@@ -308,7 +308,9 @@ void main() {
 
     test('connect-time history reading lands in vitals', () async {
       final source = FakeSource();
-      final store = AppStore(source: source, demo: false);
+      final store = AppStore(
+        source: source,
+      );
       addTearDown(store.dispose);
 
       final day = DayRecord(

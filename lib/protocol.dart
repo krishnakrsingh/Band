@@ -82,7 +82,7 @@ const int cmdRealtimeStopH59 = 106;
 
 /// `DEVICE_NOTIFY` (0x73) — unsolicited band→phone events. The band emits
 /// these; the vendor app never sends 0x73. Type semantics decoded from QWatch
-/// Pro (`da/l.java`, `e9/c.java`, `ha/a.java` — see docs/DECOMPILE_QWATCH_APP.md
+/// Pro (`da/l.java`, `e9/c.java`, `ha/a.java` — see docs/RE_QWATCH_PROTOCOL.md
 /// and docs/RE_H59_PROTOCOL.md §3): payload byte k of the vendor handler
 /// equals frame byte k+1 here (their array excludes the cmd byte).
 const int cmdDeviceNotifyH59 = 115;
@@ -390,7 +390,6 @@ class H59FrameDecoder {
         _buf.removeAt(0);
       }
     }
-    if (_buf.length > 1024) _buf.clear();
   }
 
   void clear() => _buf.clear();
@@ -463,14 +462,22 @@ class BcFrameDecoder {
         // A corrupt length must not stall the decoder forever. Only resync
         // when a later magic starts a frame that is already complete in the
         // buffer — a 0xBC byte inside a body cannot satisfy that test.
-        final next = _buf.indexOf(bcMagic, 1);
-        if (next > 0 && next + 5 < _buf.length) {
-          final nextLen = _buf[next + 2] | (_buf[next + 3] << 8);
-          if (next + 6 + nextLen <= _buf.length) {
-            _buf.removeRange(0, next);
-            continue;
+        var searchFrom = 1;
+        var resynced = false;
+        while (searchFrom < _buf.length) {
+          final next = _buf.indexOf(bcMagic, searchFrom);
+          if (next < 0) break;
+          if (next + 5 < _buf.length) {
+            final nextLen = _buf[next + 2] | (_buf[next + 3] << 8);
+            if (next + 6 + nextLen <= _buf.length) {
+              _buf.removeRange(0, next);
+              resynced = true;
+              break;
+            }
           }
+          searchFrom = next + 1;
         }
+        if (resynced) continue;
         if (_buf.length > 65541) _buf.clear();
         return;
       }
@@ -545,7 +552,7 @@ List<SportSession> parseSportSummaryBody(Uint8List body) {
     final sportType = rec[1] & 0xFF;
     final fields = <int, int>{};
     var b = 0;
-    while (2 + b < recLen) {
+    while (3 + b < recLen) {
       final entryLen = rec[2 + b] & 0xFF;
       if (entryLen < 2) break;
       final key = rec[3 + b] & 0xFF;
@@ -733,7 +740,10 @@ class SportPlusSync {
   Future<List<int>> waitDetails(Duration timeout) {
     final d = _details;
     if (d == null) return Future<List<int>>.value(const <int>[]);
-    return d.future.timeout(timeout, onTimeout: () => const <int>[]);
+    return d.future.timeout(timeout, onTimeout: () {
+      _details = null;
+      return List<int>.of(_hrSeries);
+    });
   }
 }
 
@@ -791,9 +801,7 @@ List<NapSession> parseSleepLunchBody(Uint8List body, {DateTime? now}) {
 /// `midnight` callback to the blob parsers when emulating Rome elsewhere.
 DateTime h59MidnightForOffset(int day, {DateTime? now}) {
   final n = now ?? DateTime.now();
-  final todayMidnight = DateTime(n.year, n.month, n.day);
-  final ts = todayMidnight.millisecondsSinceEpoch ~/ 1000 - day * 86400;
-  return DateTime.fromMillisecondsSinceEpoch(ts * 1000);
+  return DateTime(n.year, n.month, n.day - day);
 }
 
 /// The "naive" timestamp band.py sends for HR history: local midnight encoded
@@ -1436,12 +1444,10 @@ List<StepSample> parseStepsHistory(Iterable<Uint8List> packets) {
     final cal = p[7] | (p[8] << 8);
     final steps = p[9] | (p[10] << 8);
     final dist = p[11] | (p[12] << 8);
-    DateTime t;
-    try {
-      t = DateTime(year, month, day, timeIndex ~/ 4, (timeIndex % 4) * 15);
-    } on Exception {
-      continue; // Python catches ValueError and skips the record.
-    }
+    if (month < 1 || month > 12 || day < 1 || day > 31) continue;
+    if (timeIndex < 0 || timeIndex >= 96) continue;
+    final t = DateTime(year, month, day, timeIndex ~/ 4, (timeIndex % 4) * 15);
+    if (t.year != year || t.month != month || t.day != day) continue;
     out.add(StepSample(t, steps, cal, dist));
   }
   return out;
@@ -1496,10 +1502,15 @@ List<SleepDayRaw> parseSleepHistory(Iterable<Uint8List> packets) {
     final sub = p[1];
     if (sub == 0xFF) break;
     if (sub == 0x00) {
-      DateTime d;
-      try {
-        d = DateTime(2000 + p[2], p[3], p[4]);
-      } on Exception {
+      final year = 2000 + p[2];
+      final month = p[3];
+      final day = p[4];
+      if (month < 1 || month > 12 || day < 1 || day > 31) {
+        cur = null;
+        continue;
+      }
+      final d = DateTime(year, month, day);
+      if (d.year != year || d.month != month || d.day != day) {
         cur = null;
         continue;
       }

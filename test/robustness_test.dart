@@ -155,7 +155,9 @@ void main() {
   test('sync failures surface the real error and are kept as lastError',
       () async {
     final source = ThrowingSource();
-    final store = AppStore(source: source, demo: false);
+    final store = AppStore(
+      source: source,
+    );
     addTearDown(store.dispose);
 
     await store.sync();
@@ -168,7 +170,9 @@ void main() {
   test('transport error status becomes a visible toast and lastError',
       () async {
     final source = ThrowingSource();
-    final store = AppStore(source: source, demo: false);
+    final store = AppStore(
+      source: source,
+    );
     addTearDown(store.dispose);
 
     source.fail();
@@ -180,7 +184,9 @@ void main() {
 
   test('successful connection clears the stale error', () async {
     final source = ThrowingSource();
-    final store = AppStore(source: source, demo: false);
+    final store = AppStore(
+      source: source,
+    );
     addTearDown(store.dispose);
 
     source.fail();
@@ -194,7 +200,9 @@ void main() {
 
   test('sync interval is configurable and zero disables the timer', () async {
     final source = ThrowingSource();
-    final store = AppStore(source: source, demo: false);
+    final store = AppStore(
+      source: source,
+    );
     addTearDown(store.dispose);
 
     expect(store.syncIntervalMinutes, greaterThan(0));
@@ -207,7 +215,9 @@ void main() {
   test('sendRaw reports write acceptance and fails loudly on rejection',
       () async {
     final source = ThrowingSource();
-    final store = AppStore(source: source, demo: false);
+    final store = AppStore(
+      source: source,
+    );
     addTearDown(store.dispose);
 
     expect(await store.sendRaw(<int>[1]), isFalse);
@@ -220,7 +230,9 @@ void main() {
   test('the periodic health sync actually fires while connected', () {
     fakeAsync((async) {
       final source = CountingSyncSource();
-      final store = AppStore(source: source, demo: false);
+      final store = AppStore(
+        source: source,
+      );
       addTearDown(store.dispose);
 
       store.setSyncIntervalMinutes(1);
@@ -240,7 +252,9 @@ void main() {
   testWidgets('generated AI report is saved to durable history',
       (WidgetTester tester) async {
     final source = ThrowingSource();
-    final store = AppStore(source: source, demo: false);
+    final store = AppStore(
+      source: source,
+    );
     addTearDown(store.dispose);
     store.setSyncIntervalMinutes(0);
     final reports = AiReportStore();
@@ -254,17 +268,21 @@ void main() {
       ),
     ));
 
-    await tester.tap(find.text('Enable & generate'));
+    await tester.tap(find.text('Turn on insights'));
+    await tester.pump();
+    await tester.tap(find.text('Generate report'));
     await tester.pumpAndSettle();
 
     expect(reports.history, hasLength(1));
     expect(reports.history.first.report.quickSummary, 'Looks steady');
   });
 
-  testWidgets('saved reports render in data management and can be opened',
+  testWidgets('saved reports render in AI insights and can be opened',
       (WidgetTester tester) async {
     final source = ThrowingSource();
-    final store = AppStore(source: source, demo: false);
+    final store = AppStore(
+      source: source,
+    );
     addTearDown(store.dispose);
     store.setSyncIntervalMinutes(0);
     final reports = AiReportStore();
@@ -276,7 +294,11 @@ void main() {
     ));
 
     await tester.pumpWidget(CupertinoApp(
-      home: DataScreen(store: store, reportStore: reports),
+      home: AiInsightsScreen(
+        store: store,
+        service: SuccessAiService(),
+        reportStore: reports,
+      ),
     ));
 
     // IosPage is a lazy CustomScrollView: give it a tall surface so all
@@ -295,7 +317,9 @@ void main() {
   testWidgets('export reads the live store, not a captured snapshot',
       (WidgetTester tester) async {
     final source = ThrowingSource();
-    final store = AppStore(source: source, demo: false);
+    final store = AppStore(
+      source: source,
+    );
     addTearDown(store.dispose);
     store.setSyncIntervalMinutes(0);
     store.vitals.steps = 4321;
@@ -309,7 +333,7 @@ void main() {
       ),
     ));
 
-    await tester.tap(find.text('Export JSON'));
+    await tester.tap(find.text('Copy JSON'));
     await tester.pumpAndSettle();
 
     expect(exported, isNotNull);
@@ -319,7 +343,9 @@ void main() {
   testWidgets('sleep detail renders a stage bar graph with time axis',
       (WidgetTester tester) async {
     final source = ThrowingSource();
-    final store = AppStore(source: source, demo: false);
+    final store = AppStore(
+      source: source,
+    );
     addTearDown(store.dispose);
     store.setSyncIntervalMinutes(0);
     store.vitals.sleep = <SleepSession>[
@@ -353,7 +379,9 @@ void main() {
   testWidgets('detail screen never labels a cached HR as live',
       (WidgetTester tester) async {
     final source = ThrowingSource();
-    final store = AppStore(source: source, demo: false);
+    final store = AppStore(
+      source: source,
+    );
     addTearDown(store.dispose);
     // No periodic timer should be left pending in a widget test.
     store.setSyncIntervalMinutes(0);

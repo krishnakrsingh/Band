@@ -227,8 +227,7 @@ class DeviceControl {
         enabled: enabled,
       );
 
-  /// Read current HR settings (`[1]` read variant from the SDK docs).
-  Uint8List readHrSettings() => makeH59Packet(0x16, <int>[1]);
+  // No read-back builders are exposed without verified response decoding.
 
   /// Touch/gesture configuration. Key 0x3B and the `appType` table are
   /// verified; the write payload byte order is INFERRED. On the band this is
@@ -247,27 +246,10 @@ class DeviceControl {
         sleepTimeMinutes.clamp(0, 255).toInt(),
       ]);
 
-  /// Read touch/gesture configuration (`getReadInstance(true)` in the guide).
-  Uint8List readTouchConfig() =>
-      makeH59Packet(DeviceCmd.deviceTouch, <int>[1, 1]);
-
   /// Close the band's Bluetooth link. Key 0x54 VERIFIED; write payload INFERRED
   /// (`BluetoothCloseReq.getWriteInstance()` has no business parameter).
   Uint8List closeBluetooth() =>
       makeH59Packet(DeviceCmd.closeBluetooth, <int>[2]);
-
-  /// Power off the band.
-  ///
-  /// STUB — deliberately throws. The vendor SDK implements shutdown as an
-  /// SDK-side call (`BleOperateManager.shutdown()`); although
-  /// `SimpleKeyPowerOffReq` exists in the AAR, no wire key was recovered, so
-  /// inventing a frame here could trigger an unrelated high-risk command.
-  /// Route this through the vendor MethodChannel instead.
-  Uint8List powerOff() => throw UnsupportedError(
-        'Power off has no recovered wire opcode. The vendor SDK uses '
-        'BleOperateManager.shutdown(); wire this action to the AAR '
-        'MethodChannel rather than sending a guessed frame.',
-      );
 }
 
 // ---------------------------------------------------------------------------
@@ -278,14 +260,12 @@ class DeviceControl {
 class _ControlSwitch extends StatelessWidget {
   const _ControlSwitch({
     required this.title,
-    this.subtitle,
     required this.value,
     required this.onChanged,
     this.isLast = false,
   });
 
   final String title;
-  final String? subtitle;
   final bool value;
   final ValueChanged<bool> onChanged;
   final bool isLast;
@@ -300,7 +280,7 @@ class _ControlSwitch extends StatelessWidget {
             ? null
             : Border(
                 bottom: BorderSide(
-                  color: IosColor.separator(context).withOpacity(0.35),
+                  color: IosColor.separator(context).withValues(alpha: 0.35),
                   width: 0.5,
                 ),
               ),
@@ -314,18 +294,11 @@ class _ControlSwitch extends StatelessWidget {
                 Text(title,
                     style:
                         IosType.body.copyWith(color: IosColor.label(context))),
-                if (subtitle != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 1),
-                    child: Text(subtitle!,
-                        style: IosType.footnote
-                            .copyWith(color: IosColor.secondary(context))),
-                  ),
               ],
             ),
           ),
           CupertinoSwitch(
-            activeColor: CupertinoColors.black,
+            activeTrackColor: IosColor.blue,
             value: value,
             onChanged: onChanged,
           ),
@@ -345,6 +318,7 @@ class _ControlSlider extends StatelessWidget {
     required this.max,
     required this.divisions,
     required this.onChanged,
+    this.onChangeEnd,
   });
 
   final String title;
@@ -354,6 +328,7 @@ class _ControlSlider extends StatelessWidget {
   final double max;
   final int divisions;
   final ValueChanged<double> onChanged;
+  final ValueChanged<double>? onChangeEnd;
 
   @override
   Widget build(BuildContext context) {
@@ -382,12 +357,13 @@ class _ControlSlider extends StatelessWidget {
             ],
           ),
           CupertinoSlider(
-            activeColor: CupertinoColors.black,
+            activeColor: IosColor.blue,
             value: value,
             min: min,
             max: max,
             divisions: divisions,
             onChanged: onChanged,
+            onChangeEnd: onChangeEnd,
           ),
         ],
       ),
@@ -405,8 +381,7 @@ class DeviceControlScreen extends StatefulWidget {
     required this.store,
     this.control,
     this.onCommand,
-    this.onFactoryReset,
-    this.onPowerOff,
+    this.onOpenAlarms,
   });
 
   final AppStore store;
@@ -416,8 +391,9 @@ class DeviceControlScreen extends StatefulWidget {
   /// Returns true only when the phone's GATT stack accepted the write
   /// (NOT band-side acknowledgement; this firmware never acks these opcodes).
   final Future<bool> Function(Uint8List frame, String label)? onCommand;
-  final VoidCallback? onFactoryReset;
-  final VoidCallback? onPowerOff;
+
+  /// Opens the single alarm editor instead of duplicating slot 1 here.
+  final VoidCallback? onOpenAlarms;
 
   @override
   State<DeviceControlScreen> createState() => _DeviceControlScreenState();
@@ -427,7 +403,6 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
   late DeviceControl _control;
 
   bool _batterySaver = false;
-  bool _hrAlerts = false;
   bool _sedentary = true;
   bool _drink = true;
   double _hrInterval = 10;
@@ -453,31 +428,33 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
   static String _touchLabel(int appType) =>
       appType >= 0 && appType < _touchLabels.length
           ? _touchLabels[appType]
-          : 'appType $appType';
-  final int _alarmSlot = 1;
-  final int _alarmHour = 7;
-  final int _alarmMinute = 30;
-
+          : 'Band gesture $appType';
   @override
   void initState() {
     super.initState();
     _hrInterval = widget.store.hrIntervalMin.toDouble();
-    _hrAlerts = widget.store.hrAlerts;
     _control = widget.control ?? DeviceControl();
     unawaited(widget.store.loadActionApps());
   }
 
-  Future<void> _send(Uint8List frame, String label) async {
+  @override
+  void dispose() {
+    if (_findPhoneTest) unawaited(FindPhoneApi.stop());
+    super.dispose();
+  }
+
+  Future<bool> _send(Uint8List frame, String label) async {
     widget.store.tap();
     final callback = widget.onCommand;
     if (callback == null) {
       widget.store.showMessage('$label is not wired to a band in this build');
-      return;
+      return false;
     }
     final ok = await callback(frame, label);
     // The callback owns user feedback (it knows whether the write was accepted);
     // a second toast here would double-report the same failure.
     if (!ok) debugPrint('[DEVICECTL] $label write was not sent');
+    return ok;
   }
 
   Future<void> _confirm({
@@ -864,7 +841,8 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
           decoration: BoxDecoration(
             border: Border(
               bottom: BorderSide(
-                  color: IosColor.separator(ctx).withOpacity(0.35), width: 0.5),
+                  color: IosColor.separator(ctx).withValues(alpha: 0.35),
+                  width: 0.5),
             ),
           ),
           child: Row(
@@ -895,40 +873,17 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
       );
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: widget.store,
+        builder: (context, _) => _buildContent(context),
+      );
+
+  Widget _buildContent(BuildContext context) {
     return IosPage(
       title: 'Device control',
       slivers: <Widget>[
-        IosSection(
-          title: 'Clock',
-          children: <Widget>[
-            IosRow(
-              title: 'Set band time',
-              subtitle: 'Writes the current phone time in BCD',
-              value: 'Now',
-              showChevron: true,
-              onTap: () => _confirm(
-                title: 'Set band time',
-                message: 'The band clock will be set to the phone\'s current '
-                    'time and timezone.',
-                actionLabel: 'Set time',
-                onConfirm: () => _send(_control.setTime(), 'Set time'),
-              ),
-            ),
-          ],
-        ).let(),
-        IosSection(
-          title: 'Locate',
-          children: <Widget>[
-            IosRow(
-              title: 'Find band',
-              subtitle: 'Verified haptic burst frame',
-              value: 'Buzz',
-              showChevron: true,
-              onTap: () => _send(_control.findBand(), 'Find band'),
-            ),
-          ],
-        ).let(),
+        // Clock: the app sets the band time automatically on connect; no
+        // separate manual "Set band time" row.
         IosSection(
           title: 'Action button',
           children: <Widget>[
@@ -966,13 +921,13 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
             Padding(
               padding: const EdgeInsets.only(top: IosSpace.xs),
               child: Text(
-                'The H59 sends one cmd 0x02 frame per press. Measured on air: '
-                'presses 0.66–1.33 s apart each arrived as their own frame, and '
-                'an intentional fast double tap sent nothing at all — the '
-                'firmware drops presses faster than about 0.6 s. So press with '
-                'about a second between presses for double and triple; a fast '
-                'double tap cannot be recovered by the phone. Long press and '
-                'motion gestures are not reported by this firmware.',
+                'Your band sends one event per press. Measured on air: presses '
+                '0.66–1.33 s apart each arrived as their own frame, and an '
+                'intentional fast double tap sent nothing at all — the firmware '
+                'drops presses faster than about 0.6 s. Press with about a '
+                'second between presses for double and triple; a fast double '
+                'tap cannot be recovered by the phone. Long press and motion '
+                'gestures are not reported by this firmware.',
                 style: IosType.footnote
                     .copyWith(color: IosColor.secondary(context)),
               ),
@@ -998,50 +953,33 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
           title: 'Reminders',
           children: <Widget>[
             IosRow(
-              title: 'Alarm slot $_alarmSlot',
-              subtitle: 'Set or clear a verified alarm frame',
-              value: '${_alarmHour.toString().padLeft(2, '0')}:'
-                  '${_alarmMinute.toString().padLeft(2, '0')}',
+              title: 'Alarms',
+              subtitle: 'Up to 5 slots · time, repeat, enable and delete',
+              value: 'Open',
               showChevron: true,
-              onTap: () => _confirm(
-                title: 'Set alarm',
-                message:
-                    'Write a daily repeating alarm at this time to the band?',
-                actionLabel: 'Set alarm',
-                onConfirm: () => _send(
-                    _control.setAlarm(
-                      slot: _alarmSlot,
-                      hour: _alarmHour,
-                      minute: _alarmMinute,
-                      repeatMask: 0x7F,
-                    ),
-                    'Set alarm'),
-              ),
+              onTap: widget.onOpenAlarms,
             ),
-            IosRow(
-              title: 'Clear alarm',
-              subtitle: 'Removes the alarm in slot $_alarmSlot',
-              showChevron: true,
-              onTap: () => _confirm(
-                title: 'Clear alarm',
-                message: 'The alarm in slot $_alarmSlot will be erased.',
-                actionLabel: 'Clear',
-                destructive: true,
-                onConfirm: () =>
-                    _send(_control.clearAlarm(_alarmSlot), 'Clear alarm'),
-              ),
+            _ControlSwitch(
+              title: 'Reminders',
+              value: widget.store.reminders,
+              onChanged: (value) {
+                widget.store.setReminders(value);
+                setState(() {});
+              },
             ),
             _ControlSwitch(
               title: 'Sedentary reminder',
               value: _sedentary,
-              onChanged: (value) {
+              onChanged: (value) async {
+                final prev = _sedentary;
                 setState(() => _sedentary = value);
-                _send(
+                final ok = await _send(
                     _control.setSedentaryReminder(
                       enabled: value,
                       intervalMinutes: _sitInterval.round(),
                     ),
                     'Sedentary reminder');
+                if (!ok && mounted) setState(() => _sedentary = prev);
               },
             ),
             _ControlSlider(
@@ -1052,14 +990,27 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
               max: 180,
               divisions: 11,
               onChanged: (value) => setState(() => _sitInterval = value),
+              onChangeEnd: (value) {
+                if (_sedentary) {
+                  unawaited(_send(
+                      _control.setSedentaryReminder(
+                        enabled: true,
+                        intervalMinutes: value.round(),
+                      ),
+                      'Sedentary reminder'));
+                }
+              },
             ),
             _ControlSwitch(
               title: 'Drink reminder',
               value: _drink,
-              onChanged: (value) {
+              onChanged: (value) async {
+                final prev = _drink;
                 setState(() => _drink = value);
-                _send(_control.setDrinkReminder(enabled: value),
+                final ok = await _send(
+                    _control.setDrinkReminder(enabled: value),
                     'Drink reminder');
+                if (!ok && mounted) setState(() => _drink = prev);
               },
               isLast: true,
             ),
@@ -1091,20 +1042,6 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
                   ? '${widget.store.bandHrIntervalMin} min'
                   : 'unknown',
             ),
-            _ControlSwitch(
-              title: 'High / low alerts',
-              subtitle:
-                  'Writes the ${widget.store.hrLow}–${widget.store.hrHigh} '
-                  'bpm thresholds from Settings',
-              value: _hrAlerts,
-              onChanged: (value) {
-                setState(() => _hrAlerts = value);
-                // The store persists the switch/thresholds and writes the
-                // single inferred cmd 0x16 frame; don't send a second copy.
-                widget.store.setHrAlerts(value);
-              },
-              isLast: true,
-            ),
           ],
         ).let(),
         IosSection(
@@ -1112,57 +1049,61 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
           children: <Widget>[
             IosRow(
               title: 'Firmware gesture',
-              subtitle: 'Vendor appType table; write payload is inferred',
+              subtitle: 'Which built-in band action the button triggers; '
+                  'effect on hardware not verified',
               value: _touchLabel(_touchApp),
               showChevron: true,
-              onTap: () => showCupertinoModalPopup<void>(
-                context: context,
-                builder: (BuildContext ctx) => Container(
-                  height: 280,
-                  color: IosColor.background(ctx),
-                  child: Column(
-                    children: <Widget>[
-                      Row(
-                        children: <Widget>[
-                          CupertinoButton(
-                            onPressed: () => Navigator.pop(ctx),
-                            child: Text('Done',
-                                style: IosType.body
-                                    .copyWith(color: IosColor.label(ctx))),
-                          ),
-                          Expanded(
-                            child: Text(
-                              'Firmware gesture',
-                              textAlign: TextAlign.center,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: IosType.headline
-                                  .copyWith(color: IosColor.label(ctx)),
+              onTap: () {
+                final controller =
+                    FixedExtentScrollController(initialItem: _touchApp);
+                showCupertinoModalPopup<void>(
+                  context: context,
+                  builder: (BuildContext ctx) => Container(
+                    height: 280,
+                    color: IosColor.background(ctx),
+                    child: Column(
+                      children: <Widget>[
+                        Row(
+                          children: <Widget>[
+                            CupertinoButton(
+                              onPressed: () => Navigator.pop(ctx),
+                              child: Text('Done',
+                                  style: IosType.body
+                                      .copyWith(color: IosColor.label(ctx))),
                             ),
-                          ),
-                          const SizedBox(width: 64),
-                        ],
-                      ),
-                      Expanded(
-                        child: CupertinoPicker(
-                          itemExtent: 36,
-                          scrollController: FixedExtentScrollController(
-                              initialItem: _touchApp),
-                          onSelectedItemChanged: (i) =>
-                              setState(() => _touchApp = i),
-                          children: List<Widget>.generate(
-                              _touchLabels.length,
-                              (i) => Center(
-                                    child: Text(_touchLabels[i],
-                                        style: IosType.body.copyWith(
-                                            color: IosColor.label(ctx))),
-                                  )),
+                            Expanded(
+                              child: Text(
+                                'Firmware gesture',
+                                textAlign: TextAlign.center,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: IosType.headline
+                                    .copyWith(color: IosColor.label(ctx)),
+                              ),
+                            ),
+                            const SizedBox(width: 64),
+                          ],
                         ),
-                      ),
-                    ],
+                        Expanded(
+                          child: CupertinoPicker(
+                            itemExtent: 36,
+                            scrollController: controller,
+                            onSelectedItemChanged: (i) =>
+                                setState(() => _touchApp = i),
+                            children: List<Widget>.generate(
+                                _touchLabels.length,
+                                (i) => Center(
+                                      child: Text(_touchLabels[i],
+                                          style: IosType.body.copyWith(
+                                              color: IosColor.label(ctx))),
+                                    )),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ),
+                ).whenComplete(controller.dispose);
+              },
             ),
             IosButton(
               expanded: true,
@@ -1203,9 +1144,12 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
             _ControlSwitch(
               title: 'Battery saver',
               value: _batterySaver,
-              onChanged: (value) {
+              onChanged: (value) async {
+                final prev = _batterySaver;
                 setState(() => _batterySaver = value);
-                _send(_control.setBatterySaver(value), 'Battery saver');
+                final ok = await _send(
+                    _control.setBatterySaver(value), 'Battery saver');
+                if (!ok && mounted) setState(() => _batterySaver = prev);
               },
             ),
             IosRow(
@@ -1230,28 +1174,7 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
                     _send(_control.closeBluetooth(), 'Close Bluetooth'),
               ),
             ),
-            IosRow(
-              title: 'Power off',
-              subtitle:
-                  'Requires the vendor SDK shutdown call — no wire opcode',
-              showChevron: true,
-              onTap: () => _confirm(
-                title: 'Power off band',
-                message: 'No power-off wire command was recovered. This action '
-                    'needs the vendor MethodChannel; nothing will be sent.',
-                actionLabel: 'Continue',
-                destructive: true,
-                onConfirm: () {
-                  final callback = widget.onPowerOff;
-                  if (callback != null) {
-                    callback();
-                  } else {
-                    widget.store.showMessage(
-                        'Power off needs the vendor MethodChannel (stub)');
-                  }
-                },
-              ),
-            ),
+            // No power-off row: no verified vendor MethodChannel or wire opcode.
             IosRow(
               title: 'Factory reset',
               subtitle: 'Erases all data stored on the band',
@@ -1262,14 +1185,8 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
                     'undone. A verified 0xFF frame will be sent.',
                 actionLabel: 'Reset',
                 destructive: true,
-                onConfirm: () {
-                  final callback = widget.onFactoryReset;
-                  if (callback != null) {
-                    callback();
-                  } else {
-                    _send(_control.factoryReset(), 'Factory reset');
-                  }
-                },
+                onConfirm: () =>
+                    _send(_control.factoryReset(), 'Factory reset'),
               ),
               isLast: true,
             ),
@@ -1279,10 +1196,9 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: IosSpace.md),
             child: Text(
-              'Keys come from the recovered H59/vendor bytecode. Frames marked '
-              'as inferred need one device-in-the-loop capture. Power off is a '
-              'stub. The H59 band has no screen, so display, watchface, OTA, '
-              'weather, contacts and music-control features are not offered.',
+              'Some controls are not yet verified on hardware. The H59 band '
+              'has no screen, so display, watchface, OTA, weather, contacts '
+              'and music-control features are not offered.',
               style: TextStyle(
                 fontFamily: kFont,
                 fontSize: 11,
@@ -1315,12 +1231,29 @@ class _CallControlSection extends StatefulWidget {
   State<_CallControlSection> createState() => _CallControlSectionState();
 }
 
-class _CallControlSectionState extends State<_CallControlSection> {
+class _CallControlSectionState extends State<_CallControlSection>
+    with WidgetsBindingObserver {
   bool? _granted;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _refresh();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refresh();
+  }
+
+  void _refresh() {
     widget.api.hasPermission().then((g) {
       if (mounted) setState(() => _granted = g);
     });
@@ -1334,7 +1267,7 @@ class _CallControlSectionState extends State<_CallControlSection> {
       children: <Widget>[
         IosRow(
           icon: CupertinoIcons.phone_fill,
-          iconColor: IosColor.green,
+          tileColor: IosColor.green,
           title: 'Answer / reject from band',
           subtitle: granted == null
               ? 'Checking permission…'

@@ -76,7 +76,9 @@ void main() {
   testWidgets('hero card shows device, state, last sync and Sync now works',
       (tester) async {
     final fake = FakeSource();
-    final store = AppStore(source: fake, demo: false);
+    final store = AppStore(
+      source: fake,
+    );
     store.vitals.deviceName = 'H59_BA06';
     store.vitals.lastSyncAt =
         DateTime.now().subtract(const Duration(minutes: 2));
@@ -110,7 +112,9 @@ void main() {
   testWidgets('disconnected + never synced shows honest empty state',
       (tester) async {
     final fake = FakeSource();
-    final store = AppStore(source: fake, demo: false);
+    final store = AppStore(
+      source: fake,
+    );
 
     await tester.pumpWidget(CupertinoApp(home: DataScreen(store: store)));
     await tester.binding.setSurfaceSize(const Size(800, 2600));

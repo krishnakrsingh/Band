@@ -44,23 +44,33 @@ class MethodChannelCallControl implements CallControlApi {
 
   final MethodChannel _channel;
 
-  @override
-  Future<bool> hasPermission() async =>
-      (await _channel.invokeMethod<bool>('hasPermission')) ?? false;
+  Future<T> _safe<T>(Future<T?> Function() call, T fallback) async {
+    try {
+      return (await call()) ?? fallback;
+    } on MissingPluginException {
+      return fallback;
+    } on PlatformException {
+      return fallback;
+    }
+  }
 
   @override
-  Future<int> callState() async =>
-      (await _channel.invokeMethod<int>('callState')) ?? 0;
+  Future<bool> hasPermission() =>
+      _safe(() => _channel.invokeMethod<bool>('hasPermission'), false);
 
   @override
-  Future<bool> answer() async =>
-      (await _channel.invokeMethod<bool>('answer')) ?? false;
+  Future<int> callState() =>
+      _safe(() => _channel.invokeMethod<int>('callState'), 0);
 
   @override
-  Future<bool> reject() async =>
-      (await _channel.invokeMethod<bool>('reject')) ?? false;
+  Future<bool> answer() =>
+      _safe(() => _channel.invokeMethod<bool>('answer'), false);
 
   @override
-  Future<bool> openAppSettings() async =>
-      (await _channel.invokeMethod<bool>('openAppSettings')) ?? false;
+  Future<bool> reject() =>
+      _safe(() => _channel.invokeMethod<bool>('reject'), false);
+
+  @override
+  Future<bool> openAppSettings() =>
+      _safe(() => _channel.invokeMethod<bool>('openAppSettings'), false);
 }

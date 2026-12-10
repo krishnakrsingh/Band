@@ -1,12 +1,35 @@
 # Realness patch — what changed + what is still honestly not real
 
-Full vendor decompile + gap analysis: [DECOMPILE_QWATCH_APP.md](DECOMPILE_QWATCH_APP.md)
-(evidence in `docs/evidence/qcwatch/`).
+Historical realness patches are retained below. **Current reconciliation +
+clean doc map:** see bottom + [`docs/README.md`](README.md).
 
-This documents the tested "everything absolutely real" pass. It separates what
-was verified on the real phone/band from what is still unverified.
-`flutter test --no-pub` → **207 passed**; `flutter analyze --no-pub` → **no
-issues** (7 Dec 2026). Additive, no schema destructive changes.
+This documents tested "everything absolutely real" passes. It separates what
+was verified on the real phone/band from what is still unverified. Current
+verification is in [`TEST_PLAN.md`](TEST_PLAN.md); no test count or green
+claim is carried forward without re-running.
+
+## 10 Dec 2026 — UI accent + duplicate-hero fix (APK rebuilt; on-air pending)
+
+- **Duplicate-hero crash fixed:** all five tabs live in one route subtree
+  (`IndexedStack`), so five `CupertinoSliverNavigationBar`s shared the default
+  nav-bar Hero tag and any push threw "multiple heroes that share the same
+  tag". `IosPage` now sets `transitionBetweenRoutes: false`, which removes the
+  nav-bar Hero entirely. Seen live in device logs on 09 Dec; fix verified by
+  analyze/tests, **not yet re-run on air**.
+- **UI accent:** forced-light canvas kept, but the accent is now iOS blue
+  (tab selection, switches/sliders, `IosButton`, theme `primaryColor`, nav
+  back buttons, dialog defaults) and settings/list rows render coloured icon
+  tiles. HR alert sliders are red, step goal blue. The old "colour reserved
+  for data only" footnote was removed; bare glyph colour still marks data.
+- **On-device evidence (09 Dec, debug APK on SM S931B):** GATT connected
+  (MTU 247), services discovered, notifications enabled, real frames decoded
+  (sleep nights=4, naps=1, device name). This is connect+decode evidence, not
+  control verification.
+- Re-verified on Flutter 3.35.7 after these edits: `flutter analyze --no-pub`
+  → **No issues found!**; `flutter test --no-pub` → **all 207 tests passed**.
+  `flutter build apk --debug` → **Built `build/app/outputs/flutter-apk/app-debug.apk`**
+  (Gradle 8.12 template; the sandbox needed a javaagent workaround for a broken
+  `NetworkInterface.getAll` in the VM — sandbox-only, not app code).
 
 ## 09 Dec 2026 — audit fixes (Flutter verification; native build check pending)
 
@@ -25,10 +48,13 @@ Fixed in this pass:
   app label is `H59 Band`.
 - **Backup/privacy:** `allowBackup=false` plus legacy/API-31 extraction rules
   exclude SharedPreferences and files, so cached health data and the Gemini key
-  no longer go to cloud backup or device transfer. **At-rest encryption of the
-  API key is still not implemented** (still plaintext SharedPreferences inside
-  the app sandbox); this needs Keystore/EncryptedSharedPreferences before a
-  high-threat model release.
+  no longer go to cloud backup or device transfer. **At-rest encryption is
+  implemented in code:** `SecureStorePlugin` uses Android Keystore AES-256/GCM;
+  only ciphertext is kept in a private `h59_secure` preference. Legacy plaintext
+  `apiKey` entries are migrated and removed; `_settings` no longer contains the
+  key when secure storage is active. Other platforms retain legacy storage.
+  **Native compilation, migration, key-invalidation and real-device Keystore
+  behavior are not verified.** Non-Android fallback remains unencrypted.
 - **Runtime permissions:** new `requestPhonePermissions` native method + buttons
   on the permissions and Band-alerts screens request `READ_PHONE_STATE`,
   `RECEIVE_SMS`, `SEND_SMS` and (API 26+) `ANSWER_PHONE_CALLS`. The old copy
@@ -386,7 +412,7 @@ footnote states there is no manual logging. Regressions:
 142/142 tests, debug APK builds, and on-device (6 Dec, H59_BA06) the Track
 tab shows exactly the band's steps/distance/calories/active minutes, HR
 latest + today's real 57–102 bpm range over 21 samples, and the 4h 11m sleep
-session — no manual-entry UI anywhere (docs/HARDWARE_GATE.md session 4).
+session — no manual-entry UI anywhere (on-air session 4, 6 Dec 2026).
 
 ### Home-page sleep graph (06 Dec 2026, hardware-verified)
 
@@ -460,35 +486,41 @@ Regressions: `test/today_screen_test.dart` (2 widget tests).
 
 ## Historical docs reconciliation
 
-`docs/REALNESS.md` + updated `docs/FEATURE_COVERAGE.md` are current. Older
-`docs/CRITIQUE_*`, `docs/ROADMAP`, `docs/FEATURE_PARITY`, `docs/RE_*`,
-`docs/FEATURES_BUILT`, `docs/WORK_*`, `docs/FLUTTER_BLE_PLAN`,
-`docs/NOTIFICATION_PUSH_PLAN`, `docs/UI_STRATEGY`, `docs/COMPETITIVE`,
-`docs/PRODUCT` are **kept unchanged as historical evidence** and may describe
-older states (e.g. `addDemoWorkout`, hardcoded `Krish`, local-only controls,
-`Sleep score kNoData`, `awake not reported`, `hrHistory no clock`, `only day 0`,
-`not yet connected` stubs, `ProtocolConfidence` tiers). Where they conflict
-with code, **code wins**. `docs/PERSISTENCE.md`/`docs/DATA_FEATURES.md`/
-`docs/API_REFERENCE.md`/`docs/USER_MANUAL.md`/`docs/TEST_PLAN.md` base keys
-remain; new additive keys/methods are listed here + in `FEATURE_COVERAGE.md`.
-`schemaVersion` stays 1 (additive); nothing destructive; no migration removes
-old data; unknown/newer schema on disk → clear (not crash).
+**Current truth = shipped code + this `REALNESS.md`.**
+
+- [`PRODUCT.md`](PRODUCT.md) / [`USER_MANUAL.md`](USER_MANUAL.md) — shipped
+  features / flows.
+- [`ARCHITECTURE.md`](ARCHITECTURE.md) — current layers.
+- [`UX_AUDIT.md`](UX_AUDIT.md) — UI audit + partial implementation status.
+- [`DATA_FEATURES.md`](DATA_FEATURES.md),
+  [`PERSISTENCE.md`](PERSISTENCE.md),
+  [`API_REFERENCE.md`](API_REFERENCE.md),
+  [`DEVICE_FEATURES.md`](DEVICE_FEATURES.md),
+  [`TEST_PLAN.md`](TEST_PLAN.md) — subsystem references.
+- `docs/RE_*.md` + [`PORT_OPENH59.md`](PORT_OPENH59.md) — protocol reverse
+  engineering; code + verified status wins; reverse-engineering notes may
+  include removed features or artifacts not shipped.
+
+Old critiques, review rounds, roadmaps, feature-parity inventories, work logs,
+implementation-ready plans, removed-feature docs and stale hardware drafts
+were removed on 10 Dec 2026; Git history retains them. Pre-existing uncommitted
+deletions elsewhere in `docs/` are not restored. `schemaVersion` stays additive
+where applicable; no migration removes old data; unknown/newer schema on disk
+must not crash; nothing destructive happens silently.
 
 ## Still honestly NOT real (irreducible here)
 
-- **No connected band/Android device** → verified code + unit/golden tests,
-  NOT on-wrist. Inferred payloads + unverified (live-HR lock, spot,
-  `setHrInterval`, band alerts, sedentary/drink, touch, battery-saver, haptics,
-  24h SpO₂, push 0x72 buzz) remain labeled. `sendRaw`=GATT acceptance,
-  `sent≠done`.
-- **Band sends only what it sends**: no temperature/glucose/UV/body-battery/
-  firmware/sleep-score/resting-HR; `restingHr=0`, `firmware='—'`,
-  `kNoData`; no invented samples. **Gaps mean no data.**
-- **No unrecovered opcodes invented / hardware verification blocked**:
-  `powerOff` throw; sleep goal NOT band-synced; band-nap protocol not ingested;
-  sleep score derived-not-band; **no connected band/Android device → not
-  on-wrist verified**; no invented opcodes. AI opt-in aggregate-only (no live
-  network test; can't fabricate output).
-- `docs/` historical critiques/roadmaps may describe older states; current
-  truth = code + this + `FEATURE_COVERAGE.md` + `HARDWARE_GATE.md`. Older
-  `docs/CRITIQUE_*` referencing `addDemoWorkout`/hardcoded `Krish` are stale.
+- **No connected band/Android device in this session** → verified code +
+  unit/golden tests only, NOT fresh on-wrist verification. Previously verified
+  on-air items are historical evidence; newly changed UX has no hardware test.
+- **Inferred payloads + unverified:** live-HR lock, spot measures, HR interval,
+  band alerts, sedentary / drink, touch, battery-saver, haptics, 24h SpO₂,
+  push category buzz, reminders, sport-session effects, and other flagged
+  commands remain labelled. `sendRaw`=GATT acceptance, `sent≠done`.
+- **Band sends only what it sends:** no temperature / glucose / UV /
+  body-battery / sleep-score / resting-HR invention. Firmware shown only when
+  reported; resting HR only when reported; unknown renders `—`. Gaps mean no
+  data. Sleep score is derived-not-band; sleep goal not band-synced.
+- **No unrecovered opcodes invented:** no power-off; no guessed protocol; no
+  band-nap protocol invention; no claims of band confirmation. AI opt-in
+  aggregate-only; no live network test; no fabricated output.

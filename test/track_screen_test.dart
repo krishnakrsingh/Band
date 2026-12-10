@@ -72,7 +72,9 @@ void main() {
 
   testWidgets('Track shows an honest empty state and no manual logging UI',
       (WidgetTester tester) async {
-    final store = AppStore(source: _FakeSource(), demo: false);
+    final store = AppStore(
+      source: _FakeSource(),
+    );
     addTearDown(store.dispose);
     store.setSyncIntervalMinutes(0);
 
@@ -96,7 +98,9 @@ void main() {
 
   testWidgets('Track renders band-derived today/HR/sleep values',
       (WidgetTester tester) async {
-    final store = AppStore(source: _FakeSource(), demo: false);
+    final store = AppStore(
+      source: _FakeSource(),
+    );
     addTearDown(store.dispose);
     store.setSyncIntervalMinutes(0);
 
@@ -146,7 +150,9 @@ void main() {
 
   testWidgets('Sleep detail has no manual "Add nap" action',
       (WidgetTester tester) async {
-    final store = AppStore(source: _FakeSource(), demo: false);
+    final store = AppStore(
+      source: _FakeSource(),
+    );
     addTearDown(store.dispose);
     store.setSyncIntervalMinutes(0);
 

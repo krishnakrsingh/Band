@@ -106,7 +106,9 @@ void main() {
 
   testWidgets('Track shows band naps (bc 0x3E) with honest labels',
       (tester) async {
-    final store = AppStore(source: _FakeSource(), demo: false);
+    final store = AppStore(
+      source: _FakeSource(),
+    );
     addTearDown(store.dispose);
     store.setSyncIntervalMinutes(0);
 
@@ -134,7 +136,9 @@ void main() {
 
   testWidgets('Track with no naps shows the honest empty state',
       (tester) async {
-    final store = AppStore(source: _FakeSource(), demo: false);
+    final store = AppStore(
+      source: _FakeSource(),
+    );
     addTearDown(store.dispose);
     store.setSyncIntervalMinutes(0);
 

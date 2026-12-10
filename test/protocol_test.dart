@@ -142,8 +142,7 @@ void main() {
 
     test('BcFrameDecoder handles fragmentation and leading garbage', () {
       final received = <BcFrame>[];
-      final decoder =
-          BcFrameDecoder(onFrame: received.add, verifyCrc: true);
+      final decoder = BcFrameDecoder(onFrame: received.add, verifyCrc: true);
       final f = bcFrame(bcSpo2, <int>[0xFF]);
       decoder.add(<int>[0x00, 0x12]); // junk before the 0xBC magic
       decoder.add(f.sublist(0, 2));
@@ -202,11 +201,20 @@ void main() {
       expect(medianInt(<int>[70, 74]), 72); // int(72.5) == 72
       final samples = <RealtimeSample>[
         RealtimeSample(
-            rtype: OpenH59Rt.heartRate, accepted: true, error: false, value: 70),
+            rtype: OpenH59Rt.heartRate,
+            accepted: true,
+            error: false,
+            value: 70),
         RealtimeSample(
-            rtype: OpenH59Rt.heartRate, accepted: true, error: false, value: 74),
+            rtype: OpenH59Rt.heartRate,
+            accepted: true,
+            error: false,
+            value: 74),
         RealtimeSample(
-            rtype: OpenH59Rt.heartRate, accepted: true, error: false, value: 72),
+            rtype: OpenH59Rt.heartRate,
+            accepted: true,
+            error: false,
+            value: 72),
       ];
       expect(summarizeScalarMeasure(samples), 72);
       expect(
@@ -237,10 +245,36 @@ void main() {
       final packets = <Uint8List>[
         frame(cmdHrHistoryH59, <int>[0, 1]), // size = 1 -> 13 slots
         frame(cmdHrHistoryH59, <int>[
-          1, 0, 0, 0, 0, 72, 0, 0, 0, 0, 0, 0, 0, 0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          72,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
         ]), // sub=1: raw[0..8] = p[6..14]
         frame(cmdHrHistoryH59, <int>[
-          2, 75, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          2,
+          75,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
         ]), // sub=2: raw[9..] = p[2..14]
       ];
       final base = DateTime(2026, 11, 22);
@@ -251,7 +285,9 @@ void main() {
       expect(out[1].time, base.add(const Duration(minutes: 45)));
       expect(out[1].bpm, 75);
       expect(
-        parseHrHistory(<Uint8List>[frame(cmdHrHistoryH59, <int>[0xFF])], base),
+        parseHrHistory(<Uint8List>[
+          frame(cmdHrHistoryH59, <int>[0xFF])
+        ], base),
         isEmpty,
       );
     });
@@ -261,7 +297,20 @@ void main() {
       final packets = <Uint8List>[
         frame(cmdStressHistoryH59, <int>[0, 0, 30]), // header, interval 30
         frame(cmdStressHistoryH59, <int>[
-          4, 0, 0, 0, 0, 45, 0, 0, 0, 0, 0, 0, 0, 0,
+          4,
+          0,
+          0,
+          0,
+          0,
+          45,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
         ]), // sub=4 -> slot (4-1)*13 + 4 = 43
       ];
       final stress = parseSlotHistory(packets, base);
@@ -273,7 +322,20 @@ void main() {
       final hrv = parseSlotHistory(<Uint8List>[
         frame(cmdHrvHistoryH59, <int>[0, 0, 30]),
         frame(cmdHrvHistoryH59, <int>[
-          4, 0, 0, 0, 0, 44, 0, 0, 0, 0, 0, 0, 0, 0,
+          4,
+          0,
+          0,
+          0,
+          0,
+          44,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
         ]),
       ], base);
       expect(hrv.single.value, 44);
@@ -303,7 +365,9 @@ void main() {
       expect(out.single.calories, 250);
       expect(out.single.distanceMeters, 900);
       expect(
-        parseStepsHistory(<Uint8List>[frame(cmdStepsH59, <int>[0xFF])]),
+        parseStepsHistory(<Uint8List>[
+          frame(cmdStepsH59, <int>[0xFF])
+        ]),
         isEmpty,
       );
     });
@@ -462,10 +526,12 @@ void main() {
       expect(p, contains('== RIEPILOGO PERIODO =='));
       expect(
         p,
-        contains('Intervallo: dal 2026-10-01 al 2026-11-20 — 2 giorni con dati.'),
+        contains(
+            'Intervallo: dal 2026-10-01 al 2026-11-20 — 2 giorni con dati.'),
       );
       // Daily averages are averaged across days: (72 + 80) / 2 = 76.
-      expect(p, contains('Battito: media 76 bpm (min giornaliero 70, picco 80).'));
+      expect(
+          p, contains('Battito: media 76 bpm (min giornaliero 70, picco 80).'));
       // The store keeps only the hourly max, exactly like Python's AI prompt.
       expect(p, contains('SpO2: media 98.5% (minimo 98%).'));
       expect(p, contains('Pressione: media 120/80 mmHg.'));
@@ -480,7 +546,8 @@ void main() {
       );
       expect(
         p,
-        contains('2026-11-20,72,70,74,98.5,98,35,40,50,9000,500,6400,405,300,60,40,5,120,80'),
+        contains(
+            '2026-11-20,72,70,74,98.5,98,35,40,50,9000,500,6400,405,300,60,40,5,120,80'),
       );
       expect(p, contains('== MESI PRECEDENTI (recap giornaliero, CSV) =='));
       expect(p, contains('2026-10-01,80'));
@@ -500,7 +567,20 @@ void main() {
     test('robust 5th/95th percentile with >=12 samples', () {
       // A single sensor glitch (40 bpm) must not define the daily minimum.
       final vals = <int>[
-        40, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72,
+        40,
+        60,
+        61,
+        62,
+        63,
+        64,
+        65,
+        66,
+        67,
+        68,
+        69,
+        70,
+        71,
+        72,
       ];
       final input = AiSamples(
         hrBpm: <DateTime, List<int>>{DateTime(2026, 11, 21): vals},

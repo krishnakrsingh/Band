@@ -153,7 +153,9 @@ void main() {
   testWidgets('Sport screen lists band workouts after a sport-plus reading',
       (tester) async {
     final fake = _FakeSource();
-    final store = AppStore(source: fake, demo: false);
+    final store = AppStore(
+      source: fake,
+    );
     fake.emitStatus(const BandStatus(BandLinkState.connected));
 
     await tester.pumpWidget(CupertinoApp(

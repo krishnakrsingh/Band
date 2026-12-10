@@ -107,8 +107,8 @@ void main() {
 
   group('TapAction', () {
     test('encodes and decodes arguments', () {
-      const TapAction app = TapAction(TapActionKind.openApp,
-          argument: 'com.instagram.android');
+      const TapAction app =
+          TapAction(TapActionKind.openApp, argument: 'com.instagram.android');
       expect(app.encode(), 'openApp:com.instagram.android');
       expect(TapAction.decode(app.encode()), app);
 

@@ -99,7 +99,9 @@ void main() {
       'starting a session sends cmd 0x77 start to the band when connected',
       (tester) async {
     final fake = FakeSource();
-    final store = AppStore(source: fake, demo: false);
+    final store = AppStore(
+      source: fake,
+    );
     fake._status.add(const BandStatus(BandLinkState.connected));
 
     await tester.pumpWidget(CupertinoApp(home: SportScreen(store: store)));
@@ -132,7 +134,9 @@ void main() {
       'no band command is sent when disconnected (phone stopwatch only)',
       (tester) async {
     final fake = FakeSource();
-    final store = AppStore(source: fake, demo: false);
+    final store = AppStore(
+      source: fake,
+    );
     fake._status.add(const BandStatus(BandLinkState.idle));
 
     await tester.pumpWidget(CupertinoApp(home: SportScreen(store: store)));

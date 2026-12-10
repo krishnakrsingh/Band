@@ -125,7 +125,6 @@ void main() {
       source = _FakeSource();
       store = AppStore(
         source: source,
-        demo: false,
         tapWindow: const Duration(milliseconds: 60),
       );
       store.setSyncIntervalMinutes(0);

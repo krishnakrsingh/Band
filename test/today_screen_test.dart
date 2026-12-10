@@ -62,7 +62,6 @@ Future<void> _pumpToday(WidgetTester tester, AppStore store) async {
       store: store,
       onInsights: () {},
       onReminders: () {},
-      onFocus: () {},
       onWorkout: () {},
       onMetric: (_) {},
     ),
@@ -77,7 +76,9 @@ void main() {
 
   testWidgets('with a band sleep session, Highlights shows the stage graph',
       (WidgetTester tester) async {
-    final store = AppStore(source: _FakeSource(), demo: false);
+    final store = AppStore(
+      source: _FakeSource(),
+    );
     addTearDown(store.dispose);
     store.setSyncIntervalMinutes(0);
     final now = DateTime.now();
@@ -111,7 +112,9 @@ void main() {
 
   testWidgets('without sleep, Highlights keeps the steps week chart',
       (WidgetTester tester) async {
-    final store = AppStore(source: _FakeSource(), demo: false);
+    final store = AppStore(
+      source: _FakeSource(),
+    );
     addTearDown(store.dispose);
     store.setSyncIntervalMinutes(0);
     final now = DateTime.now();

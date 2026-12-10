@@ -90,7 +90,10 @@ void main() {
     final p = AppPersistence(prefs: await SharedPreferences.getInstance());
     await p.init();
     final fake = FakeSource()..preferredDeviceId = 'AA:BB:CC:DD:EE:FF';
-    final store = AppStore(source: fake, persistence: p, demo: false);
+    final store = AppStore(
+      source: fake,
+      persistence: p,
+    );
     addTearDown(store.dispose);
 
     expect(store.stepGoal, 25000);
@@ -133,7 +136,10 @@ void main() {
     final p = AppPersistence(prefs: await SharedPreferences.getInstance());
     await p.init();
     final fake = FakeSource();
-    final store = AppStore(source: fake, persistence: p, demo: false);
+    final store = AppStore(
+      source: fake,
+      persistence: p,
+    );
     expect(store.stepGoal, 20000);
 
     await tester.pumpWidget(CupertinoApp(home: SettingsScreen(store: store)));
@@ -168,7 +174,10 @@ void main() {
     final p = AppPersistence(prefs: await SharedPreferences.getInstance());
     await p.init();
     final fake = FakeSource();
-    final store = AppStore(source: fake, persistence: p, demo: false);
+    final store = AppStore(
+      source: fake,
+      persistence: p,
+    );
 
     await tester.pumpWidget(CupertinoApp(home: SettingsScreen(store: store)));
     await tester.binding.setSurfaceSize(const Size(800, 2400));

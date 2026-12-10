@@ -260,7 +260,9 @@ void main() {
     test('live HR does not pollute hrHistory and keeps a real timestamp',
         () async {
       final source = _FakeSource();
-      final store = AppStore(source: source, demo: false);
+      final store = AppStore(
+        source: source,
+      );
       addTearDown(store.dispose);
 
       source.pushReading(const BandReading(hrBatch: <int>[70, 72, 74]));
@@ -278,7 +280,9 @@ void main() {
 
     test('the band-reported interval is published for read-back', () async {
       final source = _FakeSource();
-      final store = AppStore(source: source, demo: false);
+      final store = AppStore(
+        source: source,
+      );
       addTearDown(store.dispose);
 
       expect(store.bandHrIntervalMin, isNull);
@@ -290,7 +294,9 @@ void main() {
     test('the canonical timeline merges history and live samples in order',
         () async {
       final source = _FakeSource();
-      final store = AppStore(source: source, demo: false);
+      final store = AppStore(
+        source: source,
+      );
       addTearDown(store.dispose);
 
       final now = DateTime.now();
@@ -310,7 +316,9 @@ void main() {
 
     test('the sync time follows the history the band actually sent', () async {
       final source = _FakeSource();
-      final store = AppStore(source: source, demo: false);
+      final store = AppStore(
+        source: source,
+      );
       addTearDown(store.dispose);
 
       expect(store.vitals.lastSyncAt, isNull);
@@ -329,7 +337,9 @@ void main() {
     testWidgets('3h and 24h windows show different real record counts',
         (WidgetTester tester) async {
       final source = _FakeSource();
-      final store = AppStore(source: source, demo: false);
+      final store = AppStore(
+        source: source,
+      );
       addTearDown(store.dispose);
       store.setSyncIntervalMinutes(0);
 
@@ -382,7 +392,9 @@ void main() {
     testWidgets('the device screen shows the band-reported interval',
         (WidgetTester tester) async {
       final source = _FakeSource();
-      final store = AppStore(source: source, demo: false);
+      final store = AppStore(
+        source: source,
+      );
       addTearDown(store.dispose);
       store.setSyncIntervalMinutes(0);
 

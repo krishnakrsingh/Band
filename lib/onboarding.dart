@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 
+import 'features.dart';
 import 'store.dart';
 import 'theme.dart';
 import 'ui.dart';
@@ -43,7 +44,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       color: CupertinoColors.black,
       title: 'Find your band',
       body: 'Keep your band nearby and charged. After setup, tap Connect on '
-          'the Today screen and pick your H59 from the list.',
+          'the Today screen — it scans and picks your H59 automatically.',
     ),
     _Step(
       icon: CupertinoIcons.check_mark_circled_solid,
@@ -89,7 +90,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 controller: _controller,
                 onPageChanged: (i) => setState(() => _page = i),
                 itemCount: _steps.length,
-                itemBuilder: (context, i) => _OnboardingPage(step: _steps[i]),
+                itemBuilder: (context, i) =>
+                    _OnboardingPage(step: _steps[i], store: widget.store),
               ),
             ),
             Row(
@@ -141,8 +143,9 @@ class _Step {
 }
 
 class _OnboardingPage extends StatelessWidget {
-  const _OnboardingPage({required this.step});
+  const _OnboardingPage({required this.step, required this.store});
   final _Step step;
+  final AppStore store;
 
   @override
   Widget build(BuildContext context) {
@@ -165,6 +168,23 @@ class _OnboardingPage extends StatelessWidget {
             style: IosType.subhead
                 .copyWith(color: IosColor.secondary(context), height: 1.45),
           ),
+          if (step.title == 'A few permissions') ...<Widget>[
+            const SizedBox(height: IosSpace.lg),
+            IosButton(
+              expanded: true,
+              label: 'Review permissions',
+              onPressed: () {
+                Navigator.of(context).push(
+                  CupertinoPageRoute<void>(
+                    builder: (ctx) => OnboardingPermissionsScreen(
+                      store: store,
+                      onContinue: () => Navigator.pop(ctx),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
         ],
       ),
     );
