@@ -128,11 +128,12 @@ class IosType {
       fontFeatures: [FontFeature.tabularFigures()]);
 }
 
-/// One icon language: neutral by default, colour only when it carries state.
-///
-/// Screens must not hand-pick a tint per feature. Use these tokens (or omit the
-/// colour entirely, which resolves to [primary]) and reserve the semantic
-/// entries for real status: destructive/error, warning, success, active.
+/// One icon language: neutral by default, with a small set of named metric
+/// colours for the glyphs users read at a glance — heart (red), sleep moon
+/// (indigo), steps (blue) and battery (charge status). Screens must not
+/// hand-pick arbitrary tints; use these tokens (or omit the colour entirely,
+/// which resolves to [primary]) and reserve the semantic entries for real
+/// status: destructive/error, warning, success, active.
 class IosIcon {
   // Sizes (logical px). One size per role, not per screen.
   static const double nav = 21; // tab bar
@@ -157,6 +158,21 @@ class IosIcon {
 
   /// Destructive action or error.
   static Color destructive(BuildContext c) => IosColor.red;
+
+  // Named metric colours (the four glanceable glyphs).
+  static Color heart(BuildContext c) => IosColor.red;
+  static Color sleep(BuildContext c) => IosColor.indigo;
+  static Color steps(BuildContext c) => IosColor.blue;
+
+  /// Battery glyph colour follows charge, never decoration: green while the
+  /// charge is fine, red only at a genuinely low charge (<=20%, where the
+  /// surrounding label also says "Low battery"), grey when unknown. No
+  /// amber "half" tier — a quarter charge is not a warning worth crying.
+  static Color batteryFor(BuildContext c, int pct) => pct <= 0
+      ? muted(c)
+      : pct <= 20
+          ? destructive(c)
+          : success(c);
 }
 
 class IosSpace {

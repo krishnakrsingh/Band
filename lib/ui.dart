@@ -196,13 +196,19 @@ class IosRow extends StatelessWidget {
             Flexible(
               child: Padding(
                 padding: const EdgeInsets.only(left: IosSpace.xs),
-                child: Text(
-                  value!,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.end,
-                  style: IosType.subhead.copyWith(
-                      color: valueColor ?? IosColor.secondary(context)),
+                // Align (not bare Text) so the value hugs the right edge
+                // like an iOS settings row instead of shrink-wrapping into
+                // a floating middle column.
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    value!,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
+                    style: IosType.subhead.copyWith(
+                        color: valueColor ?? IosColor.secondary(context)),
+                  ),
                 ),
               ),
             ),
@@ -225,8 +231,9 @@ class IosRow extends StatelessWidget {
   }
 }
 
-/// One shared switch row. The optional glyph is neutral, like every other
-/// row icon; the switch itself carries the on/off state.
+/// One shared switch row. The optional glyph is neutral unless [iconColor]
+/// gives it a named metric colour (heart, sleep moon, …); the switch itself
+/// carries the on/off state.
 class SwitchRow extends StatelessWidget {
   const SwitchRow({
     super.key,
@@ -235,6 +242,7 @@ class SwitchRow extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.icon,
+    this.iconColor,
     this.isLast = false,
   });
 
@@ -243,6 +251,7 @@ class SwitchRow extends StatelessWidget {
   final bool value;
   final ValueChanged<bool> onChanged;
   final IconData? icon;
+  final Color? iconColor;
   final bool isLast;
 
   @override
@@ -266,7 +275,9 @@ class SwitchRow extends StatelessWidget {
         child: Row(
           children: <Widget>[
             if (icon != null) ...<Widget>[
-              Icon(icon, size: IosIcon.row, color: IosIcon.primary(context)),
+              Icon(icon,
+                  size: IosIcon.row,
+                  color: iconColor ?? IosIcon.primary(context)),
               const SizedBox(width: IosSpace.sm),
             ],
             Expanded(
@@ -313,6 +324,7 @@ class SliderRow extends StatelessWidget {
     required this.onChanged,
     this.onChangeEnd,
     this.subtitle,
+    this.activeColor,
   });
 
   final String title;
@@ -324,6 +336,10 @@ class SliderRow extends StatelessWidget {
   final ValueChanged<double> onChanged;
   final ValueChanged<double>? onChangeEnd;
   final String? subtitle;
+
+  /// Slider tint; defaults to iOS blue. Goal sliders pass their metric
+  /// colour (steps blue, sleep indigo).
+  final Color? activeColor;
 
   @override
   Widget build(BuildContext context) {
@@ -373,7 +389,7 @@ class SliderRow extends StatelessWidget {
                         .copyWith(color: IosColor.secondary(context))),
               ),
             CupertinoSlider(
-              activeColor: IosColor.blue,
+              activeColor: activeColor ?? IosColor.blue,
               value: value,
               min: min,
               max: max,
@@ -388,57 +404,84 @@ class SliderRow extends StatelessWidget {
   }
 }
 
-/// Horizontally scrollable pill selector (single choice).
+/// Horizontally scrollable pill selector (single choice). With [expanded]
+/// the pills share the full width as an even segmented control — used for
+/// short fixed sets (time ranges) so they never float in a corner with dead
+/// space beside them or get clipped.
 class PillSelector extends StatelessWidget {
   const PillSelector({
     super.key,
     required this.labels,
     required this.selected,
     required this.onChanged,
+    this.expanded = false,
   });
 
   final List<String> labels;
   final int selected;
   final ValueChanged<int> onChanged;
+  final bool expanded;
+
+  Widget _pill(BuildContext context, int i, {required bool fill}) {
+    final active = i == selected;
+    return CupertinoButton(
+      padding: EdgeInsets.zero,
+      minimumSize: const Size(44, 44),
+      onPressed: () => onChanged(i),
+      child: Container(
+        width: fill ? double.infinity : null,
+        alignment: fill ? Alignment.center : null,
+        padding: const EdgeInsets.symmetric(
+            horizontal: IosSpace.sm, vertical: IosSpace.xs),
+        decoration: BoxDecoration(
+          color: active ? CupertinoColors.black : const Color(0x00000000),
+          borderRadius: BorderRadius.circular(IosRadius.pill),
+        ),
+        child: Text(labels[i],
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: IosType.footnote.copyWith(
+                color:
+                    active ? CupertinoColors.white : IosColor.label(context))),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    if (expanded) {
+      return Row(
+        children: List<Widget>.generate(labels.length, (i) {
+          return Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(
+                  left: i == 0 ? 0 : IosSpace.xxs,
+                  right: i == labels.length - 1 ? 0 : IosSpace.xxs),
+              child: _pill(context, i, fill: true),
+            ),
+          );
+        }),
+      );
+    }
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.symmetric(horizontal: IosSpace.md),
       child: Row(
-        children: List<Widget>.generate(labels.length, (i) {
-          final active = i == selected;
-          return Padding(
-            padding: const EdgeInsets.only(right: IosSpace.xs),
-            child: CupertinoButton(
-              padding: EdgeInsets.zero,
-              minimumSize: const Size(44, 44),
-              onPressed: () => onChanged(i),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: IosSpace.sm, vertical: IosSpace.xs),
-                decoration: BoxDecoration(
-                  color:
-                      active ? CupertinoColors.black : const Color(0x00000000),
-                  borderRadius: BorderRadius.circular(IosRadius.pill),
-                ),
-                child: Text(labels[i],
-                    style: IosType.footnote.copyWith(
-                        color: active
-                            ? CupertinoColors.white
-                            : IosColor.label(context))),
-              ),
-            ),
-          );
-        }),
+        children: List<Widget>.generate(
+          labels.length,
+          (i) => Padding(
+            padding: EdgeInsets.only(
+                right: i == labels.length - 1 ? 0 : IosSpace.xs),
+            child: _pill(context, i, fill: false),
+          ),
+        ),
       ),
     );
   }
 }
 
 /// Flat metric tile — no background, no border. Colour lives in the glyph
-/// and sparkline only.
+/// and sparkline.
 class MetricCard extends StatelessWidget {
   const MetricCard({
     super.key,
@@ -447,6 +490,7 @@ class MetricCard extends StatelessWidget {
     required this.value,
     this.unit,
     required this.color,
+    this.iconColor,
     this.spark,
     this.onTap,
   });
@@ -456,8 +500,11 @@ class MetricCard extends StatelessWidget {
   final String value;
   final String? unit;
 
-  /// Data colour for the sparkline only; the glyph itself stays neutral.
+  /// Data colour: sparkline, and the glyph by default (heart red, moon
+  /// indigo, steps blue). Pass [iconColor] only when the glyph needs a
+  /// different live colour than the series (battery charge status).
   final Color color;
+  final Color? iconColor;
   final List<double>? spark;
   final VoidCallback? onTap;
 
@@ -472,9 +519,9 @@ class MetricCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          // The glyph is neutral; [color] is reserved for the real data
-          // sparkline below it, not for decorating the icon.
-          Icon(icon, size: IosIcon.action, color: IosIcon.primary(context)),
+          // The glyph carries its metric colour (heart red, moon indigo,
+          // steps blue); battery overrides via [iconColor] by charge.
+          Icon(icon, size: IosIcon.action, color: iconColor ?? color),
           const SizedBox(height: IosSpace.sm),
           Text(label,
               style: IosType.footnote
@@ -628,10 +675,32 @@ class EmptyState extends StatelessWidget {
 /// are derived from the reported deep/light/REM totals — the only data that
 /// exists; no minute-by-minute detail is invented.
 class SleepStageBarsPainter extends CustomPainter {
-  const SleepStageBarsPainter({required this.stages, required this.total});
+  const SleepStageBarsPainter({
+    required this.stages,
+    required this.total,
+    this.selectedMinute,
+  });
 
   final List<SleepStageSlice> stages;
   final int total;
+
+  /// Minute offset into the night picked by the scrubber; a vertical marker
+  /// is drawn there. Null = no marker.
+  final int? selectedMinute;
+
+  static const List<String> stageOrder = <String>[
+    'deep',
+    'light',
+    'rem',
+    'awake'
+  ];
+
+  static String stageLabel(String stage) => switch (stage) {
+        'deep' => 'Deep',
+        'rem' => 'REM',
+        'awake' => 'Awake',
+        _ => 'Light',
+      };
 
   static Color stageColor(String stage) => switch (stage) {
         'deep' => IosColor.indigo,
@@ -671,21 +740,200 @@ class SleepStageBarsPainter extends CustomPainter {
         Paint()..color = stageColor(slice.stage),
       );
     }
+    final minute = selectedMinute;
+    if (minute != null && total > 0) {
+      final x = (minute.clamp(0, total) / total) * size.width;
+      canvas.drawLine(
+        Offset(x, 0),
+        Offset(x, size.height),
+        Paint()
+          ..color = CupertinoColors.black.withValues(alpha: 0.65)
+          ..strokeWidth = 1.5,
+      );
+    }
   }
 
   @override
   bool shouldRepaint(covariant SleepStageBarsPainter old) =>
-      old.total != total || old.stages != stages;
+      old.total != total ||
+      old.stages != stages ||
+      old.selectedMinute != selectedMinute;
+}
+
+/// Coloured legend for one night: each reported stage with its duration and
+/// share of the night. Zero-minute stages are omitted, never padded out.
+class SleepStageLegend extends StatelessWidget {
+  const SleepStageLegend({super.key, required this.session});
+
+  final SleepSession session;
+
+  @override
+  Widget build(BuildContext context) {
+    final totals = <String, int>{
+      'deep': session.deepMinutes,
+      'light': session.lightMinutes,
+      'rem': session.remMinutes,
+      'awake': session.awakeMinutes,
+    };
+    final total = session.totalMinutes;
+    return Wrap(
+      spacing: IosSpace.sm,
+      runSpacing: IosSpace.xxs,
+      children: <Widget>[
+        for (final stage in SleepStageBarsPainter.stageOrder)
+          if ((totals[stage] ?? 0) > 0)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Container(
+                  width: 9,
+                  height: 9,
+                  decoration: BoxDecoration(
+                    color: SleepStageBarsPainter.stageColor(stage),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  '${SleepStageBarsPainter.stageLabel(stage)} '
+                  '${shortMinutesLabel(totals[stage]!)}'
+                  '${total > 0 ? ' · ${(totals[stage]! * 100 / total).round()}%' : ''}',
+                  style: IosType.caption
+                      .copyWith(color: IosColor.secondary(context)),
+                ),
+              ],
+            ),
+      ],
+    );
+  }
+}
+
+/// Interactive stage timeline for one night with real stage slices: drag the
+/// time slider (or across the graph) and the readout shows the stage the
+/// band recorded at that minute, with its slice length. When the band sent
+/// only stage totals there is no per-minute sequence to scrub, and the
+/// widget says so instead of inventing chronology.
+class SleepStageScrubber extends StatefulWidget {
+  const SleepStageScrubber({super.key, required this.session});
+
+  final SleepSession session;
+
+  @override
+  State<SleepStageScrubber> createState() => _SleepStageScrubberState();
+}
+
+class _SleepStageScrubberState extends State<SleepStageScrubber> {
+  int? _minute;
+
+  SleepStageSlice? _sliceAt(int minute) {
+    for (final s in widget.session.stages) {
+      if (minute >= s.startMinute && minute < s.startMinute + s.minutes) {
+        return s;
+      }
+    }
+    return widget.session.stages.isEmpty ? null : widget.session.stages.last;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final session = widget.session;
+    if (session.stages.isEmpty || session.totalMinutes <= 0) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          SleepStageBar(session: session, height: 170, detailed: true),
+          const SizedBox(height: IosSpace.xs),
+          Text(
+            'Band sent stage totals only — no minute-by-minute sequence '
+            'to scrub.',
+            style: IosType.caption
+                .copyWith(color: IosColor.tertiary(context), height: 1.4),
+          ),
+        ],
+      );
+    }
+    final total = session.totalMinutes;
+    final minute = (_minute ?? 0).clamp(0, total - 1);
+    final slice = _sliceAt(minute);
+    final at = session.start.add(Duration(minutes: minute));
+    final readout = slice == null
+        ? ''
+        : '${hm(at.hour, at.minute)} · '
+            '${SleepStageBarsPainter.stageLabel(slice.stage)} · '
+            '${shortMinutesLabel(slice.minutes)} at this stage';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Icon(CupertinoIcons.moon_fill,
+                size: IosIcon.action, color: IosIcon.sleep(context)),
+            const SizedBox(width: IosSpace.xs),
+            Expanded(
+              child: Text(
+                readout,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: IosType.headline.copyWith(
+                    color: SleepStageBarsPainter.stageColor(
+                        slice?.stage ?? 'light')),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: IosSpace.xs),
+        // No slider bar: the stage graph itself is the scrubber — drag or
+        // tap across it to walk through the night.
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final width = constraints.maxWidth;
+            void pick(double dx) {
+              if (width <= 0 || total <= 1) return;
+              setState(() => _minute =
+                  (dx / width * (total - 1)).round().clamp(0, total - 1));
+            }
+
+            return GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapDown: (d) => pick(d.localPosition.dx),
+              onHorizontalDragUpdate: (d) => pick(d.localPosition.dx),
+              child: SleepStageBar(
+                session: session,
+                height: 170,
+                detailed: true,
+                selectedMinute: minute,
+              ),
+            );
+          },
+        ),
+        Text(
+          'Drag across the graph to walk through the night — every point '
+          'is a real band-recorded minute.',
+          style: IosType.caption
+              .copyWith(color: IosColor.tertiary(context), height: 1.4),
+        ),
+      ],
+    );
+  }
 }
 
 /// Stage timeline for one [SleepSession] with start/end clock labels on the
 /// axis. Shared by the Today highlights and the sleep detail screen so both
-/// render the identical band-reported graph.
+/// render the identical band-reported graph. [detailed] adds the stage
+/// axis labels (Awake/REM/Light/Deep heights) and the coloured legend.
 class SleepStageBar extends StatelessWidget {
-  const SleepStageBar({super.key, required this.session, this.height = 180});
+  const SleepStageBar({
+    super.key,
+    required this.session,
+    this.height = 180,
+    this.detailed = false,
+    this.selectedMinute,
+  });
 
   final SleepSession session;
   final double height;
+  final bool detailed;
+  final int? selectedMinute;
 
   /// Real stage slices when the band sent them; otherwise the three totals
   /// laid out in order (light, deep, REM) — never fabricated per-minute data.
@@ -704,6 +952,25 @@ class SleepStageBar extends StatelessWidget {
               minutes: s.remMinutes),
         ];
 
+  Widget _axisLabel(BuildContext context, String stage) {
+    final lvl = SleepStageBarsPainter.level(stage);
+    return Positioned(
+      left: 2,
+      top: (1 - lvl) * height - 8,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+        decoration: BoxDecoration(
+          color: CupertinoColors.black.withValues(alpha: 0.55),
+          borderRadius: BorderRadius.circular(3),
+        ),
+        child: Text(
+          SleepStageBarsPainter.stageLabel(stage),
+          style: IosType.caption.copyWith(color: CupertinoColors.white),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -711,13 +978,27 @@ class SleepStageBar extends StatelessWidget {
       children: <Widget>[
         SizedBox(
           height: height,
-          child: RepaintBoundary(
-            child: CustomPaint(
-              painter: SleepStageBarsPainter(
-                stages: slicesFor(session),
-                total: session.totalMinutes,
+          child: Stack(
+            children: <Widget>[
+              Positioned.fill(
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: SleepStageBarsPainter(
+                      stages: slicesFor(session),
+                      total: session.totalMinutes,
+                      selectedMinute: selectedMinute,
+                    ),
+                  ),
+                ),
               ),
-            ),
+              if (detailed && session.awakeMinutes > 0)
+                _axisLabel(context, 'awake'),
+              if (detailed) ...<Widget>[
+                _axisLabel(context, 'rem'),
+                _axisLabel(context, 'light'),
+                _axisLabel(context, 'deep'),
+              ],
+            ],
           ),
         ),
         const SizedBox(height: IosSpace.xs),
@@ -741,6 +1022,10 @@ class SleepStageBar extends StatelessWidget {
                     .copyWith(color: IosColor.secondary(context))),
           ],
         ),
+        if (detailed && session.totalMinutes > 0) ...<Widget>[
+          const SizedBox(height: IosSpace.xs),
+          SleepStageLegend(session: session),
+        ],
       ],
     );
   }
@@ -882,9 +1167,13 @@ class IosButton extends StatelessWidget {
   }
 }
 
-/// Discrete bar chart for sampled metrics (heart rate, SpO₂, stress, HRV).
-/// Each bar is one real reading; zero-length series show an honest empty state.
-class BarChart extends StatelessWidget {
+/// Discrete, time-based bar chart for sampled metrics (heart rate, SpO2,
+/// steps, sleep, stress, HRV). Each bar is one real reading at a real point
+/// in time. The chart is interactive: drag across the bars or move the time
+/// slider and the readout shows that point's value and timestamp, with the
+/// selected bar highlighted. When a metric has no per-point clock from the
+/// band, the readout says which sample it is instead of inventing a time.
+class BarChart extends StatefulWidget {
   const BarChart({
     super.key,
     required this.values,
@@ -892,9 +1181,13 @@ class BarChart extends StatelessWidget {
     this.height = 150,
     this.labels,
     this.times,
+    this.timeLabels,
     this.showValueTime = false,
     this.fixedMin,
     this.fixedMax,
+    this.valueFormat,
+    this.unitLabel,
+    this.interactive = true,
   });
 
   final List<double> values;
@@ -906,6 +1199,10 @@ class BarChart extends StatelessWidget {
   /// true each bar renders its value + time. Nothing invented; null-safe.
   final List<DateTime>? times;
 
+  /// Real per-point clock labels parallel to [values] for metrics whose
+  /// band timestamps are slot/hour based rather than full dates.
+  final List<String>? timeLabels;
+
   /// Render per-bar value + time labels. Real data only; honest empty.
   final bool showValueTime;
 
@@ -914,63 +1211,165 @@ class BarChart extends StatelessWidget {
   final double? fixedMin;
   final double? fixedMax;
 
+  /// Formats one point for the scrub readout (e.g. sleep hh/mm, SpO2 %).
+  final String Function(double)? valueFormat;
+
+  /// Short unit appended in the readout (bpm, steps, ms). Null when
+  /// [valueFormat] already encodes the unit.
+  final String? unitLabel;
+
+  /// Show the time slider + readout and accept chart drags.
+  final bool interactive;
+
+  @override
+  State<BarChart> createState() => _BarChartState();
+}
+
+class _BarChartState extends State<BarChart> {
+  int? _selected;
+
+  @override
+  void didUpdateWidget(BarChart oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final sel = _selected;
+    if (sel != null && (sel >= widget.values.length || widget.values.isEmpty)) {
+      _selected = widget.values.isEmpty ? null : widget.values.length - 1;
+    }
+  }
+
+  String _formatValue(double v) {
+    final fmt = widget.valueFormat;
+    if (fmt != null) {
+      final base = fmt(v);
+      final unit = widget.unitLabel;
+      return unit == null || unit.isEmpty ? base : '$base $unit';
+    }
+    final base = v == v.roundToDouble() ? '${v.toInt()}' : v.toStringAsFixed(1);
+    final unit = widget.unitLabel;
+    return unit == null || unit.isEmpty ? base : '$base $unit';
+  }
+
+  String _timeFor(int i) {
+    final times = widget.times;
+    if (times != null && i < times.length) {
+      final t = times[i];
+      if (t.hour == 0 && t.minute == 0) return shortDate(t);
+      return '${shortDate(t)} ${hm(t.hour, t.minute)}';
+    }
+    final labels = widget.timeLabels;
+    if (labels != null && i < labels.length) return labels[i];
+    return 'Sample ${i + 1} of ${widget.values.length}';
+  }
+
+  void _pickAt(double dx, double width) {
+    final n = widget.values.length;
+    if (n == 0 || width <= 0) return;
+    final idx = (dx / width * (n - 1)).round().clamp(0, n - 1);
+    if (idx != _selected) setState(() => _selected = idx);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final values = widget.values;
     final semanticSummary = values.isEmpty
         ? 'No data yet'
         : 'Chart with ${values.length} readings; lowest '
             '${values.reduce(math.min).toStringAsFixed(1)}, highest '
             '${values.reduce(math.max).toStringAsFixed(1)}';
+    final interactive = widget.interactive && values.length >= 2;
+    final selected = values.isEmpty
+        ? null
+        : (_selected ?? values.length - 1).clamp(0, values.length - 1);
+    final readout = selected == null
+        ? null
+        : '${_selected == null ? 'Latest · ' : ''}${_timeFor(selected)} · '
+            '${_formatValue(values[selected])}';
     return Semantics(
       label: semanticSummary,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          SizedBox(
-            height: height,
-            child: Stack(
-              alignment: Alignment.center,
-              children: <Widget>[
-                // The chart repaints constantly while live data streams in;
-                // a repaint boundary keeps that work off the surrounding text.
-                RepaintBoundary(
-                  child: CustomPaint(
-                    size: Size.fromHeight(height),
-                    painter: _SeriesBarPainter(
-                      values: values,
-                      color: color,
-                      times: times,
-                      showValueTime: showValueTime,
-                      fixedMin: fixedMin,
-                      fixedMax: fixedMax,
+          if (interactive && readout != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: IosSpace.xs),
+              child: Row(
+                children: <Widget>[
+                  Icon(CupertinoIcons.clock, size: 14, color: widget.color),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: Text(
+                      readout,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: IosType.footnote.copyWith(
+                          color: IosColor.label(context),
+                          fontWeight: FontWeight.w600),
                     ),
                   ),
-                ),
-                if (values.isEmpty)
-                  Text(
-                    'No data yet',
-                    style: IosType.footnote
-                        .copyWith(color: IosColor.secondary(context)),
-                  ),
-              ],
+                ],
+              ),
             ),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final width = constraints.maxWidth;
+              final chart = SizedBox(
+                height: widget.height,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: <Widget>[
+                    // The chart repaints constantly while live data streams in;
+                    // a repaint boundary keeps that work off surrounding text.
+                    RepaintBoundary(
+                      child: CustomPaint(
+                        size: Size.fromHeight(widget.height),
+                        painter: _SeriesBarPainter(
+                          values: values,
+                          color: widget.color,
+                          times: widget.times,
+                          showValueTime: widget.showValueTime,
+                          fixedMin: widget.fixedMin,
+                          fixedMax: widget.fixedMax,
+                          selectedIndex: interactive ? selected : null,
+                        ),
+                      ),
+                    ),
+                    if (values.isEmpty)
+                      Text(
+                        'No data yet',
+                        style: IosType.footnote
+                            .copyWith(color: IosColor.secondary(context)),
+                      ),
+                  ],
+                ),
+              );
+              if (!interactive) return chart;
+              return GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapDown: (d) => _pickAt(d.localPosition.dx, width),
+                onHorizontalDragUpdate: (d) =>
+                    _pickAt(d.localPosition.dx, width),
+                child: chart,
+              );
+            },
           ),
-          if (labels != null)
+          // No slider bar under the graph: the graph itself is the scrubber
+          // (drag or tap across it). The readout above tracks the point.
+          if (widget.labels != null)
             Padding(
               padding: const EdgeInsets.only(top: IosSpace.xs),
               child: Row(
                 children: <Widget>[
                   // Each label is constrained and ellipsized: long date labels
                   // at large text sizes can never overflow the row.
-                  for (var i = 0; i < labels!.length; i++)
+                  for (var i = 0; i < widget.labels!.length; i++)
                     Expanded(
                       child: Text(
-                        labels![i],
+                        widget.labels![i],
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         textAlign: i == 0
                             ? TextAlign.start
-                            : i == labels!.length - 1
+                            : i == widget.labels!.length - 1
                                 ? TextAlign.end
                                 : TextAlign.center,
                         style: IosType.caption
@@ -993,13 +1392,18 @@ class _SeriesBarPainter extends CustomPainter {
       this.times,
       this.showValueTime = false,
       this.fixedMin,
-      this.fixedMax});
+      this.fixedMax,
+      this.selectedIndex});
   final List<double> values;
   final Color color;
   final List<DateTime>? times;
   final bool showValueTime;
   final double? fixedMin;
   final double? fixedMax;
+
+  /// Scrub-selected bar: drawn full-strength with a marker dot; the rest
+  /// dim so the eye lands on the selected point in time.
+  final int? selectedIndex;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1015,15 +1419,22 @@ class _SeriesBarPainter extends CustomPainter {
     final hi = fixedMax ?? values.reduce(math.max);
     final lo = fixedMin ?? values.reduce(math.min);
     final range = (hi - lo).abs() < 0.001 ? 1.0 : hi - lo;
-    const topPad = 14.0;
-    final plot = size.height - topPad * 2;
+    // Tight plot: no dead headroom above the bars (the home sparkline look).
+    const topPad = 10.0;
+    const bottomPad = 4.0;
+    final plot = size.height - topPad - bottomPad;
     final slot = size.width / values.length;
     final barWidth = math.max(1.0, math.min(28.0, slot * 0.7));
 
     for (var i = 0; i < values.length; i++) {
-      final barHeight = math.max(2.0, ((values[i] - lo) / range) * plot);
+      final barHeight =
+          math.max(2.0, ((values[i] - lo) / range) * plot).clamp(2.0, plot);
       final x = i * slot + (slot - barWidth) / 2;
       final y = topPad + plot - barHeight;
+      final isSelected = selectedIndex != null && i == selectedIndex;
+      // Every bar at full strength — dimming the rest turned dense series
+      // into a pale slab. The selected point is marked by its dot (and the
+      // readout), never by washing out everything else.
       canvas.drawRRect(
         RRect.fromRectAndRadius(
           Rect.fromLTWH(x, y, barWidth, barHeight),
@@ -1031,6 +1442,13 @@ class _SeriesBarPainter extends CustomPainter {
         ),
         Paint()..color = color,
       );
+      if (isSelected) {
+        canvas.drawCircle(
+          Offset(x + barWidth / 2, math.max(4.0, y - 5)),
+          3.5,
+          Paint()..color = CupertinoColors.black,
+        );
+      }
       // Per-bar real value + real time (when supplied). Nothing invented.
       if (showValueTime && slot >= 24.0) {
         final vText = values[i] == values[i].roundToDouble()
@@ -1060,7 +1478,8 @@ class _SeriesBarPainter extends CustomPainter {
       old.times != times ||
       old.showValueTime != showValueTime ||
       old.fixedMin != fixedMin ||
-      old.fixedMax != fixedMax;
+      old.fixedMax != fixedMax ||
+      old.selectedIndex != selectedIndex;
 }
 
 /// Rounded bars — colour is the data.
@@ -1128,22 +1547,21 @@ class _BarPainter extends CustomPainter {
 }
 
 class BatteryRing extends StatelessWidget {
-  const BatteryRing({super.key, required this.value, this.size = 54});
+  const BatteryRing(
+      {super.key, required this.value, this.size = 54, this.tint});
   final int value;
   final double size;
+
+  /// Fixed ring colour override (e.g. sleep-goal ring in indigo); null uses
+  /// battery charge status colours.
+  final Color? tint;
 
   @override
   Widget build(BuildContext context) {
     final pct = value.clamp(0, 100) / 100;
-    // Colour is status, not decoration: a critically low charge must not look
-    // as reassuring as a healthy one.
-    final tint = value <= 0
-        ? IosIcon.muted(context)
-        : pct <= 0.2
-            ? IosIcon.destructive(context)
-            : pct <= 0.5
-                ? IosIcon.warning(context)
-                : IosIcon.success(context);
+    // Colour is charge status, not decoration: a critically low charge must
+    // not look as reassuring as a healthy one.
+    final tint = this.tint ?? IosIcon.batteryFor(context, value);
     return SizedBox(
       width: size,
       height: size,

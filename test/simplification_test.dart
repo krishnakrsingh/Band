@@ -54,6 +54,12 @@ void main() {
       expect(find.text('Connect band'), findsOneWidget);
       expect(find.text('Get started'), findsOneWidget);
       expect(find.text('You’re ready'), findsNothing);
+
+      // Completing the last page finishes onboarding (the shell gate reads
+      // this one persisted flag).
+      await tester.tap(find.text('Get started'));
+      await tester.pumpAndSettle();
+      expect(store.onboarded, isTrue);
     });
   });
 

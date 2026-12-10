@@ -757,3 +757,62 @@ app-side reliability only. No BLE/protocol bytes changed.
 - No Android emulator/system image was available, so there is no emulator
   screenshot run; the inspection above used Flutter's own renderer.
 - Remaining: physical H59 behaviour is still unverified, as always.
+### Colour icons, goal placement, detailed sleep, time-scrubbable charts
+- The four glanceable glyphs carry named metric colours again
+  (`IosIcon.heart` red, `sleep` indigo, `steps` blue, `batteryFor` by charge:
+  green/orange/red/grey). `MetricCard` colours its glyph with the series
+  colour by default; battery overrides by live charge. All other row icons
+  stay neutral, and destructive rows stay red.
+- Step goal moved Settings -> Steps detail page ("Daily goal" section under
+  the trend, with today's progress %). Sleep goal moved Settings -> Sleep
+  page ("Goal" section under Quality, with recorded-vs-goal %). Both remain
+  phone-stored, never band-synced, and say so on their own pages.
+- Sleep page now renders the same detailed stage graph as Today plus axis
+  labels (Awake/REM/Light/Deep), a coloured legend with durations and
+  night shares, a minute scrubber over real band slices (readout: clock,
+  stage, slice length; totals-only sessions state there is nothing to
+  scrub), stage rows with colour dots and shares, a recent-nights trend,
+  and band naps.
+- Every Insights/detail bar chart is time-based and interactive: each bar
+  is the value at its real point in time (HR timestamps, step dates, sleep
+  start times, SpO2 hour-of-day, stress/HRV 30-min slots). Dragging the
+  chart or moving the time slider highlights that bar and reads back its
+  timestamp + value; metrics without a band clock say "Sample N of M".
+- Verified on the physical SM-S931B with live band data (HR scrub readout,
+  sleep scrubber over real slices, steps goal slider, Settings without
+  goals) and by `test/metric_scrubber_test.dart`.
+### Correction: no slider bars, battery rule, shorter pages
+- The slider bars under graphs were removed at user request: graphs are
+  scrubbed by dragging/tapping the graph itself (readout unchanged). The
+  sleep stage graph works the same way.
+- Battery was amber at 23% (a <=50% warning tier). That tier is gone:
+  battery is green while charge is fine, red only at <=20%, and the label
+  says "Low battery" out loud at that point (Today card, Band header and
+  Charge row). Unknown stays grey.
+- Pages trimmed: metric detail lost its duplicate hero sparkline (the
+  Trend chart is the one graph) and one footnote; the Sleep page lost the
+  second "Recent nights" chart (multi-night totals remain in
+  Insights > Sleep). One graph per page, shorter scrolls.
+### Detail pages brought to home standard
+- Charts: removed the selection dimming that washed dense series into a
+  pale slab (all bars now full metric colour, selected point marked by a
+  dot + readout), tightened plot padding, and dropped the 0..220 HR axis
+  that wasted half the chart height (zero baseline, data-scaled top).
+- Metric hero rebuilt home-style (coloured glyph, value, unit) without the
+  repeated label, dead-space card and duplicated "last sample" line.
+- Row values now right-align at the edge (iOS settings style) instead of
+  shrink-wrapping into a floating middle column — app-wide `IosRow` fix.
+- Removed nonsense stats: summed "Total" for samples (24542 bpm) and the
+  raw "Records" count. Totals remain only for steps/sleep.
+- Verified on SM-S931B: Heart rate and Steps detail pages.
+### Header balance pass (dead right-hand space)
+- Metric detail hero is now two-column: value block left, `LAST SAMPLE`
+  date/time (or last sync) right-aligned — no dead right half.
+- Range selectors are full-width segmented controls (`PillSelector
+  expanded`) instead of left-floating pills with empty space after them.
+- Insights header rebuilt the same way (coloured glyph + label, value,
+  LAST SYNC right, segmented range below) — the old squeezed-corner pills
+  clipped the last option ("24h").
+- Sleep hero: date range top-left, indigo goal ring (% of sleep goal)
+  top-right, duration below. `BatteryRing` gained a fixed-tint override.
+- Verified on SM-S931B: Heart rate detail, Insights (Sleep), Sleep.

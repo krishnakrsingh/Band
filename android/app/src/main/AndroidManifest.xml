@@ -6,14 +6,14 @@
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <!-- No BLUETOOTH_ADVERTISE: the app only scans/connects, it never advertises. -->
     <!-- Bluetooth scanning requires location on Android 11 and older. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" android:maxSdkVersion="30" />
 
-    <!-- Notification/call/SMS -> band haptic bridge (plan §5). POST_NOTIFICATIONS is for OUR
-         own notifications only; it does NOT gate notification-listener access. -->
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Notification/call/SMS -> band haptic bridge. The app posts no notifications
+         of its own, so POST_NOTIFICATIONS is deliberately not requested; it does
+         not gate notification-listener access. -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <!-- Band-button answer/reject of incoming calls (TelecomManager). Runtime
          permission: requested only when the user enables call control. -->

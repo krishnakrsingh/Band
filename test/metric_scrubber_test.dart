@@ -1,0 +1,205 @@
+// Time-based interactive charts + goal placement + icon colour:
+// - every Insights/detail BarChart scrubs by time (slider and chart drag),
+//   reading back that point's real value and timestamp;
+// - metricSeries carries real per-point times for steps/sleep and real
+//   slot/hour labels for SpO2/stress/HRV;
+// - step goal lives on the Steps page, sleep goal on the Sleep page, and
+//   neither remains in Settings;
+// - heart/moon/battery/steps glyphs carry their metric colours;
+// - the Sleep page shows the detailed stage graph (axis labels, legend,
+//   scrubber, recent nights), not a bare bar.
+import 'package:flutter/cupertino.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:h59/features.dart';
+import 'package:h59/metric_detail.dart';
+import 'package:h59/models.dart';
+import 'package:h59/screens.dart';
+import 'package:h59/store.dart';
+import 'package:h59/theme.dart';
+import 'package:h59/ui.dart';
+
+void main() {
+  late AppStore store;
+
+  setUp(() {
+    store = AppStore()..setSyncIntervalMinutes(0);
+  });
+
+  tearDown(() => store.dispose());
+
+  final day1 = DateTime(2026, 12, 9);
+  final day2 = DateTime(2026, 12, 10);
+  final day3 = DateTime(2026, 12, 11);
+
+  SleepSession session(DateTime start, int total) => SleepSession(
+        start: start,
+        end: start.add(Duration(minutes: total)),
+        totalMinutes: total,
+        deepMinutes: 80,
+        remMinutes: 60,
+        stages: <SleepStageSlice>[
+          SleepStageSlice(stage: 'light', startMinute: 0, minutes: total - 140),
+          const SleepStageSlice(stage: 'deep', startMinute: 200, minutes: 80),
+          const SleepStageSlice(stage: 'rem', startMinute: 280, minutes: 60),
+        ],
+      );
+
+  test('metricSeries carries real times for steps and sleep', () {
+    final v = Vitals(
+      days: <DayRecord>[
+        DayRecord(date: day1, steps: 100, activeMinutes: 1, distanceKm: 0),
+        DayRecord(date: day2, steps: 200, activeMinutes: 2, distanceKm: 0),
+      ],
+      sleep: <SleepSession>[session(day1, 400), session(day2, 420)],
+    );
+    final steps = metricSeries('steps', v, 0);
+    expect(steps.times, <DateTime>[day1, day2]);
+    final sleep = metricSeries('sleep', v, 0);
+    expect(sleep.times?.first, day1);
+    expect(sleep.times?.length, 2);
+  });
+
+  test('metricSeries gives SpO2/stress real clock labels, never dates', () {
+    final v = Vitals(
+      spo2Series: <int>[97, 98],
+      spo2HourKeys: <int>[14, 15],
+      stressSamples: <int>[40, 55],
+      stressSlots: <int>[20, 21],
+    );
+    expect(metricSeries('spo2', v, 0).timeLabels, <String>['14:00', '15:00']);
+    // Slot 20 = 10:00, slot 21 = 10:30 (30-min slots).
+    expect(metricSeries('stress', v, 2).timeLabels, <String>['10:00', '10:30']);
+    // No aligned slots -> no invented clock.
+    final bare = Vitals(stressSamples: <int>[1, 2]);
+    expect(metricSeries('stress', bare, 2).timeLabels, isNull);
+  });
+
+  testWidgets('BarChart time slider reads back value + timestamp per point',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(400, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(CupertinoApp(
+      home: BarChart(
+        values: const <double>[72, 86, 64],
+        color: IosColor.red,
+        unitLabel: 'bpm',
+        times: <DateTime>[
+          DateTime(2026, 12, 11, 8, 0),
+          DateTime(2026, 12, 11, 9, 30),
+          DateTime(2026, 12, 11, 11, 15),
+        ],
+      ),
+    ));
+    await tester.pump();
+    // Default readout is the latest real point.
+    expect(
+        find.textContaining('Latest · 12/11 11:15 · 64 bpm'), findsOneWidget);
+
+    // No slider bar under the graph: the graph itself is scrubbed by drag.
+    expect(find.byType(CupertinoSlider), findsNothing);
+    final chart = find.descendant(
+        of: find.byType(BarChart), matching: find.byType(CustomPaint));
+    final chartBox = tester.getSize(chart);
+    final chartTopLeft = tester.getTopLeft(chart);
+    await tester.dragFrom(
+      chartTopLeft + Offset(chartBox.width - 8, chartBox.height / 2),
+      const Offset(-320, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('12/11 08:00 · 72 bpm'), findsOneWidget);
+
+    // Tapping the left of the chart selects the first bar too.
+    await tester.tapAt(chartTopLeft + const Offset(6, 10));
+    await tester.pump();
+    expect(find.textContaining('72 bpm'), findsOneWidget);
+  });
+
+  testWidgets('MetricCard glyph carries its metric colour (battery by charge)',
+      (tester) async {
+    await tester.pumpWidget(const CupertinoApp(
+      home: Column(
+        children: <Widget>[
+          MetricCard(
+            icon: CupertinoIcons.heart_fill,
+            label: 'Heart rate',
+            value: '80',
+            color: IosColor.red,
+          ),
+          MetricCard(
+            icon: CupertinoIcons.battery_100,
+            label: 'Battery',
+            value: '30',
+            color: IosColor.green,
+            iconColor: Color(0xFFFF9500),
+          ),
+        ],
+      ),
+    ));
+    await tester.pump();
+    final heart = tester.widget<Icon>(find.byIcon(CupertinoIcons.heart_fill));
+    expect(heart.color, IosColor.red);
+    final battery =
+        tester.widget<Icon>(find.byIcon(CupertinoIcons.battery_100));
+    expect(battery.color, IosColor.orange);
+
+    // Battery token: green while charge is fine (no amber tier), red only
+    // at a genuinely low charge where the label says so too.
+    final el = tester.element(find.byType(MetricCard).first);
+    expect(IosIcon.batteryFor(el, 23), IosColor.green);
+    expect(IosIcon.batteryFor(el, 80), IosColor.green);
+    expect(IosIcon.batteryFor(el, 10), IosColor.red);
+  });
+
+  testWidgets('step goal is on the Steps page, not in Settings',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(400, 2400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    store.vitals.days = <DayRecord>[
+      DayRecord(date: day1, steps: 5000, activeMinutes: 10, distanceKm: 3),
+      DayRecord(date: day3, steps: 8000, activeMinutes: 20, distanceKm: 5),
+    ];
+
+    await tester.pumpWidget(CupertinoApp(
+      home: MetricDetailScreen(metricId: 'steps', store: store),
+    ));
+    await tester.pump();
+    expect(find.text('Daily step goal'), findsOneWidget);
+    expect(find.byType(CupertinoSlider), findsWidgets);
+
+    await tester.pumpWidget(CupertinoApp(
+      home: SettingsScreen(store: store, onFeature: (_) {}),
+    ));
+    await tester.pump();
+    expect(find.text('Daily step goal'), findsNothing);
+    expect(find.text('Sleep goal'), findsNothing);
+  });
+
+  testWidgets('Sleep page: detailed scrubbable graph and goal, one graph only',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(400, 2600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    store.vitals.sleep = <SleepSession>[
+      session(day2.subtract(const Duration(hours: 8)), 340),
+      session(day3.subtract(const Duration(hours: 8)), 340),
+    ];
+
+    await tester.pumpWidget(CupertinoApp(
+      home: SleepDetailScreen(store: store),
+    ));
+    await tester.pump();
+
+    // Detailed graph: the shared scrubber (axis labels + legend + slider).
+    expect(find.byType(SleepStageScrubber), findsOneWidget);
+    expect(find.byType(SleepStageBar), findsWidgets);
+    expect(find.textContaining('Deep 1h 20m'), findsWidgets);
+    // One graph on this page (the stage graph, scrubbed by dragging it —
+    // no slider bar), and the only slider is the sleep-goal one.
+    expect(find.byType(BarChart), findsNothing);
+    expect(find.byType(CupertinoSlider), findsOneWidget);
+    expect(find.text('RECENT NIGHTS'), findsNothing);
+
+    // Goal lives here now.
+    expect(find.text('Sleep goal'), findsOneWidget);
+  });
+}

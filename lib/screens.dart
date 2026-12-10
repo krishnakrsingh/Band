@@ -219,8 +219,19 @@ class TodayScreen extends StatelessWidget {
                           icon: CupertinoIcons.battery_100,
                           label: 'Battery',
                           value: numOrDash(v.battery),
-                          unit: v.charging ? 'charging' : 'band charge',
+                          // Green glyph while charge is fine; the label says
+                          // "low battery" out loud only when it actually is.
+                          unit: v.battery > 0 && v.battery <= 20
+                              ? (v.charging
+                                  ? 'charging · low battery'
+                                  : 'low battery')
+                              : v.charging
+                                  ? 'charging'
+                                  : 'band charge',
                           color: IosColor.green,
+                          // Battery glyph follows charge status, not the
+                          // fixed series colour.
+                          iconColor: IosIcon.batteryFor(context, v.battery),
                         ),
                       ),
                     ],
@@ -253,7 +264,8 @@ class TodayScreen extends StatelessWidget {
                     // "Last night" header gets the real band stage graph —
                     // never the steps chart under a sleep headline.
                     const SizedBox(height: IosSpace.lg),
-                    SleepStageBar(session: lastSleep, height: 120),
+                    SleepStageBar(
+                        session: lastSleep, height: 120, detailed: true),
                   ] else if (recent.isNotEmpty) ...<Widget>[
                     const SizedBox(height: IosSpace.lg),
                     StepsChart(days: recent, goal: store.stepGoal),
@@ -419,19 +431,30 @@ class _InsightsScreenState extends State<InsightsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
+                  // Value block on top, range as a full-width segmented
+                  // control below it — never squeezed into the corner
+                  // (where the last pill got clipped) beside dead space.
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      // Expanded so the explicit range labels (3h/12h/24h)
-                      // can never push the title off a narrow screen.
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: <Widget>[
-                            Text(def.title,
-                                style: IosType.footnote.copyWith(
-                                    color: IosColor.secondary(context))),
+                            Row(
+                              children: <Widget>[
+                                Icon(def.icon,
+                                    size: IosIcon.action, color: def.color),
+                                const SizedBox(width: IosSpace.xs),
+                                Flexible(
+                                  child: Text(def.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: IosType.footnote.copyWith(
+                                          color: IosColor.secondary(context))),
+                                ),
+                              ],
+                            ),
                             const SizedBox(height: 4),
                             Text(latest.text,
                                 maxLines: 1,
@@ -448,36 +471,51 @@ class _InsightsScreenState extends State<InsightsScreen> {
                                 overflow: TextOverflow.ellipsis,
                                 style: IosType.caption.copyWith(
                                     color: IosColor.secondary(context))),
-                            Text(relativeAgo(widget.store.vitals.lastSyncAt),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: IosType.caption.copyWith(
-                                    color: IosColor.tertiary(context))),
                           ],
                         ),
                       ),
                       const SizedBox(width: IosSpace.sm),
-                      Flexible(
-                        child: PillSelector(
-                          labels: metricRangeLabels(def.id),
-                          selected: _range.clamp(
-                              0, metricRangeLabels(def.id).length - 1),
-                          onChanged: (v) => setState(() => _range = v),
-                        ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: <Widget>[
+                          Text('LAST SYNC',
+                              style: IosType.caption.copyWith(
+                                  color: IosColor.tertiary(context),
+                                  letterSpacing: 0.4)),
+                          const SizedBox(height: 4),
+                          Text(relativeAgo(widget.store.vitals.lastSyncAt),
+                              style: IosType.subhead.copyWith(
+                                  color: IosColor.secondary(context),
+                                  fontWeight: FontWeight.w500)),
+                        ],
                       ),
                     ],
                   ),
-                  const SizedBox(height: IosSpace.lg),
+                  const SizedBox(height: IosSpace.md),
+                  PillSelector(
+                    labels: metricRangeLabels(def.id),
+                    expanded: true,
+                    selected:
+                        _range.clamp(0, metricRangeLabels(def.id).length - 1),
+                    onChanged: (v) => setState(() => _range = v),
+                  ),
+                  const SizedBox(height: IosSpace.md),
                   BarChart(
                     values: values,
                     color: def.color,
                     labels: series.labels,
-                    // Heart rate: real per-sample time and an absolute bpm
-                    // scale (0..220) so a flat series is not shrunk.
+                    // Time-based + interactive for every metric: drag or use
+                    // the time slider to read any point's value + timestamp.
                     times: series.times,
+                    timeLabels: series.timeLabels,
+                    valueFormat: metricValueFormat(def.id),
+                    unitLabel: metricUnitSuffix(def.id),
+                    // Heart rate: zero baseline, data-scaled top so a flat
+                    // series is not shrunk.
                     showValueTime: def.id == 'heartRate',
                     fixedMin: def.id == 'heartRate' ? 0 : null,
-                    fixedMax: def.id == 'heartRate' ? 220 : null,
+                    fixedMax:
+                        null, // zero baseline, data-scaled top (home look)
                   ),
                 ],
               ),
@@ -512,6 +550,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
             children: <Widget>[
               IosRow(
                 icon: def.icon,
+                iconColor: def.color,
                 title: 'Open ${def.title.toLowerCase()} detail',
                 subtitle: def.specialized
                     ? 'Full sleep session, stages and naps'
@@ -547,7 +586,7 @@ class TrackScreen extends StatelessWidget {
 
   /// Nap rows from the band's lunch-sleep protocol, most recent first, capped
   /// at 3. Real band data only — empty list renders nothing.
-  static List<Widget> _napRows(List<NapSession> naps) {
+  static List<Widget> _napRows(BuildContext context, List<NapSession> naps) {
     if (naps.isEmpty) return const <Widget>[];
     final sorted = (List<NapSession>.of(naps)
           ..sort((a, b) => b.start.compareTo(a.start)))
@@ -562,6 +601,7 @@ class TrackScreen extends StatelessWidget {
           n.start.day == today.day;
       out.add(IosRow(
         icon: CupertinoIcons.moon_stars_fill,
+        iconColor: IosIcon.sleep(context),
         title: 'Nap · ${isToday ? 'today' : 'day ${n.dayIndex}'} '
             '${hm(n.start.hour, n.start.minute)}–${hm(n.end.hour, n.end.minute)}',
         subtitle: 'Reported by the band',
@@ -614,6 +654,7 @@ class TrackScreen extends StatelessWidget {
                 : <Widget>[
                     IosRow(
                       icon: CupertinoIcons.speedometer,
+                      iconColor: IosIcon.steps(context),
                       title: 'Steps',
                       subtitle: 'Reported by the band',
                       value: steps > 0 ? '$steps' : kNoData,
@@ -648,6 +689,7 @@ class TrackScreen extends StatelessWidget {
             children: <Widget>[
               IosRow(
                 icon: CupertinoIcons.heart_fill,
+                iconColor: IosIcon.heart(context),
                 title: 'Latest',
                 subtitle: live != null
                     ? 'bpm · live now'
@@ -665,7 +707,8 @@ class TrackScreen extends StatelessWidget {
                 value: hrToday.isEmpty ? kNoData : '$hrMin–$hrMax bpm',
               ),
               IosRow(
-                icon: CupertinoIcons.moon_fill,
+                icon: CupertinoIcons.heart_fill,
+                iconColor: IosIcon.heart(context),
                 title: 'Resting heart rate',
                 subtitle:
                     v.restingHr > 0 ? 'This morning' : 'No reading recorded',
@@ -687,6 +730,7 @@ class TrackScreen extends StatelessWidget {
                     )
                   : IosRow(
                       icon: CupertinoIcons.moon_fill,
+                      iconColor: IosIcon.sleep(context),
                       title: 'Last night',
                       subtitle:
                           'Deep ${shortMinutesLabel(sleep.deepMinutes)} · Light ${shortMinutesLabel(sleep.lightMinutes)} · REM ${shortMinutesLabel(sleep.remMinutes)}',
@@ -696,7 +740,7 @@ class TrackScreen extends StatelessWidget {
                     ),
               // Naps recorded on the band (bc 0x3E lunch-sleep protocol).
               // Real band data only; absent until the band sends them.
-              ..._napRows(v.naps),
+              ..._napRows(context, v.naps),
               if (sleep == null && v.naps.isEmpty)
                 const IosRow(
                   title: 'No naps recorded',
@@ -834,8 +878,12 @@ class BandScreen extends StatelessWidget {
                   Text(
                     v.battery > 0
                         ? (v.charging
-                            ? 'Charging now'
-                            : 'Battery reported by the band')
+                            ? (v.battery <= 20
+                                ? 'Charging now · low battery'
+                                : 'Charging now')
+                            : v.battery <= 20
+                                ? 'Low battery — charge the band soon'
+                                : 'Battery reported by the band')
                         : 'Waiting for battery level',
                     style: IosType.footnote
                         .copyWith(color: IosColor.secondary(context)),
@@ -894,7 +942,10 @@ class BandScreen extends StatelessWidget {
                   value: store.connected ? 'Active' : 'Inactive'),
               IosRow(
                   icon: CupertinoIcons.battery_100,
+                  iconColor: IosIcon.batteryFor(context, v.battery),
                   title: 'Charge',
+                  subtitle:
+                      v.battery > 0 && v.battery <= 20 ? 'Low battery' : null,
                   value: v.battery > 0 ? '${v.battery}%' : kNoData,
                   isLast: true),
             ],
@@ -1106,35 +1157,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
         ),
+        // Step and sleep goals live on their own metric pages (Steps detail
+        // and Sleep detail), not here — they are features of those pages.
         _section('Band', <_RowSpec>[
-          (
-            title: 'Daily step goal',
-            keywords: 'steps goal daily target',
-            build: (_) => SliderRow(
-                  title: 'Daily step goal',
-                  valueLabel: '${store.stepGoal}',
-                  value: store.stepGoal.toDouble(),
-                  min: 1000,
-                  max: 30000,
-                  divisions: 29,
-                  onChanged: (v) => store.setStepGoal(v.round()),
-                ),
-          ),
-          (
-            title: 'Sleep goal',
-            keywords: 'sleep goal hours night target',
-            build: (_) => SliderRow(
-                  title: 'Sleep goal',
-                  valueLabel:
-                      '${store.sleepGoalMinutes ~/ 60}h ${store.sleepGoalMinutes % 60}m',
-                  value: store.sleepGoalMinutes.toDouble(),
-                  min: 60,
-                  max: 1440,
-                  divisions: 138,
-                  subtitle: 'Stored on this phone; not synced to the band',
-                  onChanged: (v) => store.setSleepGoalMinutes(v.round()),
-                ),
-          ),
           // Auto-sync + interval are configured once, in Data management.
           (
             title: 'Heart rate alerts',
@@ -1147,6 +1172,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       value: store.hrAlerts,
                       onChanged: store.setHrAlerts,
                       icon: CupertinoIcons.heart_fill,
+                      iconColor: IosIcon.heart(context),
                       isLast: isLast && !store.hrAlerts,
                     ),
                     if (store.hrAlerts) ...<Widget>[
@@ -1223,6 +1249,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   value: store.quietHours,
                   onChanged: store.setQuietHours,
                   icon: CupertinoIcons.moon_fill,
+                  iconColor: IosIcon.sleep(context),
                   isLast: isLast,
                 ),
           ),

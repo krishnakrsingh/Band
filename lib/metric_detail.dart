@@ -178,13 +178,18 @@ List<String> metricRangeLabels(String id) => switch (id) {
     };
 
 class MetricSeries {
-  const MetricSeries(this.values, {this.times, this.labels});
+  const MetricSeries(this.values, {this.times, this.labels, this.timeLabels});
 
   final List<double> values;
 
   /// Real per-point timestamps parallel to [values]; null when the metric has
   /// no per-point clock. Never invented.
   final List<DateTime>? times;
+
+  /// Real per-point clock labels parallel to [values] for slot/hour-based
+  /// band data (SpO₂ hour-of-day, stress/HRV 30-min slots), where the band
+  /// reports a position within the day but no calendar date.
+  final List<String>? timeLabels;
 
   /// Real axis labels for the shown slice (dates, clock hours); null when the
   /// metric has no meaningful endpoints. Never generic filler if real labels
@@ -228,6 +233,9 @@ MetricSeries metricSeries(String id, Vitals v, int range) {
           : v.days;
       return MetricSeries(
         days.map((d) => d.steps.toDouble()).toList(),
+        // Each bar is one day at its real date — the scrubber reads back
+        // "12/9 · 8,432 steps" for that exact day.
+        times: days.map((d) => d.date).toList(),
         labels: days.length >= 2
             ? <String>[shortDate(days.first.date), shortDate(days.last.date)]
             : null,
@@ -239,6 +247,8 @@ MetricSeries metricSeries(String id, Vitals v, int range) {
           : v.sleep;
       return MetricSeries(
         nights.map((s) => s.totalMinutes.toDouble()).toList(),
+        // Each bar is one night at its real start time.
+        times: nights.map((s) => s.start).toList(),
         labels: nights.length >= 2
             ? <String>[
                 shortDate(nights.first.start),
@@ -256,28 +266,56 @@ MetricSeries metricSeries(String id, Vitals v, int range) {
       final aligned = keys.length == series.length && cut.length >= 2;
       return MetricSeries(
         cut.map((e) => e.toDouble()).toList(),
+        // Real hour-of-day per point; the band sends no date for these, so
+        // the scrubber shows the clock only, never an invented date.
+        timeLabels: aligned
+            ? <String>[
+                for (final k in keys.sublist(offset)) hm(k.clamp(0, 23), 0),
+              ]
+            : null,
         labels: aligned
             ? <String>[hm(keys[offset], 0), hm(keys[series.length - 1], 0)]
             : null,
       );
     case 'stress':
-      final limit =
-          range == 0 ? 48 : (range == 1 ? 144 : v.stressSamples.length);
-      final cut = v.stressSamples.length > limit
-          ? v.stressSamples.sublist(v.stressSamples.length - limit)
-          : v.stressSamples;
-      return MetricSeries(cut.map((e) => e.toDouble()).toList());
+      return _slotSeries(v.stressSamples, v.stressSlots, range);
     case 'hrv':
-      final limit = range == 0 ? 48 : (range == 1 ? 144 : v.hrvSamples.length);
-      final cut = v.hrvSamples.length > limit
-          ? v.hrvSamples.sublist(v.hrvSamples.length - limit)
-          : v.hrvSamples;
-      return MetricSeries(cut.map((e) => e.toDouble()).toList());
+      return _slotSeries(v.hrvSamples, v.hrvSlots, range);
     default:
       // bloodPressure has no decoded history series — honest empty.
       return const MetricSeries(<double>[]);
   }
 }
+
+/// Stress/HRV are 30-minute-slot samples. When the band supplied real slot
+/// indexes aligned with the samples, each point gets its real clock-of-day
+/// label (slot × 30 min); the band sends no date for these, so none is
+/// shown. Without aligned slots the series carries no clock at all — the
+/// chart falls back to "Sample N of M" rather than inventing times.
+MetricSeries _slotSeries(List<int> samples, List<int> slots, int range) {
+  final limit = range == 0 ? 48 : (range == 1 ? 144 : samples.length);
+  final offset = samples.length > limit ? samples.length - limit : 0;
+  final cut = samples.sublist(offset);
+  final aligned = slots.length == samples.length;
+  return MetricSeries(
+    cut.map((e) => e.toDouble()).toList(),
+    timeLabels: aligned
+        ? <String>[
+            for (final slot in slots.sublist(offset))
+              hm(((slot * 30) ~/ 60) % 24, (slot * 30) % 60),
+          ]
+        : null,
+  );
+}
+
+/// Short unit appended to a scrubbed point's value. Null when
+/// [metricValueFormat] already encodes the unit (sleep h/m, SpO₂ %).
+String? metricUnitSuffix(String id) => switch (id) {
+      'heartRate' => 'bpm',
+      'steps' => 'steps',
+      'hrv' => 'ms',
+      _ => null,
+    };
 
 /// Real timestamp label for a per-sample metric point (date + clock).
 String formatMetricTimestamp(DateTime value) {
@@ -363,35 +401,35 @@ class MetricStat {
   final String? subtitle;
 }
 
-/// Shared statistics over a series: average / highest / lowest / total.
+/// Shared statistics over a series: average / highest / lowest, plus a
+/// total only where summing means something (steps over the period, sleep
+/// time). A summed "total bpm" or "total %" is nonsense and was removed.
 List<MetricStat> metricStats(String id, List<double> values) {
   if (values.isEmpty) return const <MetricStat>[];
   final fmt = metricValueFormat(id);
   final avg = values.reduce((a, b) => a + b) / values.length;
   final hi = values.reduce((a, b) => a > b ? a : b);
   final lo = values.reduce((a, b) => a < b ? a : b);
-  final total = values.fold<double>(0, (a, b) => a + b);
-  return <MetricStat>[
+  final rows = <MetricStat>[
     MetricStat('Average', fmt(avg)),
     MetricStat('Highest', fmt(hi)),
     MetricStat('Lowest', fmt(lo)),
-    MetricStat(id == 'sleep' ? 'Total time' : 'Total', fmt(total)),
   ];
+  if (id == 'steps' || id == 'sleep') {
+    final total = values.fold<double>(0, (a, b) => a + b);
+    rows.add(MetricStat(id == 'sleep' ? 'Total time' : 'Total', fmt(total)));
+  }
+  return rows;
 }
 
-/// Shared "Details" rows: source, last sync, record count + metric extras.
+/// Shared "Details" rows: source + last sync + metric extras. (A raw
+/// record count was dropped — "288" told the user nothing.)
 List<MetricStat> metricDetails(String id, Vitals v, AppStore store,
     {required int recordCount}) {
   final value = metricValue(id, v, store);
   final rows = <MetricStat>[
     MetricStat('Source', value.text == kNoData ? 'None' : v.deviceName),
     MetricStat('Last sync', relativeAgo(v.lastSyncAt)),
-    MetricStat(
-      'Records',
-      recordCount > 0 ? '$recordCount' : kNoData,
-      subtitle:
-          id == 'spo2' ? 'One highest reading per hour from your band' : null,
-    ),
   ];
   if (id == 'heartRate') {
     final hrIsFallback =
@@ -493,37 +531,74 @@ List<Widget> metricDetailSlivers(
   final stats = metricStats(def.id, series.values);
   final details =
       metricDetails(def.id, v, store, recordCount: series.values.length);
-  final hrTimes =
-      def.id == 'heartRate' && series.times != null ? series.times : null;
   final rangeLabels = metricRangeLabels(def.id);
-  final lastSampleTime =
+  // Right-hand hero data: the latest point's real date/time when the series
+  // carries one, else the last sync. Fills the hero's right side with real
+  // information instead of dead space.
+  final lastPointTime =
       series.times?.isNotEmpty == true ? series.times!.last : null;
-
+  final heroRightLabel = lastPointTime != null ? 'LAST SAMPLE' : 'LAST SYNC';
+  final heroRightValue = lastPointTime != null
+      ? formatMetricTimestamp(lastPointTime)
+      : relativeAgo(v.lastSyncAt);
   return <Widget>[
+    // Two-column hero (home typography): value block left, latest-sample
+    // date/time right-aligned. No repeated label (the nav title says it)
+    // and no sparkline (Trend below is this page's one graph).
     SliverToBoxAdapter(
       child: IosSection(
+        bottom: IosSpace.sm,
         child: Padding(
-          padding: const EdgeInsets.all(IosSpace.md),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+          padding: const EdgeInsets.fromLTRB(
+              IosSpace.md, IosSpace.md, IosSpace.md, 0),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              MetricCard(
-                icon: def.icon,
-                label: def.title,
-                value: value.text,
-                unit: value.unitLabel.isEmpty ? def.unit : value.unitLabel,
-                color: def.color,
-                spark: series.values.length >= 2 ? series.values : null,
-              ),
-              // Only a real per-sample clock is shown; never a guessed time.
-              if (lastSampleTime != null) ...<Widget>[
-                const SizedBox(height: IosSpace.xs),
-                Text(
-                  'Last sample ${formatMetricTimestamp(lastSampleTime)}',
-                  style: IosType.caption
-                      .copyWith(color: IosColor.tertiary(context)),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Icon(def.icon, size: IosIcon.action, color: def.color),
+                    const SizedBox(height: IosSpace.xs),
+                    Text(
+                      value.text,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: (value.text == kNoData
+                              ? IosType.title2
+                              : IosType.metric)
+                          .copyWith(
+                              color: value.text == kNoData
+                                  ? IosColor.tertiary(context)
+                                  : IosColor.label(context)),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      value.unitLabel.isEmpty ? def.unit : value.unitLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: IosType.caption
+                          .copyWith(color: IosColor.secondary(context)),
+                    ),
+                  ],
                 ),
-              ],
+              ),
+              const SizedBox(width: IosSpace.sm),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: <Widget>[
+                  Text(heroRightLabel,
+                      style: IosType.caption.copyWith(
+                          color: IosColor.tertiary(context),
+                          letterSpacing: 0.4)),
+                  const SizedBox(height: 4),
+                  Text(heroRightValue,
+                      textAlign: TextAlign.end,
+                      style: IosType.subhead.copyWith(
+                          color: IosColor.secondary(context),
+                          fontWeight: FontWeight.w500)),
+                ],
+              ),
             ],
           ),
         ),
@@ -532,9 +607,11 @@ List<Widget> metricDetailSlivers(
     if (rangeLabels.length > 1)
       SliverToBoxAdapter(
         child: Padding(
-          padding: const EdgeInsets.only(bottom: IosSpace.xs),
+          padding: const EdgeInsets.fromLTRB(
+              IosSpace.md, 0, IosSpace.md, IosSpace.xs),
           child: PillSelector(
             labels: rangeLabels,
+            expanded: true,
             selected: range.clamp(0, rangeLabels.length - 1),
             onChanged: onRangeChanged ?? (_) {},
           ),
@@ -552,7 +629,8 @@ List<Widget> metricDetailSlivers(
       child: IosSection(
         title: 'Trend',
         child: Padding(
-          padding: const EdgeInsets.all(IosSpace.md),
+          padding: const EdgeInsets.fromLTRB(
+              IosSpace.md, IosSpace.xs, IosSpace.md, IosSpace.sm),
           child: series.values.isEmpty
               ? EmptyState(
                   icon: def.icon,
@@ -563,18 +641,48 @@ List<Widget> metricDetailSlivers(
               : BarChart(
                   values: series.values,
                   color: def.color,
-                  height: 170,
+                  height: 150,
                   labels: series.labels,
-                  times: hrTimes,
-                  // Heart rate: real per-sample time + absolute bpm scale so
-                  // a flat series is not shrunk to a fake spike.
+                  // Time-based + interactive: every bar is the value at its
+                  // real point in time; the slider/drag readout proves it.
+                  times: series.times,
+                  timeLabels: series.timeLabels,
+                  valueFormat: metricValueFormat(def.id),
+                  unitLabel: metricUnitSuffix(def.id),
+                  // Heart rate: absolute bpm scale so a flat series is not
+                  // shrunk to a fake spike.
                   showValueTime: def.id == 'heartRate',
                   fixedMin: def.id == 'heartRate' ? 0 : null,
-                  fixedMax: def.id == 'heartRate' ? 220 : null,
+                  fixedMax: null, // zero baseline, data-scaled top (home look)
                 ),
         ),
       ),
     ),
+    // The step goal belongs to the Steps page itself — the same feature as
+    // the chart above, not a detached Settings preference.
+    if (def.id == 'steps')
+      SliverToBoxAdapter(
+        child: IosSection(
+          title: 'Daily goal',
+          children: <Widget>[
+            SliderRow(
+              title: 'Daily step goal',
+              valueLabel: '${store.stepGoal}',
+              value: store.stepGoal.toDouble(),
+              min: 1000,
+              max: 30000,
+              divisions: 29,
+              activeColor: IosColor.blue,
+              subtitle: v.steps > 0
+                  ? '${v.steps} today · '
+                      '${(v.steps * 100 / store.stepGoal).round()}% of goal · '
+                      'stored on this phone, not synced to the band'
+                  : 'Stored on this phone; not synced to the band',
+              onChanged: (x) => store.setStepGoal(x.round()),
+            ),
+          ],
+        ),
+      ),
     if (def.measureType != null && supported)
       SliverToBoxAdapter(
         child: IosSection(
@@ -671,14 +779,9 @@ List<Widget> metricDetailSlivers(
       ),
     if (def.sourceDescription != null)
       SliverToBoxAdapter(
-        child: _MetricFootnote('Source: ${def.sourceDescription!}.'),
+        child: _MetricFootnote('Source: ${def.sourceDescription!}. '
+            'Missing data shows as a dash — nothing is estimated.'),
       ),
-    const SliverToBoxAdapter(
-      child: _MetricFootnote(
-        'Metrics without a connected data source are shown as a dash. '
-        'No value is estimated or filled in.',
-      ),
-    ),
   ];
 }
 
