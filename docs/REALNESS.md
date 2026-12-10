@@ -55,11 +55,18 @@ Fixed in this pass:
   key when secure storage is active. Other platforms retain legacy storage.
   **Native compilation, migration, key-invalidation and real-device Keystore
   behavior are not verified.** Non-Android fallback remains unencrypted.
-- **Runtime permissions:** new `requestPhonePermissions` native method + buttons
-  on the permissions and Band-alerts screens request `READ_PHONE_STATE`,
-  `RECEIVE_SMS`, `SEND_SMS` and (API 26+) `ANSWER_PHONE_CALLS`. The old copy
-  claiming Android asks "at the moment it is needed" was false and is gone.
-  Notification-listener access remains a system-Settings grant.
+- **Runtime permissions:** `requestPhonePermissions` native method + buttons on
+  the ONE Permissions & Alerts screen (and the same inline actions in
+  onboarding) request `READ_PHONE_STATE`, `RECEIVE_SMS`, `SEND_SMS` and
+  (API 26+) `ANSWER_PHONE_CALLS`. The old copy claiming Android asks "at the
+  moment it is needed" was false and is gone. Notification-listener access
+  remains a system-Settings grant, visibly separate from runtime permissions.
+- **Saved intent vs confirmed state:** battery saver and firmware gesture are
+  now persisted and re-sent on each fresh link. The band never acknowledges
+  these opcodes, so the UI says "saved intent, no band read-back" and never
+  presents them as confirmed hardware state. Find-phone is a running test, not
+  a preference, and stays transient; the sit-interval draft is transient over
+  the persisted value.
 - **Sync truth:** `lastSyncAt` moves only when the transport reports that real
   history arrived (`lastSyncHadData`); an empty sync says so and does not claim
   success. The Sync buttons require a live connection; a tap while
@@ -194,7 +201,9 @@ historical. Removed, each phase green (analyze / tests / APK build):
   `qring_sdk_1.0.0.60.aar` dependency and the AAR file itself are gone.
 - **Data management screen** merged into the single Data screen.
 
-Still kept on purpose: Gemini AI (opt-in), 176-sport catalog, alarms, call
+Still kept on purpose: Gemini AI (opt-in), mirrored vendor sport catalog
+(`kSportTypes` + `kUniqueSportIds`, `kSportTypeCount` computed; raw vendor has
+176 ids, shipped picker de-duplicates display names), alarms, call
 answer/reject, sport-plus history, naps, push rules.
 
 The Vitals selector now follows the band's capability bitmap
@@ -274,7 +283,7 @@ Consequences for the app:
 - **Band-side sport sessions (cmd 0x77) are wired.** Frame layout recovered
   from the QWatch decompile (`SportRunningActivity` → `V6.a(sub, sportType)`,
   MMI key 0x77; sub 1/2/3/4 = start/pause/resume/stop; type ids from the
-  vendor's 176-entry catalog, already mirrored as `kSportTypes`). SportScreen
+  vendor sport-type catalog, already mirrored as `kSportTypes`). SportScreen
   sends start when a session starts *while connected* and stop on stop, and
   labels the state "Sent · ACK not decoded yet" — the band's ACK/response to
   0x77 has still NOT been observed on air (no sport session was started on the
@@ -313,8 +322,9 @@ Consequences for the app:
   honest "sent, install not confirmed" wording. 19 tests in
   `test/file_transfer_test.dart`. **On-air acceptance on the H59 UNVERIFIED**.
 - **Band alerts rules screen exists and is on-device verified**
-  (Settings → Band alerts, `PushRulesScreen` in `lib/features.dart`, gateway
-  seam `PushRulesGateway`/`NativePushGateway` in `lib/push.dart`): master
+  (Settings → Alerts & permissions, `PermissionsAlertsScreen` in
+  `lib/features.dart`, gateway seam `PushRulesGateway`/`NativePushGateway` in
+  `lib/push.dart`): master
   switch (native start/stop), notification-access row with honest
   Granted/Needed state, and 15 per-category switches read from and written to
   native `CategoryPrefs` via a new `getCategories` channel method
@@ -327,8 +337,8 @@ Consequences for the app:
   Tests: `test/push_rules_test.dart` (5).
 - **Data screen redesigned for readability** (`lib/features.dart`
   `DataScreen`, tested in `test/data_screen_test.dart`): a hero card at the top
-  shows band name, live connection dot/state, "Last synced …" and the big
-  **Sync now** button together; the auto-sync toggle and interval pills
+  shows band name, live connection dot/state, "Last synced …" and sync itself
+  remains on Today / Band (no duplicate Data Sync); the auto-sync toggle and interval pills
   (Off/15 min/1 hour/4 hours) sit in one section; retention got its own section
   with pills and lost the redundant "Selected:" line; the misleading
   "Incremental cursor — / Pending changes —" rows are gone and their honesty
@@ -405,7 +415,8 @@ longer exposes it. The Track tab is now a read-only, band-derived page:
 the band's day records), "Heart rate" (latest live-or-recorded from the
 canonical `hrTimeline`, today's real min–max range with the real sample
 count, resting HR), "Sleep" (last band session with stage summary, links to
-the stage detail), plus the unchanged Explore shortcuts. Empty states are
+the stage detail), plus canonical shortcuts; artificial Explore was removed.
+Empty states are
 honest ("No band data yet — connect and sync from the Band tab"), and a
 footnote states there is no manual logging. Regressions:
 `test/track_screen_test.dart` (3 widget tests). Verified: analyze clean,
@@ -463,10 +474,11 @@ Regressions: `test/today_screen_test.dart` (2 widget tests).
   SEPARATE + flagged + unverified; **no recovered `ReadSleepDetailsReq` invented**.
 - **App-side sleep goal**: `AppStore.sleepGoalMinutes` + `setSleepGoalMinutes`
   (clamp 60..1440) + `AppPersistence.sleepGoalMinutes/saveSleepGoalMinutes`;
-  **Sleep screen `_SliderRow` UI** (60..1440, honest "not band-synced");
+  **Settings `SliderRow` UI** (60..1440, honest "not band-synced");
   **local, NOT band-synced; no recovered `TargetSettingReq` for sleep**.
-- **Nap**: manual only (`LogKind.sleep`, `_addNap`, clearly "not a band
-  reading"); **no recovered band-nap protocol ingested; nothing invented.**
+- **Nap**: current shipped Track shows band-recorded naps from verified bc-0x3E
+  where supplied; no manual nap logging; absent data renders honest empty
+  states; nothing is invented. Older manual-nap claims are historical.
 
 ### Device control no longer fake
 - `DeviceSettingsScreen`: every wired control sends a real frame; `main` wires
@@ -476,9 +488,19 @@ Regressions: `test/today_screen_test.dart` (2 widget tests).
   removed false "mirrors phone format". (`DeviceControlScreen` already real.)
 
 ### reminders / quiet hours not theater
-- `setReminders` sends inferred band sedentary + drink reminders (cmd 0x25/0x27,
-  hardware-unverified) + app effect; `quietHours` suppresses app haptics +
-  reminder sending; honest labels; no invented scheduling/notification plugin.
+- `setReminders`, `setSedentaryReminder`, `setDrinkReminder`,
+  `setSitIntervalMinutes` share persisted state; sedentary + drink + sit
+  interval + master compose effective inferred band reminders (cmd 0x25/0x27,
+  hardware-unverified); `quietHours` (shown as Quiet mode) suppresses app
+  haptics, toasts + reminder sending only; it does not disable band-side
+  schedules or incoming events; honest labels; no invented scheduling or
+  notification plugin. Fresh links reapply reminders + saved alarms + battery
+  saver + firmware gesture; stale alarm slots are cleared; reconnect
+  application is idempotent.
+- **Device management destinations:** one oversized device-control page was
+  split into real destinations (Reminders & alarms, Band controls, Power &
+  diagnostics) on the Band tab; no reminder/command logic was duplicated, and
+  the protocol builders stay in `device_features.dart`.
 
 ### Removed fake
 - `AppStore.addDemoWorkout` removed; hardcoded `Text('Krish')` removed;

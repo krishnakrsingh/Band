@@ -406,7 +406,16 @@ class AppPersistence {
   int get hrLow => readInt(_settings, 'hrLow', 50);
   int get hrHigh => readInt(_settings, 'hrHigh', 120);
   bool get reminders => readBool(_settings, 'reminders', true);
+  bool get sedentaryReminder => readBool(_settings, 'sedentaryReminder', true);
+  bool get drinkReminder => readBool(_settings, 'drinkReminder', true);
+  int get sitIntervalMinutes => readInt(_settings, 'sitIntervalMinutes', 60);
   bool get quietHours => readBool(_settings, 'quietHours', false);
+
+  /// Saved battery-saver intent (no band read-back; re-sent on connect).
+  bool get batterySaver => readBool(_settings, 'batterySaver', false);
+
+  /// Saved firmware gesture appType (TouchApp 0..10; default touchEventReport).
+  int get touchAppType => readInt(_settings, 'touchAppType', 9);
   bool get onboarded => readBool(_settings, 'onboarded', false);
 
   /// Persisted Gemini opt-in. `false` by default: nothing is sent until the
@@ -436,7 +445,19 @@ class AppPersistence {
   Future<void> saveHrLow(int value) => _saveSetting('hrLow', value);
   Future<void> saveHrHigh(int value) => _saveSetting('hrHigh', value);
   Future<void> saveReminders(bool value) => _saveSetting('reminders', value);
+  Future<void> saveSedentaryReminder(bool value) =>
+      _saveSetting('sedentaryReminder', value);
+  Future<void> saveDrinkReminder(bool value) =>
+      _saveSetting('drinkReminder', value);
+  Future<void> saveSitIntervalMinutes(int value) =>
+      _saveSetting('sitIntervalMinutes', value);
   Future<void> saveQuietHours(bool value) => _saveSetting('quietHours', value);
+
+  Future<void> saveBatterySaver(bool value) =>
+      _saveSetting('batterySaver', value);
+
+  Future<void> saveTouchAppType(int value) =>
+      _saveSetting('touchAppType', value);
   Future<void> saveOnboarded(bool value) => _saveSetting('onboarded', value);
   Future<void> saveAiOptedIn(bool value) => _saveSetting('aiOptedIn', value);
   Future<bool> saveApiKey(String value) async {
@@ -524,8 +545,8 @@ class AppPersistence {
     final snapshot = _health;
     if (snapshot == null) return 0;
     final now = DateTime.now();
-    final cutoff =
-        DateTime(now.year, now.month, now.day).subtract(Duration(days: retentionDays));
+    final cutoff = DateTime(now.year, now.month, now.day)
+        .subtract(Duration(days: retentionDays));
     final cutoffSec = cutoff.millisecondsSinceEpoch ~/ 1000;
     final oldDays = snapshot.days.where((d) => d.date.isBefore(cutoff)).length;
     final oldSleep = snapshot.sleep.where((s) => s.end.isBefore(cutoff)).length;
@@ -539,8 +560,12 @@ class AppPersistence {
       final dt = DateTime.tryParse(k);
       return dt != null && dt.isBefore(cutoff);
     }).length;
-    final removed =
-        oldDays + oldSleep + oldHrSamples + oldNaps + oldWorkouts + oldDayHrKeys;
+    final removed = oldDays +
+        oldSleep +
+        oldHrSamples +
+        oldNaps +
+        oldWorkouts +
+        oldDayHrKeys;
     if (removed == 0) return 0;
     snapshot.days =
         snapshot.days.where((d) => !d.date.isBefore(cutoff)).toList();
@@ -548,7 +573,8 @@ class AppPersistence {
         snapshot.sleep.where((s) => !s.end.isBefore(cutoff)).toList();
     snapshot.hrSamples =
         snapshot.hrSamples.where((s) => !s.time.isBefore(cutoff)).toList();
-    snapshot.naps = snapshot.naps.where((n) => !n.end.isBefore(cutoff)).toList();
+    snapshot.naps =
+        snapshot.naps.where((n) => !n.end.isBefore(cutoff)).toList();
     snapshot.workouts = snapshot.workouts
         .where((w) => w.startTimeUnix <= 0 || w.startTimeUnix >= cutoffSec)
         .toList();

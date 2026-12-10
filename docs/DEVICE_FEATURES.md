@@ -1,9 +1,12 @@
 # Device control — current state
 
 **Date:** 10 Dec 2026
-`lib/device_features.dart`, `lib/protocol.dart`, `lib/store.dart`.
-Pure frame builders + `DeviceControlScreen`; callers write frames over BLE.
-No transport inside frame-builder classes.
+`lib/device_features.dart`, `lib/device_settings.dart`, `lib/protocol.dart`,
+`lib/store.dart`.
+Pure frame builders (`DeviceControl`) plus the three device-management
+destinations in `device_settings.dart` (Reminders, Band controls, Power &
+diagnostics); callers write frames over BLE. No transport inside frame-builder
+classes.
 
 ## Frame honesty
 

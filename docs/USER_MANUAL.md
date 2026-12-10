@@ -14,15 +14,19 @@ Unknown readings show `—`; nothing is invented.
 - **Sleep** — last sleep; duration; stages; detail.
 - **Battery** — current level + charging; shown inline; no fabricated history.
 - **Highlights** — last-night sleep or recent steps.
-- **Connect / Disconnect**, **Sync**.
+- **Connected / Not connected** shortcut to **Band**; **Sync**.
+- **Connect / Disconnect** itself lives only on **Band**.
 - **Quick actions:** Insights; Reminders; Workout (Sport).
 
 ## Insights
-- **Heart rate / Steps / Sleep / SpO₂** with per-metric ranges.
-- Statistics: average / highest / lowest / total.
-- Honest no-data states.
-- **Vitals:** SpO₂; blood pressure; stress; HRV; HR; measure when supported;
-  source; last sync; recorded series.
+- **Heart rate / Steps / Sleep / SpO₂ / Blood pressure / Stress / HRV** pills,
+  gated by the band's capability bitmap (core HR / steps / sleep always;
+  optional metrics hidden until reported, and named in a footnote).
+- Per-metric ranges; statistics average / highest / lowest / total; honest
+  no-data states.
+- **Explore** opens the one shared metric detail page: current value + unit,
+  measurement time / source, trend chart, statistics, details, measure action
+  when the band supports it. **Sleep** opens its specialized sleep page instead.
 - **AI insights:** opt-in; key; generate; aggregated data only; report;
   recommendations; generated time; saved history; clear. No medical diagnosis.
 
@@ -30,61 +34,85 @@ Unknown readings show `—`; nothing is invented.
 - **Today from your band:** steps; distance; calories; active minutes.
 - **Heart rate:** latest; today's range; resting.
 - **Sleep:** last night; stages; naps.
-- **Sport**; **band workouts**; read-only band-derived history.
-- **Data:** export / import / retention (also reached from Settings recommended
-  target; currently under Track in shipped navigation).
+- **Workouts:** opens Sport (band workouts are listed there).
+- Read-only band-derived history; no manual logging.
 
 ## Band
 - Name; Connected / Not connected / Connecting; battery; charging; firmware;
-  last error; last band event; Connect / Disconnect; Sync; **Find band**.
+  Connect / Disconnect; Sync; **Find band**.
+- **Manage band:** Reminders & alarms; Band controls; Power & diagnostics.
 
 ## Sleep
-- Session picker; stage bar; light / deep / REM / awake; totals; efficiency;
-  derived sleep score; sleep goal; extra sleep details (unverified); honest
-  empty state.
+- Session picker; one stage bar; one set of light / deep / REM / awake + total;
+  efficiency; derived sleep score; extra sleep details (unverified); honest
+  empty state. Sleep goal is in Settings.
 
 ## Sport
-- Unique sport-type picker + search; start / stop; elapsed phone stopwatch;
-  band session status; band workouts; honest blank distance / calories / steps /
-  route.
+- Pick the sport first, then start / stop; the button disables while a start or
+  stop is in flight. Elapsed phone stopwatch; band session status; band
+  workouts; honest blank distance / calories / steps / route.
 
 ## Alarms
 - Add / edit / delete; time; repeat; enabled; up to 5 slots; writes when
   connected; saved on phone.
 
-## Reminders & Device control
-- **Reminders** master; alarms; sedentary reminder + interval; drink reminder;
-  **Quiet mode**; permissions.
+## Reminders & alarms
+- **Reminders** master; sedentary reminder + sit interval; drink reminder;
+  **Alarms** (up to 5 slots; add / edit / delete; time; repeat; enabled).
+- Settings are saved on the phone; re-sent when the band reconnects. Reminder
+  payloads are inferred / hardware-unverified: the app confirms the write was
+  sent, not that the band scheduled or buzzed.
+
+## Band controls
 - **Action button:** single / double / triple; Band default; Nothing; Camera
   app; Manual heart rate; Flashlight; Play / pause; Open app; Emergency call;
   tap window; live press status.
-- **Calls:** answer / reject from band; permission.
 - **Heart rate:** sampling interval; apply; band-reported interval.
-- **Firmware gesture** + apply.
-- **Find phone** test; find band.
-- **Power:** battery saver; reboot; close Bluetooth; factory reset; confirm
-  factory reset.
-- **Clock:** band time set automatically on connect.
-- **Power-off** not offered; no verified opcode.
+- **Firmware gesture** + apply; saved on phone, re-sent on connect; no read-back.
+- **Band call button:** answer / reject permission status.
 
-## Alerts
-- Buzz the band for alerts; notification access; calls; SMS; send SMS where
-  granted; per-category push rules; call & SMS access; grant location etc.
-- Only category byte reaches band. Notification text stays on phone.
-- SMS quick reply sends SMS you type, if permission granted.
+## Power & diagnostics
+- **Power:** battery saver (saved intent, re-sent on connect; no band read-back).
+- **Phone alerts:** find-phone test. **Find band** is on the Band tab.
+- **Diagnostics:** band; firmware; connection; charge; last error; last band
+  event.
+- **Band actions:** reboot; close Bluetooth.
+- **Danger zone:** factory reset (red, confirmed). **Power-off** is not offered;
+  no verified opcode.
+- **Clock:** band time is set automatically on connect.
 
-## Data
-- Sync status; auto-sync; sync every off / 15 min / 1h / 4h.
+## Permissions & Alerts
+- The ONE permissions destination: what we ask for; explicit grant buttons
+  (Bluetooth; call & SMS; notification access).
+- **Phone notifications:** buzz the band for alerts; notification access;
+  one switch per category.
+- **Calls & SMS** grant status; **Privacy** (notification content stays on the
+  phone, AI is opt-in, rules are local); **Advanced Android access** (system
+  settings pages, distinct from runtime permissions); **Band call button**
+  status.
+- Only the category byte reaches the band. Notification text stays on the phone.
+- SMS quick reply is not offered in this build; incoming SMS text is not read.
+- Onboarding shows the same explainers and grant actions inline.
+
+## Data management
+- Reached from **Settings → Data & privacy**.
+- Sync status on Today / Band; auto-sync; sync every off / 15 min / 1h / 4h.
 - **Copy JSON**; **Copy CSV**; **Import JSON**; confirm replace-all;
   invalid records skipped; retention Forever / 1 year / 90 days; confirm
-  shortening; clear local data + band binding + AI key + consent (under
-  Settings Privacy); AI key + history under AI.
+  shortening; AI key + history under AI. Copying shows one in-page confirmation
+  (no file is written).
+- Delete all phone data (health data, settings, AI key + consent, band binding)
+  is under Settings → Data & privacy.
 
 ## Settings
-- Daily step goal; auto sync; heart-rate alerts + low / high; phone haptics;
-  reminders; quiet mode; notifications; permissions; band control; band
-  alerts; AI; privacy; replay setup; delete all phone data; version; firmware;
-  search settings + no-results.
+- **Band:** daily step goal; sleep goal; heart-rate alerts + thresholds; phone
+  haptics.
+- **Notifications:** reminders; quiet mode.
+- **Data & privacy:** data management; notification privacy; replay setup;
+  delete all phone data.
+- **Alerts & permissions:** the canonical permissions destination.
+- **AI:** AI insights. **About:** version; firmware.
+- Search filters individual rows and shows a no-results message.
 - Band-side vs phone-side effects are labelled; hardware-unverified controls
   say so.
 

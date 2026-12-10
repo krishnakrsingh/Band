@@ -109,7 +109,7 @@ class AiUnavailable extends AiResult {
         AiFailureReason.permissionDenied =>
           'AI unavailable — check API key',
         AiFailureReason.modelNotFound =>
-          'AI unavailable — model not found. Try another Gemini 3 model.',
+          'AI unavailable — model not found. Try another Gemini model.',
         AiFailureReason.rateLimited =>
           'AI unavailable — too many requests. Try again later.',
         AiFailureReason.serverError =>
@@ -227,7 +227,7 @@ class AiCancelToken {
   }
 }
 
-/// Opt-in Gemini 3 health-insight client.
+/// Opt-in Gemini health-insight client.
 ///
 /// Privacy: only the aggregated [summary] string passed to [analyze] leaves the
 /// device. No raw BLE samples, device identifiers or profile data are read or

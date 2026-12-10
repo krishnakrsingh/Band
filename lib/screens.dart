@@ -7,31 +7,12 @@ import 'app_info.dart';
 import 'ble.dart';
 import 'data_features.dart';
 import 'device_features.dart';
-import 'features.dart';
+import 'formatting.dart';
+import 'metric_detail.dart';
 import 'models.dart';
 import 'store.dart';
 import 'theme.dart';
 import 'ui.dart';
-
-const String _kNoData = '—';
-String _num(num v) => v > 0 ? '${v.round()}' : _kNoData;
-
-String _dayLetter(DateTime d) {
-  const letters = <String>['M', 'T', 'W', 'T', 'F', 'S', 'S'];
-  return letters[d.weekday - 1];
-}
-
-String _shortDate(DateTime d) => '${d.month}/${d.day}';
-
-String _relative(DateTime? t) {
-  if (t == null) return 'Never synced';
-  final mins = DateTime.now().difference(t).inMinutes;
-  if (mins < 1) return 'Synced just now';
-  if (mins < 60) return 'Synced $mins min ago';
-  final hrs = mins ~/ 60;
-  if (hrs < 24) return 'Synced $hrs h ago';
-  return 'Synced ${hrs ~/ 24} d ago';
-}
 
 // ---------------------------------------------------------------------------
 // Today
@@ -45,6 +26,7 @@ class TodayScreen extends StatelessWidget {
     required this.onReminders,
     required this.onWorkout,
     required this.onMetric,
+    this.onOpenBand,
   });
 
   final AppStore store;
@@ -52,6 +34,7 @@ class TodayScreen extends StatelessWidget {
   final VoidCallback onReminders;
   final VoidCallback onWorkout;
   final ValueChanged<String> onMetric;
+  final VoidCallback? onOpenBand;
 
   @override
   Widget build(BuildContext context) {
@@ -94,56 +77,84 @@ class TodayScreen extends StatelessWidget {
                 ? '$steps steps recorded today$stepDelta.'
                 : 'No readings recorded yet.';
 
+    final bandName = v.deviceName.isEmpty || v.deviceName == 'Unknown band'
+        ? 'Band'
+        : v.deviceName;
+    final status = store.connecting
+        ? 'Connecting…'
+        : store.connected
+            ? '$bandName connected'
+            : 'Band not connected';
+
     return IosPage(
       title: 'Today',
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          CupertinoButton(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            minimumSize: const Size(44, 44),
-            onPressed: () =>
-                store.connected ? store.disconnect() : store.connect(),
-            child: Text(
-              store.connecting
-                  ? 'Connecting'
-                  : store.connected
-                      ? 'Disconnect'
-                      : 'Connect',
-              style: IosType.body.copyWith(
-                color: store.connected
-                    ? IosColor.label(context)
-                    : IosColor.secondary(context),
-              ),
-            ),
-          ),
-          CupertinoButton(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            minimumSize: const Size(44, 44),
-            onPressed: store.connected
-                ? () => store.sync()
-                : () => store.showMessage('Connect the band before syncing'),
-            child: Text(store.syncing ? 'Syncing' : 'Sync',
-                style: IosType.body.copyWith(
-                  color: store.connected
-                      ? IosColor.label(context)
-                      : IosColor.secondary(context),
-                )),
-          ),
-        ],
+      // Only Sync lives in the nav bar. The connection status is a tappable
+      // strip below the date: at large Dynamic Type a text button + Sync in
+      // the trailing slot cannot both fit.
+      trailing: SyncButton(
+        connected: store.connected,
+        syncing: store.syncing,
+        onSync: store.sync,
+        onBlocked: () => store.showMessage('Connect the band before syncing'),
       ),
       slivers: <Widget>[
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(
                 IosSpace.md, IosSpace.xs, IosSpace.md, IosSpace.md),
-            child: Text(
-              DateTime.now()
-                  .toIso8601String()
-                  .substring(0, 10)
-                  .replaceAll('-', ' / '),
-              style:
-                  IosType.footnote.copyWith(color: IosColor.secondary(context)),
+            child: Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    friendlyDate(DateTime.now()),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: IosType.footnote
+                        .copyWith(color: IosColor.secondary(context)),
+                  ),
+                ),
+                const SizedBox(width: IosSpace.xs),
+                Flexible(
+                  child: CupertinoButton(
+                    padding: EdgeInsets.zero,
+                    minimumSize: const Size(44, 44),
+                    onPressed: onOpenBand,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            color: store.connected
+                                ? IosColor.green
+                                : store.connecting
+                                    ? IosColor.orange
+                                    : IosColor.gray,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            status,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: IosType.footnote.copyWith(
+                              color: store.connected
+                                  ? IosColor.green
+                                  : IosColor.secondary(context),
+                            ),
+                          ),
+                        ),
+                        Icon(CupertinoIcons.chevron_right,
+                            size: IosIcon.status,
+                            color: IosIcon.muted(context)),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -161,10 +172,9 @@ class TodayScreen extends StatelessWidget {
                         child: MetricCard(
                           icon: CupertinoIcons.heart_fill,
                           label: 'Heart rate',
-                          value: _num(hrValue),
+                          value: numOrDash(hrValue),
                           unit: hrUnit,
                           color: IosColor.red,
-                          wash: IosColor.redWash(context),
                           spark: hrTimeline
                               .skip(hrTimeline.length > 16
                                   ? hrTimeline.length - 16
@@ -179,10 +189,9 @@ class TodayScreen extends StatelessWidget {
                         child: MetricCard(
                           icon: CupertinoIcons.speedometer,
                           label: 'Steps',
-                          value: _num(steps),
+                          value: numOrDash(steps),
                           unit: 'of ${store.stepGoal} goal',
                           color: IosColor.blue,
-                          wash: IosColor.blueWash(context),
                           spark: recent.map((d) => d.steps.toDouble()).toList(),
                           onTap: () => onMetric('Steps'),
                         ),
@@ -197,11 +206,10 @@ class TodayScreen extends StatelessWidget {
                           icon: CupertinoIcons.moon_fill,
                           label: 'Sleep',
                           value: lastSleep == null
-                              ? _kNoData
+                              ? kNoData
                               : '${lastSleep.totalMinutes ~/ 60}h ${lastSleep.totalMinutes % 60}m',
                           unit: 'last night',
                           color: IosColor.indigo,
-                          wash: IosColor.indigoWash(context),
                           onTap: () => onMetric('Sleep'),
                         ),
                       ),
@@ -210,10 +218,9 @@ class TodayScreen extends StatelessWidget {
                         child: MetricCard(
                           icon: CupertinoIcons.battery_100,
                           label: 'Battery',
-                          value: _num(v.battery),
+                          value: numOrDash(v.battery),
                           unit: v.charging ? 'charging' : 'band charge',
                           color: IosColor.green,
-                          wash: IosColor.greenWash(context),
                         ),
                       ),
                     ],
@@ -255,7 +262,7 @@ class TodayScreen extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.spaceAround,
                       children: recent
                           .map((d) => Text(
-                                _dayLetter(d.date),
+                                dayInitial(d.date),
                                 style: IosType.caption.copyWith(
                                     color: IosColor.secondary(context)),
                               ))
@@ -300,7 +307,7 @@ class TodayScreen extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: IosSpace.md),
             child: Text(
-              _relative(v.lastSyncAt),
+              relativeSynced(v.lastSyncAt),
               style:
                   IosType.footnote.copyWith(color: IosColor.tertiary(context)),
               textAlign: TextAlign.center,
@@ -323,6 +330,7 @@ class InsightsScreen extends StatefulWidget {
     required this.aiConfig,
     required this.reportStore,
     this.onAiInsights,
+    this.onMetric,
   });
   final AppStore store;
   final AiConfig aiConfig;
@@ -331,163 +339,78 @@ class InsightsScreen extends StatefulWidget {
   /// Single AI destination (Settings → Advanced / Insights share one screen).
   final VoidCallback? onAiInsights;
 
+  /// Opens the shared metric detail page for the selected metric id.
+  final ValueChanged<String>? onMetric;
+
   @override
   State<InsightsScreen> createState() => _InsightsScreenState();
 }
 
 class _InsightsScreenState extends State<InsightsScreen> {
-  int _metric = 1;
+  int _metric = 0;
   int _range = 1;
 
   void _openAiReport(BuildContext context) => widget.onAiInsights?.call();
 
-  static const List<String> _metrics = <String>[
-    'Heart rate',
-    'Steps',
-    'Sleep',
-    'SpO₂'
-  ];
-
-  /// Range labels per metric. They say what the range really covers: hours
-  /// for the sample series (heart rate, SpO₂), days/nights for the daily
-  /// lists. No more ambiguous "D / W / M".
-  List<String> get _rangeLabels => switch (_metric) {
-        0 => const <String>['3h', '12h', '24h'],
-        1 => const <String>['7d', '30d', '90d'],
-        2 => const <String>['7n', '30n', '90n'],
-        _ => const <String>['6h', '12h', '24h'],
-      };
-
-  /// The selected series plus the real per-point timestamps when the metric
-  /// has them (heart rate). Null times = the metric has no per-point clock.
-  ({List<double> values, List<DateTime>? times}) _series(Vitals v) {
-    switch (_metric) {
-      case 0:
-        final timeline = v.hrTimeline;
-        if (timeline.isEmpty) {
-          // Older cache without timestamps: keep the most recent samples and
-          // do NOT invent a clock.
-          final limit = _range == 0 ? 36 : (_range == 1 ? 144 : 288);
-          final history = v.hrHistory;
-          final cut = history.length > limit
-              ? history.sublist(history.length - limit)
-              : history;
-          return (
-            values: cut.map((e) => e.toDouble()).toList(),
-            times: null,
-          );
-        }
-        // Real time window over the real timeline (the band's own interval).
-        final minutes = _range == 0 ? 180 : (_range == 1 ? 720 : 1440);
-        final cutoff = DateTime.now().subtract(Duration(minutes: minutes));
-        final windowed = timeline.where((s) => s.time.isAfter(cutoff)).toList();
-        // If the band logged nothing inside the window, show its newest
-        // samples with their real times rather than an empty chart.
-        final shown = windowed.isNotEmpty
-            ? windowed
-            : timeline.sublist(timeline.length > 12 ? timeline.length - 12 : 0);
-        return (
-          values: shown.map((s) => s.value.toDouble()).toList(),
-          times: shown.map((s) => s.time).toList(),
-        );
-      case 1:
-        final limit = _range == 0 ? 7 : (_range == 1 ? 30 : 90);
-        final days = v.days.length > limit
-            ? v.days.sublist(v.days.length - limit)
-            : v.days;
-        return (
-          values: days.map((d) => d.steps.toDouble()).toList(),
-          times: null,
-        );
-      case 2:
-        final limit = _range == 0 ? 7 : (_range == 1 ? 30 : 90);
-        final nights = v.sleep.length > limit
-            ? v.sleep.sublist(v.sleep.length - limit)
-            : v.sleep;
-        return (
-          values: nights.map((s) => s.totalMinutes.toDouble()).toList(),
-          times: null,
-        );
-      default:
-        final limit = _range == 0 ? 6 : (_range == 1 ? 12 : 24);
-        final series = v.spo2Series;
-        final cut = series.length > limit
-            ? series.sublist(series.length - limit)
-            : series;
-        return (
-          values: cut.map((e) => e.toDouble()).toList(),
-          times: null,
-        );
-    }
-  }
-
-  Color get _color => <Color>[
-        IosColor.red,
-        IosColor.blue,
-        IosColor.indigo,
-        IosColor.teal
-      ][_metric];
+  /// Metrics the band actually supports, in registry order. Capability-gated
+  /// ones appear only when the band's bitmap confirms them; the rest are
+  /// named in the hidden footnote instead of showing a permanent "no data".
+  List<MetricDefinition> get _visible => supportedMetrics(widget.store);
 
   @override
   Widget build(BuildContext context) {
-    final series = _series(widget.store.vitals);
+    final visible = _visible;
+    if (_metric >= visible.length) _metric = 0;
+    final def = visible[_metric];
+    final series = metricSeries(def.id, widget.store.vitals, _range);
     final values = series.values;
-    final avg =
-        values.isEmpty ? 0 : values.reduce((a, b) => a + b) / values.length;
-    final hi = values.isEmpty ? 0 : values.reduce(math.max);
-    final lo = values.isEmpty ? 0 : values.reduce(math.min);
-    final total = values.fold<double>(0, (a, b) => a + b);
+    final stats = metricStats(def.id, values);
+    // The hero is the current/latest value (honest dash when absent); the
+    // average and other aggregates live in the Statistics section below.
+    final latest = metricValue(def.id, widget.store.vitals, widget.store);
 
-    String fmt(num x) {
-      if (values.isEmpty) return _kNoData;
-      if (_metric == 2) return '${x.round() ~/ 60}h ${x.round() % 60}m';
-      return x.round().toString();
-    }
+    final hidden = <String>[
+      for (final d in kMetricDefinitions)
+        if (!visible.contains(d)) d.title,
+    ];
 
     return IosPage(
       title: 'Insights',
-      trailing: CupertinoButton(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        minimumSize: const Size(44, 44),
-        onPressed: widget.store.connected
-            ? () => widget.store.sync()
-            : () => widget.store.showMessage('Connect the band before syncing'),
-        child: Text(widget.store.syncing ? 'Syncing' : 'Sync',
-            style: IosType.body.copyWith(
-              color: widget.store.connected
-                  ? IosColor.label(context)
-                  : IosColor.secondary(context),
-            )),
+      trailing: SyncButton(
+        connected: widget.store.connected,
+        syncing: widget.store.syncing,
+        onSync: widget.store.sync,
+        onBlocked: () =>
+            widget.store.showMessage('Connect the band before syncing'),
       ),
       slivers: <Widget>[
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(
                 IosSpace.md, IosSpace.xs, IosSpace.md, IosSpace.md),
-            child: CupertinoSegmentedControl<int>(
-              selectedColor: CupertinoColors.black,
-              unselectedColor: CupertinoColors.white,
-              borderColor: CupertinoColors.transparent,
-              pressedColor: CupertinoColors.systemGrey5,
-              groupValue: _metric,
-              onValueChanged: (v) => setState(() => _metric = v),
-              children: <int, Widget>{
-                0: const Padding(
-                    padding: EdgeInsets.symmetric(vertical: IosSpace.xs),
-                    child: Text('Heart')),
-                1: const Padding(
-                    padding: EdgeInsets.symmetric(vertical: IosSpace.xs),
-                    child: Text('Steps')),
-                2: const Padding(
-                    padding: EdgeInsets.symmetric(vertical: IosSpace.xs),
-                    child: Text('Sleep')),
-                3: const Padding(
-                    padding: EdgeInsets.symmetric(vertical: IosSpace.xs),
-                    child: Text('SpO₂')),
-              },
+            child: PillSelector(
+              labels: visible.map((d) => d.pill).toList(),
+              selected: _metric,
+              onChanged: (v) => setState(() {
+                _metric = v;
+                _range = 1;
+              }),
             ),
           ),
         ),
+        if (hidden.isNotEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                  horizontal: IosSpace.md, vertical: IosSpace.xs),
+              child: Text(
+                'Hidden until the band reports support: ${hidden.join(', ')}. '
+                'The capability bitmap the band sends decides what is shown.',
+                style: IosType.caption
+                    .copyWith(color: IosColor.tertiary(context), height: 1.45),
+              ),
+            ),
+          ),
         SliverToBoxAdapter(
           child: IosSection(
             child: Padding(
@@ -506,53 +429,55 @@ class _InsightsScreenState extends State<InsightsScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: <Widget>[
-                            Text(_metrics[_metric],
+                            Text(def.title,
                                 style: IosType.footnote.copyWith(
                                     color: IosColor.secondary(context))),
                             const SizedBox(height: 4),
-                            Text(fmt(avg),
-                                style: (fmt(avg) == _kNoData
+                            Text(latest.text,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: (latest.text == kNoData
                                         ? IosType.title3
                                         : IosType.metric)
                                     .copyWith(
-                                        color: fmt(avg) == _kNoData
+                                        color: latest.text == kNoData
                                             ? IosColor.tertiary(context)
                                             : IosColor.label(context))),
-                            Text('average',
+                            Text(latest.unitLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: IosType.caption.copyWith(
                                     color: IosColor.secondary(context))),
+                            Text(relativeAgo(widget.store.vitals.lastSyncAt),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: IosType.caption.copyWith(
+                                    color: IosColor.tertiary(context))),
                           ],
                         ),
                       ),
                       const SizedBox(width: IosSpace.sm),
-                      CupertinoSegmentedControl<int>(
-                        selectedColor: CupertinoColors.black,
-                        unselectedColor: CupertinoColors.white,
-                        borderColor: CupertinoColors.transparent,
-                        pressedColor: CupertinoColors.systemGrey5,
-                        groupValue: _range,
-                        onValueChanged: (v) => setState(() => _range = v),
-                        children: <int, Widget>{
-                          for (var i = 0; i < _rangeLabels.length; i++)
-                            i: Padding(
-                                padding: EdgeInsets.symmetric(
-                                    horizontal: IosSpace.xs, vertical: 5),
-                                child: Text(_rangeLabels[i])),
-                        },
+                      Flexible(
+                        child: PillSelector(
+                          labels: metricRangeLabels(def.id),
+                          selected: _range.clamp(
+                              0, metricRangeLabels(def.id).length - 1),
+                          onChanged: (v) => setState(() => _range = v),
+                        ),
                       ),
                     ],
                   ),
                   const SizedBox(height: IosSpace.lg),
                   BarChart(
                     values: values,
-                    color: _color,
-                    labels: const <String>['Older', 'Recent'],
+                    color: def.color,
+                    labels: series.labels,
                     // Heart rate: real per-sample time and an absolute bpm
                     // scale (0..220) so a flat series is not shrunk.
                     times: series.times,
-                    showValueTime: _metric == 0,
-                    fixedMin: _metric == 0 ? 0 : null,
-                    fixedMax: _metric == 0 ? 220 : null,
+                    showValueTime: def.id == 'heartRate',
+                    fixedMin: def.id == 'heartRate' ? 0 : null,
+                    fixedMax: def.id == 'heartRate' ? 220 : null,
                   ),
                 ],
               ),
@@ -562,60 +487,43 @@ class _InsightsScreenState extends State<InsightsScreen> {
         SliverToBoxAdapter(
           child: IosSection(
             title: 'Statistics',
-            children: values.isEmpty
-                ? <Widget>[
-                    const IosRow(
+            children: stats.isEmpty
+                ? const <Widget>[
+                    IosRow(
                       title: 'No data yet',
                       subtitle: 'Sync your band to see statistics',
                       isLast: true,
                     ),
                   ]
                 : <Widget>[
-                    IosRow(title: 'Average', value: fmt(avg)),
-                    IosRow(title: 'Highest', value: fmt(hi)),
-                    IosRow(title: 'Lowest', value: fmt(lo)),
-                    IosRow(
-                        title: _metric == 2 ? 'Total time' : 'Total',
-                        value: fmt(total),
-                        isLast: true),
+                    for (var i = 0; i < stats.length; i++)
+                      IosRow(
+                        title: stats[i].label,
+                        value: stats[i].value,
+                        subtitle: stats[i].subtitle,
+                        isLast: i == stats.length - 1,
+                      ),
                   ],
           ),
         ),
         SliverToBoxAdapter(
           child: IosSection(
-            title: 'Insight',
-            child: Padding(
-              padding: const EdgeInsets.all(IosSpace.md),
-              child: Row(
-                children: <Widget>[
-                  const Icon(CupertinoIcons.lightbulb,
-                      size: 20, color: IosColor.orange),
-                  const SizedBox(width: IosSpace.sm),
-                  Expanded(
-                    child: Text(
-                      values.isEmpty
-                          ? 'No ${_metrics[_metric].toLowerCase()} records yet. '
-                              'Sync your band to see a trend.'
-                          : 'Your ${_metrics[_metric].toLowerCase()} reading is based on '
-                              '${values.length} record${values.length == 1 ? '' : 's'}. '
-                              'More data gives a clearer trend.',
-                      style: IosType.subhead.copyWith(
-                          color: IosColor.secondary(context), height: 1.35),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: IosSection(
-            title: 'Intelligence',
+            title: 'Explore',
             children: <Widget>[
+              IosRow(
+                icon: def.icon,
+                title: 'Open ${def.title.toLowerCase()} detail',
+                subtitle: def.specialized
+                    ? 'Full sleep session, stages and naps'
+                    : 'Full trend, statistics and measurement',
+                showChevron: true,
+                onTap: () => widget.onMetric?.call(def.id),
+              ),
               IosRow(
                 icon: CupertinoIcons.sparkles,
                 title: 'AI insights',
-                subtitle: 'Opt-in — Gemini 3 — aggregated data only',
+                subtitle:
+                    'Opt-in — ${widget.aiConfig.model} — aggregated data only',
                 showChevron: true,
                 isLast: true,
                 onTap: () => _openAiReport(context),
@@ -637,15 +545,8 @@ class TrackScreen extends StatelessWidget {
   final AppStore store;
   final ValueChanged<String>? onFeature;
 
-  static String _durLabel(int minutes) {
-    if (minutes <= 0) return '0m';
-    final h = minutes ~/ 60;
-    final m = minutes % 60;
-    return h > 0 ? '${h}h ${m}m' : '${m}m';
-  }
-
-  /// Nap rows from the band's lunch-sleep protocol (bc 0x3E), most recent
-  /// first, capped at 3. Real band data only — empty list renders nothing.
+  /// Nap rows from the band's lunch-sleep protocol, most recent first, capped
+  /// at 3. Real band data only — empty list renders nothing.
   static List<Widget> _napRows(List<NapSession> naps) {
     if (naps.isEmpty) return const <Widget>[];
     final sorted = (List<NapSession>.of(naps)
@@ -653,8 +554,6 @@ class TrackScreen extends StatelessWidget {
         .take(3)
         .toList();
     final out = <Widget>[];
-    String hm(DateTime t) =>
-        '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
     for (var i = 0; i < sorted.length; i++) {
       final n = sorted[i];
       final today = DateTime.now();
@@ -663,11 +562,10 @@ class TrackScreen extends StatelessWidget {
           n.start.day == today.day;
       out.add(IosRow(
         icon: CupertinoIcons.moon_stars_fill,
-        iconColor: IosColor.indigo,
         title: 'Nap · ${isToday ? 'today' : 'day ${n.dayIndex}'} '
-            '${hm(n.start)}–${hm(n.end)}',
+            '${hm(n.start.hour, n.start.minute)}–${hm(n.end.hour, n.end.minute)}',
         subtitle: 'Reported by the band',
-        value: _durLabel(n.totalMinutes),
+        value: shortMinutesLabel(n.totalMinutes),
         isLast: false,
       ));
     }
@@ -677,7 +575,6 @@ class TrackScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final v = store.vitals;
-    final monochrome = IosColor.label(context);
     final today = v.days.isEmpty ? null : v.days.last;
     final steps = v.steps > 0 ? v.steps : (today?.steps ?? 0);
     final distanceKm = today?.distanceKm ?? 0;
@@ -717,34 +614,29 @@ class TrackScreen extends StatelessWidget {
                 : <Widget>[
                     IosRow(
                       icon: CupertinoIcons.speedometer,
-                      iconColor: monochrome,
                       title: 'Steps',
                       subtitle: 'Reported by the band',
-                      value: steps > 0 ? '$steps' : _kNoData,
+                      value: steps > 0 ? '$steps' : kNoData,
                     ),
                     IosRow(
                       icon: CupertinoIcons.location,
-                      iconColor: monochrome,
                       title: 'Distance',
                       subtitle: 'Reported by the band',
                       value: distanceKm > 0
                           ? '${distanceKm.toStringAsFixed(2)} km'
-                          : _kNoData,
+                          : kNoData,
                     ),
                     IosRow(
                       icon: CupertinoIcons.flame_fill,
-                      iconColor: monochrome,
                       title: 'Calories',
                       subtitle: 'Reported by the band',
-                      value: calories > 0 ? '$calories kcal' : _kNoData,
+                      value: calories > 0 ? '$calories kcal' : kNoData,
                     ),
                     IosRow(
                       icon: CupertinoIcons.stopwatch,
-                      iconColor: monochrome,
                       title: 'Active minutes',
                       subtitle: 'Reported by the band',
-                      value:
-                          activeMinutes > 0 ? '$activeMinutes min' : _kNoData,
+                      value: activeMinutes > 0 ? '$activeMinutes min' : kNoData,
                       isLast: true,
                     ),
                   ],
@@ -756,31 +648,28 @@ class TrackScreen extends StatelessWidget {
             children: <Widget>[
               IosRow(
                 icon: CupertinoIcons.heart_fill,
-                iconColor: IosColor.red,
                 title: 'Latest',
                 subtitle: live != null
                     ? 'bpm · live now'
                     : (latestHr != null
                         ? 'bpm · latest recorded'
                         : 'No readings yet'),
-                value: _num(latestHr?.value ?? 0),
+                value: numOrDash(latestHr?.value ?? 0),
               ),
               IosRow(
                 icon: CupertinoIcons.waveform,
-                iconColor: monochrome,
                 title: "Today's range",
                 subtitle: hrToday.isEmpty
                     ? 'No samples today'
                     : '${hrToday.length} samples from the band',
-                value: hrToday.isEmpty ? _kNoData : '$hrMin–$hrMax bpm',
+                value: hrToday.isEmpty ? kNoData : '$hrMin–$hrMax bpm',
               ),
               IosRow(
                 icon: CupertinoIcons.moon_fill,
-                iconColor: IosColor.indigo,
                 title: 'Resting heart rate',
                 subtitle:
                     v.restingHr > 0 ? 'This morning' : 'No reading recorded',
-                value: _num(v.restingHr),
+                value: numOrDash(v.restingHr),
                 isLast: true,
               ),
             ],
@@ -798,10 +687,9 @@ class TrackScreen extends StatelessWidget {
                     )
                   : IosRow(
                       icon: CupertinoIcons.moon_fill,
-                      iconColor: IosColor.indigo,
                       title: 'Last night',
                       subtitle:
-                          'Deep ${_durLabel(sleep.deepMinutes)} · Light ${_durLabel(sleep.lightMinutes)} · REM ${_durLabel(sleep.remMinutes)}',
+                          'Deep ${shortMinutesLabel(sleep.deepMinutes)} · Light ${shortMinutesLabel(sleep.lightMinutes)} · REM ${shortMinutesLabel(sleep.remMinutes)}',
                       value: sleep.durationLabel,
                       showChevron: true,
                       onTap: () => onFeature?.call('sleep'),
@@ -828,45 +716,19 @@ class TrackScreen extends StatelessWidget {
         ),
         SliverToBoxAdapter(
           child: IosSection(
-            title: 'Explore',
+            title: 'Workouts',
             children: <Widget>[
-              if (sleep == null)
-                IosRow(
-                    icon: CupertinoIcons.moon_fill,
-                    iconColor: monochrome,
-                    title: 'Sleep detail',
-                    subtitle: 'Stages, timeline, awake and totals',
-                    showChevron: true,
-                    onTap: () => onFeature?.call('sleep')),
               IosRow(
-                  icon: CupertinoIcons.stopwatch,
-                  iconColor: monochrome,
-                  title: 'Sport',
-                  subtitle: '167 sport modes',
-                  showChevron: true,
-                  onTap: () => onFeature?.call('sport')),
-              IosRow(
-                  icon: CupertinoIcons.alarm,
-                  iconColor: monochrome,
-                  title: 'Alarms',
-                  subtitle: 'Silent band alarms',
-                  showChevron: true,
-                  onTap: () => onFeature?.call('alarms')),
-              IosRow(
-                  icon: CupertinoIcons.waveform,
-                  iconColor: monochrome,
-                  title: 'All vitals',
-                  subtitle: 'SpO₂, BP, stress, HRV',
-                  showChevron: true,
-                  onTap: () => onFeature?.call('vitals')),
-              IosRow(
-                  icon: CupertinoIcons.arrow_right_arrow_left,
-                  iconColor: monochrome,
-                  title: 'Data',
-                  subtitle: 'Export, import, retention',
-                  showChevron: true,
-                  isLast: true,
-                  onTap: () => onFeature?.call('data')),
+                icon: CupertinoIcons.flame_fill,
+                title: 'Sport sessions',
+                subtitle: v.workouts.isEmpty
+                    ? 'Record a session or sync workouts from the band'
+                    : '${v.workouts.length} session${v.workouts.length == 1 ? '' : 's'} from the band',
+                value: 'Open',
+                showChevron: true,
+                isLast: true,
+                onTap: () => onFeature?.call('sport'),
+              ),
             ],
           ),
         ),
@@ -874,8 +736,7 @@ class TrackScreen extends StatelessWidget {
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: IosSpace.md),
             child: Text(
-              'Everything on this page comes from the band. There is no manual '
-              'logging — nothing here is typed in or estimated by hand.',
+              'Everything here comes from your band. There is no manual logging.',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontFamily: kFont,
@@ -896,8 +757,12 @@ class TrackScreen extends StatelessWidget {
 // ---------------------------------------------------------------------------
 
 class BandScreen extends StatelessWidget {
-  const BandScreen({super.key, required this.store});
+  const BandScreen({super.key, required this.store, this.onFeature});
   final AppStore store;
+
+  /// Physical-device management lives here: reminders, band controls and
+  /// power/diagnostics are pushed from these rows.
+  final ValueChanged<String>? onFeature;
 
   @override
   Widget build(BuildContext context) {
@@ -911,18 +776,11 @@ class BandScreen extends StatelessWidget {
 
     return IosPage(
       title: 'Band',
-      trailing: CupertinoButton(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        minimumSize: const Size(44, 44),
-        onPressed: store.connected
-            ? () => store.sync()
-            : () => store.showMessage('Connect the band before syncing'),
-        child: Text(store.syncing ? 'Syncing' : 'Sync',
-            style: IosType.body.copyWith(
-              color: store.connected
-                  ? IosColor.label(context)
-                  : IosColor.secondary(context),
-            )),
+      trailing: SyncButton(
+        connected: store.connected,
+        syncing: store.syncing,
+        onSync: store.sync,
+        onBlocked: () => store.showMessage('Connect the band before syncing'),
       ),
       slivers: <Widget>[
         SliverToBoxAdapter(
@@ -934,14 +792,16 @@ class BandScreen extends StatelessWidget {
                 children: <Widget>[
                   Row(
                     children: <Widget>[
-                      const Icon(CupertinoIcons.gauge,
-                          size: 26, color: CupertinoColors.black),
+                      Icon(CupertinoIcons.gauge,
+                          size: IosIcon.empty, color: IosIcon.primary(context)),
                       const SizedBox(width: IosSpace.sm),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: <Widget>[
                             Text(v.deviceName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: IosType.title3
                                     .copyWith(color: IosColor.label(context))),
                             const SizedBox(height: 3),
@@ -955,9 +815,13 @@ class BandScreen extends StatelessWidget {
                                       borderRadius: BorderRadius.circular(3)),
                                 ),
                                 const SizedBox(width: 6),
-                                Text(status,
-                                    style: IosType.footnote.copyWith(
-                                        color: IosColor.secondary(context))),
+                                Flexible(
+                                  child: Text(status,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: IosType.footnote.copyWith(
+                                          color: IosColor.secondary(context))),
+                                ),
                               ],
                             ),
                           ],
@@ -977,16 +841,25 @@ class BandScreen extends StatelessWidget {
                         .copyWith(color: IosColor.secondary(context)),
                   ),
                   const SizedBox(height: IosSpace.md),
-                  IosButton(
+                  ConnectToggle(
+                    connected: store.connected,
+                    connecting: store.connecting,
+                    onToggle: store.toggleConnection,
                     expanded: true,
-                    label: store.connecting
-                        ? 'Connecting…'
-                        : store.connected
-                            ? 'Disconnect'
-                            : 'Connect band',
-                    onPressed: () =>
-                        store.connected ? store.disconnect() : store.connect(),
                   ),
+                  // A failure is actionable right where it happened: the
+                  // message plus the time, above the same Connect button.
+                  if (!store.connected && store.lastError != null) ...<Widget>[
+                    const SizedBox(height: IosSpace.sm),
+                    Text(
+                      store.lastErrorAt == null
+                          ? store.lastError!
+                          : '${store.lastError!} · ${relativeSynced(store.lastErrorAt)}',
+                      textAlign: TextAlign.center,
+                      style: IosType.footnote
+                          .copyWith(color: IosColor.red, height: 1.4),
+                    ),
+                  ],
                   if (store.connected) ...<Widget>[
                     const SizedBox(height: IosSpace.sm),
                     IosButton(
@@ -1022,43 +895,38 @@ class BandScreen extends StatelessWidget {
               IosRow(
                   icon: CupertinoIcons.battery_100,
                   title: 'Charge',
-                  value: v.battery > 0 ? '${v.battery}%' : _kNoData),
-              IosRow(
-                  icon: CupertinoIcons.exclamationmark_triangle,
-                  title: 'Last error',
-                  subtitle: store.lastErrorAt == null
-                      ? null
-                      : _relative(store.lastErrorAt),
-                  value: store.lastError ?? 'None'),
-              IosRow(
-                  icon: CupertinoIcons.bolt_fill,
-                  title: 'Last band event',
-                  subtitle: 'Alerts and reminders fired on the band itself',
-                  value: store.lastBandEvent ?? 'None',
+                  value: v.battery > 0 ? '${v.battery}%' : kNoData,
                   isLast: true),
             ],
           ),
         ),
         SliverToBoxAdapter(
           child: IosSection(
-            title: 'What the band does',
+            title: 'Manage band',
             children: <Widget>[
-              const IosRow(
-                  icon: CupertinoIcons.heart_fill,
-                  tileColor: IosColor.red,
-                  title: 'Live heart rate',
-                  subtitle: 'Streamed while connected'),
-              const IosRow(
-                  icon: CupertinoIcons.waveform,
-                  tileColor: IosColor.purple,
-                  title: 'Silent haptics',
-                  subtitle: 'Alarms, nudges, find band'),
-              const IosRow(
-                  icon: CupertinoIcons.lock_fill,
-                  tileColor: IosColor.green,
-                  title: 'On-device privacy',
-                  subtitle: 'Notification text never leaves the phone',
-                  isLast: true),
+              IosRow(
+                icon: CupertinoIcons.alarm,
+                title: 'Reminders & alarms',
+                subtitle: 'Sedentary, drink, sit interval, up to 5 alarms',
+                showChevron: true,
+                onTap: () => onFeature?.call('reminders'),
+              ),
+              IosRow(
+                icon: CupertinoIcons.hand_point_left_fill,
+                title: 'Band controls',
+                subtitle: 'Action button, HR sampling, firmware gesture, calls',
+                showChevron: true,
+                onTap: () => onFeature?.call('bandctrl'),
+              ),
+              IosRow(
+                icon: CupertinoIcons.power,
+                title: 'Power & diagnostics',
+                subtitle:
+                    'Battery saver, find phone, reboot, reset, device log',
+                showChevron: true,
+                isLast: true,
+                onTap: () => onFeature?.call('power'),
+              ),
             ],
           ),
         ),
@@ -1095,48 +963,46 @@ class SettingsScreen extends StatefulWidget {
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
+/// One searchable Settings row. [build] receives whether it is the last
+/// *visible* row so the hairline separator is always correct while filtering.
+typedef _RowSpec = ({
+  String title,
+  String keywords,
+  Widget Function(bool isLast) build,
+});
+
 class _SettingsScreenState extends State<SettingsScreen> {
   final TextEditingController _searchController = TextEditingController();
 
+  String get _query => _searchController.text.trim().toLowerCase();
+
   bool _matches(String title, String keywords) {
-    final query = _searchController.text.trim().toLowerCase();
+    final query = _query;
     if (query.isEmpty) return true;
     return title.toLowerCase().contains(query) ||
         keywords.toLowerCase().contains(query);
   }
 
-  static const List<List<String>> _searchIndex = <List<String>>[
-    <String>['Band', 'steps sync heart rate alerts haptics hr range'],
-    <String>[
-      'Notifications',
-      'reminders quiet mode quiet hours permissions calls sms push haptics'
-    ],
-    <String>[
-      'Privacy',
-      'ai key consent aggregated gemini on device notifications backup data delete reset replay'
-    ],
-    <String>['About', 'version firmware release support'],
-    <String>[
-      'Band control',
-      'device control alarms reminders gestures power band haptics hr touch action button'
-    ],
-    <String>[
-      'Alerts & permissions',
-      'band alerts push notifications permissions calls sms quiet notification access per-category buzz rules bluetooth location'
-    ],
-    <String>[
-      'AI',
-      'ai insights gemini health report consent key history aggregated opt-in'
-    ],
-  ];
-
-  bool get _anyMatch {
-    final query = _searchController.text.trim().toLowerCase();
-    if (query.isEmpty) return true;
-    for (final entry in _searchIndex) {
-      if (_matches(entry[0], entry[1])) return true;
+  /// Builds a section sliver with only the rows matching the search query;
+  /// an empty sliver when no row matches (the section is hidden entirely).
+  Widget _section(String title, List<_RowSpec> rows) {
+    final shown = <int>[
+      for (var i = 0; i < rows.length; i++)
+        if (_matches(rows[i].title, rows[i].keywords)) i,
+    ];
+    if (shown.isEmpty) {
+      return const SliverToBoxAdapter(child: SizedBox.shrink());
     }
-    return false;
+    _anyShownInBuild = true;
+    return SliverToBoxAdapter(
+      child: IosSection(
+        title: title,
+        children: <Widget>[
+          for (var j = 0; j < shown.length; j++)
+            rows[shown[j]].build(j == shown.length - 1),
+        ],
+      ),
+    );
   }
 
   @override
@@ -1147,6 +1013,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    _anyShownInBuild = false;
     final store = widget.store;
     final rawName = store.vitals.deviceName;
     final bandName = rawName.isEmpty || rawName == 'Unknown band'
@@ -1163,6 +1030,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
               controller: _searchController,
               placeholder: 'Search settings',
               onChanged: (_) => setState(() {}),
+              suffix: _searchController.text.isEmpty
+                  ? null
+                  : CupertinoButton(
+                      padding: const EdgeInsets.only(right: IosSpace.sm),
+                      minimumSize: const Size(44, 44),
+                      onPressed: () => setState(_searchController.clear),
+                      child: Icon(CupertinoIcons.clear_circled_solid,
+                          size: 18, color: IosColor.tertiary(context)),
+                    ),
             ),
           ),
         ),
@@ -1176,284 +1052,303 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     width: 40,
                     height: 40,
                     decoration: BoxDecoration(
-                      color: IosColor.blue,
+                      // Neutral surface, not a decorative colour badge.
+                      color: IosColor.fill(context),
                       borderRadius: BorderRadius.circular(10),
                     ),
                     alignment: Alignment.center,
-                    child: const Icon(CupertinoIcons.person_fill,
-                        size: 22, color: CupertinoColors.white),
+                    child: Icon(CupertinoIcons.person_fill,
+                        size: 22, color: IosIcon.primary(context)),
                   ),
                   const SizedBox(width: IosSpace.sm),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(bandName, style: IosType.title3),
-                      const SizedBox(height: 2),
-                      Row(
-                        children: <Widget>[
-                          Container(
-                            width: 7,
-                            height: 7,
-                            decoration: BoxDecoration(
-                              color: store.connected
-                                  ? IosColor.green
-                                  : IosColor.gray,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            store.connected
-                                ? 'Connected'
-                                : 'Not connected — pair from Today or Band',
-                            style: IosType.footnote.copyWith(
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(bandName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: IosType.title3),
+                        const SizedBox(height: 2),
+                        Row(
+                          children: <Widget>[
+                            Container(
+                              width: 7,
+                              height: 7,
+                              decoration: BoxDecoration(
                                 color: store.connected
                                     ? IosColor.green
-                                    : IosColor.secondary(context)),
-                          ),
-                        ],
-                      ),
-                    ],
+                                    : IosColor.gray,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 5),
+                            Flexible(
+                              child: Text(
+                                store.connected
+                                    ? 'Connected'
+                                    : 'Not connected — pair from Band',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: IosType.footnote.copyWith(
+                                    color: store.connected
+                                        ? IosColor.green
+                                        : IosColor.secondary(context)),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
             ),
           ),
         ),
-        if (_matches('Band', 'steps sync heart rate alerts haptics hr range'))
-          SliverToBoxAdapter(
-            child: IosSection(
-              title: 'Band',
-              children: <Widget>[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                      IosSpace.md, IosSpace.sm, IosSpace.md, IosSpace.sm),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: <Widget>[
-                          Text('Daily step goal', style: IosType.body),
-                          Text('${store.stepGoal}',
-                              style: IosType.headline
-                                  .copyWith(color: IosColor.label(context))),
-                        ],
+        _section('Band', <_RowSpec>[
+          (
+            title: 'Daily step goal',
+            keywords: 'steps goal daily target',
+            build: (_) => SliderRow(
+                  title: 'Daily step goal',
+                  valueLabel: '${store.stepGoal}',
+                  value: store.stepGoal.toDouble(),
+                  min: 1000,
+                  max: 30000,
+                  divisions: 29,
+                  onChanged: (v) => store.setStepGoal(v.round()),
+                ),
+          ),
+          (
+            title: 'Sleep goal',
+            keywords: 'sleep goal hours night target',
+            build: (_) => SliderRow(
+                  title: 'Sleep goal',
+                  valueLabel:
+                      '${store.sleepGoalMinutes ~/ 60}h ${store.sleepGoalMinutes % 60}m',
+                  value: store.sleepGoalMinutes.toDouble(),
+                  min: 60,
+                  max: 1440,
+                  divisions: 138,
+                  subtitle: 'Stored on this phone; not synced to the band',
+                  onChanged: (v) => store.setSleepGoalMinutes(v.round()),
+                ),
+          ),
+          // Auto-sync + interval are configured once, in Data management.
+          (
+            title: 'Heart rate alerts',
+            keywords: 'heart rate alerts hr range bpm notify high low',
+            build: (isLast) => Column(
+                  children: <Widget>[
+                    SwitchRow(
+                      title: 'Heart rate alerts',
+                      subtitle: 'Notify me outside my usual range',
+                      value: store.hrAlerts,
+                      onChanged: store.setHrAlerts,
+                      icon: CupertinoIcons.heart_fill,
+                      isLast: isLast && !store.hrAlerts,
+                    ),
+                    if (store.hrAlerts) ...<Widget>[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                            IosSpace.md, IosSpace.xs, IosSpace.md, IosSpace.xs),
+                        child: Text(
+                            'Alert range ${store.hrLow}–${store.hrHigh} bpm',
+                            style: IosType.body),
                       ),
-                      CupertinoSlider(
-                        activeColor: IosColor.blue,
-                        value: store.stepGoal.toDouble(),
-                        min: 1000,
-                        max: 30000,
-                        divisions: 29,
-                        onChanged: (v) => store.setStepGoal(v.round()),
+                      Padding(
+                        padding:
+                            const EdgeInsets.symmetric(horizontal: IosSpace.md),
+                        child: CupertinoSlider(
+                          activeColor: IosColor.red,
+                          value: store.hrLow.toDouble().clamp(30, 219),
+                          min: 30,
+                          max: 219,
+                          onChanged: (v) =>
+                              store.setHrLow(v.round(), push: false),
+                          onChangeEnd: (_) => store.pushHrThresholds(),
+                        ),
+                      ),
+                      Padding(
+                        padding:
+                            const EdgeInsets.symmetric(horizontal: IosSpace.md),
+                        child: CupertinoSlider(
+                          activeColor: IosColor.red,
+                          value: store.hrHigh.toDouble().clamp(31, 220),
+                          min: 31,
+                          max: 220,
+                          onChanged: (v) =>
+                              store.setHrHigh(v.round(), push: false),
+                          onChangeEnd: (_) => store.pushHrThresholds(),
+                        ),
                       ),
                     ],
-                  ),
+                  ],
                 ),
-                _switchRow(
-                    context,
-                    'Auto sync',
-                    'Periodic pull: ${store.syncIntervalMinutes} min (0 = manual)',
-                    store.autoSync,
-                    store.setAutoSync,
-                    icon: CupertinoIcons.arrow_2_circlepath,
-                    tileColor: IosColor.blue),
-                _switchRow(
-                    context,
-                    'Heart rate alerts',
-                    'Notify me outside my usual range',
-                    store.hrAlerts,
-                    store.setHrAlerts,
-                    icon: CupertinoIcons.heart_fill,
-                    tileColor: IosColor.red),
-                if (store.hrAlerts) ...<Widget>[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                        IosSpace.md, IosSpace.xs, IosSpace.md, IosSpace.xs),
-                    child: Text(
-                        'Alert range ${store.hrLow}–${store.hrHigh} bpm',
-                        style: IosType.body),
-                  ),
-                  Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: IosSpace.md),
-                    child: CupertinoSlider(
-                      activeColor: IosColor.red,
-                      value: store.hrLow.toDouble().clamp(30, 219),
-                      min: 30,
-                      max: 219,
-                      onChanged: (v) => store.setHrLow(v.round(), push: false),
-                      onChangeEnd: (_) => store.pushHrThresholds(),
-                    ),
-                  ),
-                  Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: IosSpace.md),
-                    child: CupertinoSlider(
-                      activeColor: IosColor.red,
-                      value: store.hrHigh.toDouble().clamp(31, 220),
-                      min: 31,
-                      max: 220,
-                      onChanged: (v) => store.setHrHigh(v.round(), push: false),
-                      onChangeEnd: (_) => store.pushHrThresholds(),
-                    ),
-                  ),
-                ],
-                _switchRow(context, 'Phone haptics', 'Soft taps on actions',
-                    store.haptics, store.setHaptics,
-                    icon: CupertinoIcons.waveform,
-                    tileColor: IosColor.purple,
-                    isLast: true),
-              ],
-            ),
           ),
-        if (_matches('Notifications',
-            'reminders quiet mode quiet hours permissions calls sms push haptics'))
-          SliverToBoxAdapter(
-            child: IosSection(
-              title: 'Notifications',
-              children: <Widget>[
-                IosRow(
-                    icon: CupertinoIcons.timer,
-                    tileColor: IosColor.orange,
-                    title: 'Reminders',
-                    subtitle:
-                        'Alarms, sedentary + drink reminders, quiet mode',
-                    showChevron: true,
-                    onTap: () => widget.onFeature?.call('devicectl')),
-                _switchRow(
-                    context,
-                    'Quiet mode',
-                    'Suppress phone haptics + reminders',
-                    store.quietHours,
-                    store.setQuietHours,
-                    icon: CupertinoIcons.moon_fill,
-                    tileColor: IosColor.indigo,
-                    isLast: true),
-              ],
-            ),
+          (
+            title: 'Phone haptics',
+            keywords: 'haptics vibration taps feedback',
+            build: (isLast) => SwitchRow(
+                  title: 'Phone haptics',
+                  subtitle: 'Soft taps on actions',
+                  value: store.haptics,
+                  onChanged: store.setHaptics,
+                  icon: CupertinoIcons.waveform,
+                  isLast: isLast,
+                ),
           ),
-        if (_matches('Privacy',
-            'ai key consent aggregated gemini on device notifications backup data delete reset replay'))
-          SliverToBoxAdapter(
-            child: IosSection(
-              title: 'Privacy',
-              children: <Widget>[
-                const IosRow(
+        ]),
+        _section('Notifications', <_RowSpec>[
+          (
+            title: 'Reminders',
+            keywords: 'reminders alarms sedentary drink sit interval quiet',
+            build: (isLast) => IosRow(
+                  icon: CupertinoIcons.timer,
+                  title: 'Reminders',
+                  subtitle: 'Alarms, sedentary + drink reminders, sit interval',
+                  showChevron: true,
+                  isLast: isLast,
+                  onTap: () => widget.onFeature?.call('reminders'),
+                ),
+          ),
+          (
+            title: 'Quiet mode',
+            keywords: 'quiet mode quiet hours do not disturb haptics toasts',
+            build: (isLast) => SwitchRow(
+                  title: 'Quiet mode',
+                  subtitle: 'Suppress app haptics, toasts + reminder sending; '
+                      'band-side schedules are unchanged',
+                  value: store.quietHours,
+                  onChanged: store.setQuietHours,
+                  icon: CupertinoIcons.moon_fill,
+                  isLast: isLast,
+                ),
+          ),
+        ]),
+        _section('Data & privacy', <_RowSpec>[
+          (
+            title: 'Data management',
+            keywords:
+                'data export import backup sync auto sync interval retention csv json copy wipe',
+            build: (isLast) => IosRow(
+                  icon: CupertinoIcons.tray_full,
+                  title: 'Data management',
+                  subtitle: 'Export / import, auto-sync, retention',
+                  showChevron: true,
+                  isLast: isLast,
+                  onTap: () => widget.onFeature?.call('data'),
+                ),
+          ),
+          (
+            title: 'Notification privacy',
+            keywords: 'privacy notification text stays phone third parties',
+            build: (isLast) => IosRow(
                   icon: CupertinoIcons.lock_fill,
-                  tileColor: IosColor.green,
                   title: 'Notification privacy',
                   subtitle:
                       'Notification text stays on this phone; optional AI uses aggregated health data',
+                  isLast: isLast,
                 ),
-                IosRow(
+          ),
+          (
+            title: 'Replay setup',
+            keywords: 'setup onboarding welcome replay tutorial start over',
+            build: (isLast) => IosRow(
                   icon: CupertinoIcons.arrow_counterclockwise,
-                  tileColor: IosColor.gray,
                   title: 'Replay setup',
                   subtitle: 'Show the welcome flow again',
                   showChevron: true,
+                  isLast: isLast,
                   onTap: () => _confirmReplaySetup(context),
                 ),
-                IosRow(
+          ),
+          (
+            title: 'Delete all data on this phone',
+            keywords:
+                'delete wipe reset erase data privacy ai key band binding',
+            build: (isLast) => IosRow(
                   icon: CupertinoIcons.trash,
-                  tileColor: IosColor.red,
+                  // Destructive meaning keeps its colour; everything else is
+                  // neutral.
+                  iconColor: IosIcon.destructive(context),
+                  destructive: true,
                   title: 'Delete all data on this phone',
                   subtitle:
                       'Health data, settings, AI key + consent, band binding',
                   showChevron: true,
-                  isLast: true,
+                  isLast: isLast,
                   onTap: () => _confirmWipe(context),
                 ),
-              ],
-            ),
           ),
-        if (_matches('About', 'version firmware release support'))
-          SliverToBoxAdapter(
-            child: IosSection(
-              title: 'About',
-              children: <Widget>[
-                const IosRow(title: 'Version', value: kAppVersion),
-                IosRow(
-                    title: 'Firmware',
-                    value: store.vitals.firmware,
-                    isLast: true),
-              ],
-            ),
+        ]),
+        // One canonical Permissions & Alerts destination; onboarding reuses
+        // the same underlying actions inline.
+        _section('Alerts & permissions', <_RowSpec>[
+          (
+            title: 'Alerts & permissions',
+            keywords:
+                'alerts permissions band alerts push notifications categories calls sms bluetooth location notification access buzz rules',
+            build: (isLast) => IosRow(
+                  icon: CupertinoIcons.bell_fill,
+                  title: 'Alerts & permissions',
+                  subtitle:
+                      'Band alert categories, Bluetooth, calls, SMS, notification access',
+                  showChevron: true,
+                  isLast: isLast,
+                  onTap: () => widget.onFeature?.call('alerts'),
+                ),
           ),
-        if (_matches('Band control',
-            'device control alarms reminders gestures power band haptics hr touch action button'))
-          SliverToBoxAdapter(
-            child: IosSection(
-              title: 'Band control',
-              children: <Widget>[
-                IosRow(
-                    icon: CupertinoIcons.slider_horizontal_3,
-                    tileColor: IosColor.gray,
-                    title: 'Device control',
-                    subtitle: 'Alarms, reminders, gestures',
-                    showChevron: true,
-                    isLast: true,
-                    onTap: () => widget.onFeature?.call('devicectl')),
-              ],
-            ),
+        ]),
+        _section('AI', <_RowSpec>[
+          (
+            title: 'AI insights',
+            keywords:
+                'ai insights health report consent key history aggregated opt-in model',
+            build: (isLast) => IosRow(
+                  icon: CupertinoIcons.sparkles,
+                  title: 'AI insights',
+                  subtitle: 'Opt-in AI health report',
+                  showChevron: true,
+                  isLast: isLast,
+                  onTap: () => widget.onFeature?.call('ai'),
+                ),
           ),
-        if (_matches('Alerts & permissions',
-            'band alerts push notifications permissions calls sms quiet notification access per-category buzz rules bluetooth location'))
-          SliverToBoxAdapter(
-            child: IosSection(
-              title: 'Alerts & permissions',
-              children: <Widget>[
-                IosRow(
-                    icon: CupertinoIcons.bell_fill,
-                    tileColor: IosColor.red,
-                    title: 'Band alerts',
-                    subtitle: 'Notification access + per-category buzz rules',
-                    showChevron: true,
-                    onTap: () => widget.onFeature?.call('push')),
-                IosRow(
-                    icon: CupertinoIcons.question_circle,
-                    tileColor: IosColor.blue,
-                    title: 'Permissions guide',
-                    subtitle: 'Bluetooth, notifications, calls, location',
-                    showChevron: true,
-                    isLast: true,
-                    onTap: () => widget.onFeature?.call('permissions')),
-              ],
-            ),
+        ]),
+        _section('About', <_RowSpec>[
+          (
+            title: 'Version',
+            keywords: 'version app release',
+            build: (isLast) =>
+                IosRow(title: 'Version', value: kAppVersion, isLast: isLast),
           ),
-        if (_matches('AI',
-            'ai insights gemini health report consent key history aggregated opt-in'))
-          SliverToBoxAdapter(
-            child: IosSection(
-              title: 'AI',
-              children: <Widget>[
-                IosRow(
-                    icon: CupertinoIcons.sparkles,
-                    tileColor: IosColor.purple,
-                    title: 'AI insights',
-                    subtitle: 'Opt-in Gemini 3 health report',
-                    showChevron: true,
-                    isLast: true,
-                    onTap: () => widget.onFeature?.call('ai')),
-              ],
-            ),
+          (
+            title: 'Firmware',
+            keywords: 'firmware band software version support',
+            build: (isLast) => IosRow(
+                title: 'Firmware',
+                value: store.vitals.firmware,
+                isLast: isLast),
           ),
-        if (!_anyMatch)
+        ]),
+        if (_query.isNotEmpty && !_anyShownInBuild)
           SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.all(IosSpace.md),
-              child: Text(
-                'No settings match "${_searchController.text.trim()}".',
-                textAlign: TextAlign.center,
-                style: IosType.subhead
-                    .copyWith(color: IosColor.secondary(context)),
-              ),
+            child: EmptyState(
+              icon: CupertinoIcons.search,
+              title: 'No settings match "${_searchController.text.trim()}"',
+              message:
+                  'Try a broader word: reminders, privacy, permissions, AI, '
+                  'goal, sync or data.',
             ),
           ),
       ],
     );
   }
+
+  /// Set by [_section] while the slivers list is built (list literals evaluate
+  /// in order, so the empty-state check below sees the final value).
+  bool _anyShownInBuild = false;
 
   /// Replaying setup exits the app's shell back to onboarding; confirm first.
   Future<void> _confirmReplaySetup(BuildContext context) async {
@@ -1511,238 +1406,5 @@ class _SettingsScreenState extends State<SettingsScreen> {
       widget.store.tap();
       await widget.store.wipeAllData();
     }
-  }
-
-  Widget _switchRow(BuildContext context, String title, String subtitle,
-      bool value, ValueChanged<bool> onChanged,
-      {IconData? icon,
-      Color? tileColor,
-      bool isLast = false}) {
-    return Container(
-      constraints: const BoxConstraints(minHeight: 56),
-      padding: const EdgeInsets.fromLTRB(
-          IosSpace.md, IosSpace.xs, IosSpace.sm, IosSpace.xs),
-      decoration: BoxDecoration(
-        border: isLast
-            ? null
-            : Border(
-                bottom:
-                    BorderSide(color: IosColor.separator(context), width: 0.4)),
-      ),
-      child: Row(
-        children: <Widget>[
-          if (icon != null) ...<Widget>[
-            Container(
-              width: 28,
-              height: 28,
-              decoration: BoxDecoration(
-                color: tileColor ?? IosColor.blue,
-                borderRadius: BorderRadius.circular(7),
-              ),
-              alignment: Alignment.center,
-              child: Icon(icon, size: 16, color: CupertinoColors.white),
-            ),
-            const SizedBox(width: IosSpace.sm),
-          ],
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(title, style: IosType.body),
-                const SizedBox(height: 1),
-                Text(subtitle,
-                    style: IosType.footnote
-                        .copyWith(color: IosColor.secondary(context))),
-              ],
-            ),
-          ),
-          CupertinoSwitch(
-              activeTrackColor: IosColor.blue,
-              value: value,
-              onChanged: onChanged),
-        ],
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Metric detail
-// ---------------------------------------------------------------------------
-
-List<Widget> _pastDayRows(Vitals v) {
-  final entries = v.dayHr.entries.toList()
-    ..sort((a, b) => a.key.compareTo(b.key));
-  final out = <Widget>[];
-  for (final entry in entries) {
-    final readings = entry.value.where((x) => x > 0).toList(growable: false);
-    if (readings.isEmpty) continue;
-    final average =
-        readings.reduce((a, b) => a + b) / readings.length.toDouble();
-    out.add(IosRow(
-      title: '${entry.key.month}/${entry.key.day}',
-      subtitle: '${readings.length} real readings',
-      value: '${average.round()} bpm',
-    ));
-  }
-  return out;
-}
-
-class DetailScreen extends StatelessWidget {
-  const DetailScreen({super.key, required this.metric, required this.store});
-  final String metric;
-  final AppStore store;
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-        animation: store,
-        builder: (context, _) => _buildContent(context),
-      );
-
-  Widget _buildContent(BuildContext context) {
-    final v = store.vitals;
-    late final List<double> values;
-    late final Color color;
-    late final String value;
-    late final String unit;
-    List<DateTime>? hrTimes;
-
-    switch (metric) {
-      case 'Heart rate':
-        // Real timestamped timeline preferred; no reconstructed spacing.
-        final timeline = v.hrTimeline;
-        if (timeline.isNotEmpty) {
-          values = timeline.map((s) => s.value.toDouble()).toList();
-          hrTimes = timeline.map((s) => s.time).toList();
-        } else {
-          values = v.hrHistory.map((e) => e.toDouble()).toList();
-        }
-        color = IosColor.red;
-        final live = store.liveHrPhase == LiveHrPhase.locked && v.heartRate > 0;
-        value = live
-            ? _num(v.heartRate)
-            : v.hrHistory.isNotEmpty
-                ? '${v.hrHistory.last}'
-                : (v.heartRate > 0 ? _num(v.heartRate) : _kNoData);
-        unit = live
-            ? 'bpm right now'
-            : value == _kNoData
-                ? 'bpm · no reading'
-                : 'bpm · latest recorded';
-        break;
-      case 'Steps':
-        values = v.days.map((d) => d.steps.toDouble()).toList();
-        color = IosColor.blue;
-        value = v.steps > 0 ? _num(v.steps) : _kNoData;
-        unit = v.steps > 0 ? 'steps today' : 'steps today · no reading';
-        break;
-      case 'Sleep':
-        // Single canonical sleep renderer; no lighter generic Sleep clone.
-        return SleepDetailScreen(store: store);
-      default:
-        // The band reports only a current level; no battery series exists.
-        values = <double>[];
-        color = IosColor.green;
-        value = v.battery > 0 ? '${v.battery}%' : _kNoData;
-        unit = v.battery > 0 ? 'current band charge' : 'waiting for a reading';
-    }
-
-    return IosPage(
-      title: metric,
-      slivers: <Widget>[
-        SliverToBoxAdapter(
-          child: IosSection(
-            child: Padding(
-              padding: const EdgeInsets.all(IosSpace.md),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(value,
-                      style: IosType.metric
-                          .copyWith(color: IosColor.label(context))),
-                  const SizedBox(height: 2),
-                  Text(unit,
-                      style: IosType.footnote
-                          .copyWith(color: IosColor.secondary(context))),
-                  const SizedBox(height: IosSpace.lg),
-                  if (values.isEmpty)
-                    Text(
-                      metric == 'Battery'
-                          ? 'Battery history is not recorded — only the current level is available.'
-                          : 'No $metric history recorded yet.',
-                      style: IosType.subhead.copyWith(
-                          color: IosColor.secondary(context), height: 1.35),
-                    )
-                  else
-                    BarChart(
-                        values: values,
-                        color: color,
-                        height: 170,
-                        times: hrTimes,
-                        labels: metric == 'Steps' && v.days.isNotEmpty
-                            ? <String>[
-                                _shortDate(v.days.first.date),
-                                _shortDate(v.days.last.date),
-                              ]
-                            : null,
-                        showValueTime: metric == 'Heart rate',
-                        // absolute bpm scale for HR, not per-slice scaling
-                        fixedMin: metric == 'Heart rate' ? 0 : null,
-                        fixedMax: metric == 'Heart rate' ? 220 : null),
-                ],
-              ),
-            ),
-          ),
-        ),
-        if (metric == 'Heart rate')
-          SliverToBoxAdapter(
-            child: IosSection(
-              title: 'Past-day heart rate',
-              children: <Widget>[
-                IosButton(
-                  expanded: true,
-                  label: 'Load past day',
-                  onPressed: store.connected
-                      ? () async {
-                          await store.requestHrDay(1);
-                        }
-                      : () => store
-                          .showMessage('Connect the band before loading data'),
-                ),
-                ..._pastDayRows(v),
-              ],
-            ),
-          ),
-        SliverToBoxAdapter(
-          child: IosSection(
-            title: 'Details',
-            children: <Widget>[
-              IosRow(title: 'Source', value: v.deviceName),
-              IosRow(
-                  title: 'Last sync',
-                  value: _relative(v.lastSyncAt).replaceFirst('Synced ', '')),
-              if (metric == 'Steps' && v.days.isNotEmpty) ...<Widget>[
-                IosRow(
-                    title: 'Distance',
-                    value: v.days.last.distanceKm > 0
-                        ? '${v.days.last.distanceKm.toStringAsFixed(2)} km'
-                        : _kNoData),
-                IosRow(
-                    title: 'Calories',
-                    value: v.days.last.calories > 0
-                        ? '${v.days.last.calories} kcal'
-                        : _kNoData),
-                IosRow(
-                    title: 'Active',
-                    value: v.days.last.activeMinutes > 0
-                        ? '${v.days.last.activeMinutes} min'
-                        : _kNoData),
-              ],
-              IosRow(title: 'Records', value: '${values.length}', isLast: true),
-            ],
-          ),
-        ),
-      ],
-    );
   }
 }

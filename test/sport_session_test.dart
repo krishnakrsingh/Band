@@ -113,19 +113,22 @@ void main() {
     await tester.tap(find.text('Start session'));
     await tester.pumpAndSettle();
 
-    expect(fake.sent.length, 1);
-    expect(fake.sent.first[0], 0x77);
-    expect(fake.sent.first[1], 1); // sub = start
-    expect(fake.sent.first[2], 4); // default picker selection is id 4 (Walk)
+    var sportFrames =
+        fake.sent.where((f) => f.isNotEmpty && f[0] == 0x77).toList();
+    expect(sportFrames.length, 1);
+    expect(sportFrames.first[0], 0x77);
+    expect(sportFrames.first[1], 1); // sub = start
+    expect(sportFrames.first[2], 4); // default picker selection is id 4 (Walk)
     expect(find.textContaining('Band session'), findsOneWidget);
 
     // Stopping sends sub 4 with the same type.
     await tester.tap(find.text('Stop session'));
     await tester.pumpAndSettle();
-    expect(fake.sent.length, 2);
-    expect(fake.sent.last[0], 0x77);
-    expect(fake.sent.last[1], 4); // sub = stop
-    expect(fake.sent.last[2], 4);
+    sportFrames = fake.sent.where((f) => f.isNotEmpty && f[0] == 0x77).toList();
+    expect(sportFrames.length, 2);
+    expect(sportFrames.last[0], 0x77);
+    expect(sportFrames.last[1], 4); // sub = stop
+    expect(sportFrames.last[2], 4);
 
     store.dispose();
   });

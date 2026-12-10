@@ -63,14 +63,25 @@ builders rather than direct `AppStore` members.
 - `DeviceCmd`; `DeviceControl`; `TouchApp`; find / notify; clock; alarms;
   reminders; HR; touch; sport; power; `closeBluetooth`; `factoryReset`;
   `notifyCategory`.
-- `DeviceControlScreen`; `onCommand`; `onOpenAlarms`; confirmation helpers.
+- `CallControlSection` (live band call-button permission status, shared by
+  Permissions & Alerts).
+
+## `device_settings.dart`
+- `RemindersScreen` (canonical persisted reminder state + alarm editor link).
+- `BandControlsScreen` (action button mappings, tap window, HR sampling,
+  firmware gesture).
+- `PowerDiagnosticsScreen` (battery saver, find-phone test, diagnostics,
+  reboot / close Bluetooth / factory reset with confirmations).
+- Shared `_DeviceCommandMixin`: one `sendDevice` (honest "not wired" +
+  GATT-acceptance semantics) and one destructive-action confirmation.
 
 ## `features.dart`
-- `VitalsDetailScreen`; `SleepDetailScreen`; `SportScreen`; `kSportTypes`;
-  `AlarmsScreen`; `FindBandScreen` (registered; inline Band action also
-  exists); `DataScreen`; `HealthExporter` re-export consumers;
-  `HealthAiService`; `GeminiHealthAiService`; `HealthAiOutcome`;
-  `AiInsightsScreen`; `OnboardingPermissionsScreen`; `PushRulesScreen`;
+- `SleepDetailScreen`; `SportScreen`; `kSportTypes`; `kUniqueSportIds`;
+  `kSportTypeCount`; `AlarmsScreen`; `DataScreen`;
+  `HealthExporter` re-export consumers; `HealthAiService`;
+  `GeminiHealthAiService`; `HealthAiOutcome`; `AiInsightsScreen`;
+  `PermissionsAlertsScreen` (the ONE permissions destination);
+  `PermissionExplainers`; `PermissionGrantButtons`; `PermissionActions`;
   `kPushCategories`; `kNoData`.
 - Conditional widgets; honest empty states; confirmation dialogs; searchable
   sport picker.
@@ -83,26 +94,51 @@ builders rather than direct `AppStore` members.
 - `SavedAiReport`; `AiReportStorage`; `MemoryAiReportStorage`;
   `SharedPreferencesAiReportStorage`; `AiReportStore`.
 
+## `metric_detail.dart`
+- `MetricDefinition`; `kMetricDefinitions`; `metricById`; `metricByName`;
+  `supportedMetrics`; `metricRangeLabels`; `MetricSeries` (values, real times,
+  real axis labels); `metricSeries`; `formatMetricTimestamp`;
+  `metricValueFormat`; `MetricValue`; `metricValue`; `MetricStat`;
+  `metricStats`; `metricDetails`; `pastDayRows`; `MetricDetailScreen` (stateful
+  range selector); `metricDetailSlivers`.
+- One registry + data source + page for HR, steps, SpO₂, blood pressure, stress
+  and HRV. Sleep is `specialized: true` and keeps `SleepDetailScreen`.
+
 ## `screens.dart`
 - `TodayScreen`; `InsightsScreen`; `TrackScreen`; `BandScreen`;
-  `SettingsScreen`; `DetailScreen`; shared `SleepStageBar` usage.
-- Sleep redirect in `DetailScreen('Sleep')`; Battery no longer opened from
-  Today.
+  `SettingsScreen`; shared `SleepStageBar` usage.
+- `InsightsScreen` renders the shared metric registry (capability-gated pills,
+  per-metric ranges) and opens `MetricDetailScreen` via `onMetric`.
+- `SettingsScreen` sections are built from per-row specs, so search filters
+  individual rows and keeps the no-results state.
 
 ## `ui.dart`
-- `IosPage`, `IosSection`, `IosRow`, `MetricCard`, `SparkBars`, `IosButton`;
-  `SleepStageBarsPainter`, `SleepStageBar`.
-- `TrendChart`, `BarChart`, `StepsChart`, `BatteryRing`, `FloatingTabBar`,
-  `ToastPill`; `kFont`, spacing in theme.
+- `IosPage`, `IosSection`, `IosRow` (incl. `destructive`), `MetricCard`,
+  `SparkBars`, `EmptyState`; `SleepStageBarsPainter`, `SleepStageBar`.
+- `IosIcon` in `theme.dart`: the one icon language (sizes `nav`/`row`/`action`/
+  `status`/`empty`; colours `primary`/`secondary`/`muted`/`active`/`success`/
+  `warning`/`destructive`). Rows render bare neutral glyphs; colour is passed
+  only when it communicates state.
+- `IosButton` with `enabled`, `secondary` and `destructive` variants (solid
+  blue = the one primary action, tinted = supporting, red = irreversible).
+- `BarChart`, `StepsChart`, `BatteryRing`, `FloatingTabBar`, `ToastPill`.
+- Shared `SwitchRow`, `SliderRow`, `PillSelector`, `ConnectToggle`, `SyncButton`
+  (switch/slider rows merge semantics; connect/sync are guarded while busy).
+- `kFont`, `h59Theme()`, spacing in theme. Shared formatting in
+  `formatting.dart`: `kNoData`, `numOrDash`, `hm`, `minutesLabel`,
+  `shortMinutesLabel`, `durationLabel`, `friendlyDate`, weekday/month + date
+  helpers.
 
 ## `onboarding.dart`
-- `OnboardingScreen`; four-page flow; skip / continue / permissions.
+- `OnboardingScreen`; three-page flow; skip / continue / shared permissions.
 
 ## `push.dart`
 - `PushEvent`, `PushStatus`, `PushCategory`, `kPushCategories`,
   `kPushDefaultEnabled`, `PushApi`, `PushRulesGateway`, `NativePushGateway`,
   `BandPushBridge`.
 - Category byte only; no message content.
+- Native `sendQuickReply` + Dart `PushApi.sendQuickReply` facade exists but no
+  app UI currently calls it; no quick-reply promise is shown to users.
 
 ## `ai.dart`
 - `AiConfig`, `GeminiHealthAi`, `HealthReport`, `AiResult`, `AiSuccess`,

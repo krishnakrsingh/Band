@@ -34,7 +34,10 @@ changes (`:417-438`). Purely additive fields are read with safe defaults
 | `retentionDays` | 0 | 0 = keep forever; applied to cached days/sleep. |
 | `hrAlerts` | false | In-app alert stream + toast; no native notification plugin. |
 | `hrLow`, `hrHigh` | 50, 120 | Clamped to 30…219 (`store.dart:483-493`). |
-| `reminders`, `quietHours` | true, false | UI settings only. |
+| `reminders`, `quietHours` | true, false | Reminder master + quiet mode (suppresses app haptics/toasts/reminder sends). |
+| `sedentaryReminder`, `drinkReminder`, `sitIntervalMinutes` | true, true, 60 | Effective band frames are `master && individual`; interval clamped 15–180. Re-sent on reconnect. |
+| `batterySaver`, `touchAppType` | false, 9 | Saved intent for band-side settings with **no band read-back**; re-sent on each fresh link, never shown as confirmed hardware state. |
+| `hrIntervalMin`, `tapWindowMs`, `tapActions`, `alarms` | 5, 1500, defaults, [] | Band HR sampling, tap-burst window, action mappings and the app-side alarm copy. |
 | `onboarded` | false | First-run gate (`main.dart:88-93`). |
 | `apiKey` | '' | Gemini key; never displayed after entry (`features.dart:2284-2325`). |
 | `selectedDeviceId`, `deviceName` | '', '' | Bound MAC and advertised name for auto-reconnect (`store.dart:85-96`). |

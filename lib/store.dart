@@ -40,8 +40,15 @@ class AppStore extends ChangeNotifier {
       _hrLow = persistence.hrLow.clamp(30, 219);
       _hrHigh = persistence.hrHigh.clamp(_hrLow + 1, 220);
       _reminders = persistence.reminders;
+      _sedentaryReminder = persistence.sedentaryReminder;
+      _drinkReminder = persistence.drinkReminder;
+      _sitIntervalMinutes = persistence.sitIntervalMinutes.clamp(15, 180);
       _quietHours = persistence.quietHours;
       _hrIntervalMin = persistence.hrIntervalMin.clamp(1, 60);
+      _batterySaver = persistence.batterySaver;
+      // TouchApp.touchEventReport lives in device_features.dart, which imports
+      // this file — the default is inlined here to keep the dependency acyclic.
+      _touchAppType = persistence.touchAppType.clamp(0, 10);
       _onboarded = persistence.onboarded;
       _aiOptedIn = persistence.aiOptedIn;
       final savedTaps = persistence.loadTapActions();
@@ -172,7 +179,19 @@ class AppStore extends ChangeNotifier {
   int _hrLow = 50;
   int _hrHigh = 120;
   bool _reminders = true;
+  bool _sedentaryReminder = true;
+  bool _drinkReminder = true;
+  int _sitIntervalMinutes = 60;
   bool _quietHours = false;
+
+  /// Saved battery-saver intent. The band gives no read-back for this opcode,
+  /// so this is a local preference re-sent on connect — NOT confirmed hardware
+  /// state. Payload layout inferred (see DeviceControl.setBatterySaver).
+  bool _batterySaver = false;
+
+  /// Saved firmware gesture (`TouchApp` appType 0..10). Same honesty: saved
+  /// intent re-sent on connect; write payload byte order inferred; no read-back.
+  int _touchAppType = 9;
   bool _onboarded = false;
   bool _aiOptedIn = false;
   bool _connected = false;
@@ -184,6 +203,7 @@ class AppStore extends ChangeNotifier {
   DateTime? _lastErrorAt;
   DeviceCapabilities? _capabilities;
   String? _boundDeviceId;
+  bool _deviceConfigSynced = false;
 
   /// Band button burst → phone action. Single tap defaults to the band's own
   /// gesture behaviour, so the verified on-air camera flow needs no setup.
@@ -229,7 +249,14 @@ class AppStore extends ChangeNotifier {
   bool get autoSync => _autoSync;
   bool get hrAlerts => _hrAlerts;
   bool get reminders => _reminders;
+  bool get sedentaryReminder => _sedentaryReminder;
+  bool get drinkReminder => _drinkReminder;
+  int get sitIntervalMinutes => _sitIntervalMinutes;
   bool get quietHours => _quietHours;
+
+  bool get batterySaver => _batterySaver;
+
+  int get touchAppType => _touchAppType;
   bool get onboarded => _onboarded;
 
   /// Single persisted Gemini consent flag. `false` means no data may leave the
@@ -333,8 +360,9 @@ class AppStore extends ChangeNotifier {
   /// the source of truth once written).
   List<Map<String, dynamic>> loadAlarms() =>
       _persistence?.loadAlarms() ?? const <Map<String, dynamic>>[];
-  void saveAlarms(List<Map<String, dynamic>> alarms) =>
-      _persistence?.saveAlarms(alarms);
+  Future<void> saveAlarms(List<Map<String, dynamic>> alarms) async {
+    await _persistence?.saveAlarms(alarms);
+  }
 
   String? get lastError => _lastError;
   DateTime? get lastErrorAt => _lastErrorAt;
@@ -361,7 +389,10 @@ class AppStore extends ChangeNotifier {
     _connecting = status.state == BandLinkState.scanning ||
         status.state == BandLinkState.connecting;
     _connected = status.state == BandLinkState.connected;
-    if (!_connected) _capabilities = null;
+    if (!_connected) {
+      _capabilities = null;
+      _deviceConfigSynced = false;
+    }
     _liveHrPhase = status.liveHrPhase;
     // Live-HR phase reports are informational state, not toasts. Everything
     // else is a real transport event; failures are also kept for the status row.
@@ -374,8 +405,23 @@ class AppStore extends ChangeNotifier {
     if (status.state == BandLinkState.connected) {
       _lastError = null;
       _lastErrorAt = null;
+      if (!_deviceConfigSynced) {
+        _deviceConfigSynced = true;
+        unawaited(_reapplyDeviceConfiguration());
+      }
     }
     _emit();
+  }
+
+  /// Re-apply locally persisted, band-supported configuration once per link.
+  /// Idempotent: reminder state is rewritten and every alarm slot is either
+  /// restored or cleared; disconnected edits are not lost.
+  Future<void> _reapplyDeviceConfiguration() async {
+    final s = _source;
+    if (s == null) return;
+    if (!_quietHours) await _sendReminderFrames();
+    await onReapplySavedAlarms?.call();
+    await onReapplyBandPrefs?.call();
   }
 
   void _onReading(BandReading reading) {
@@ -660,6 +706,12 @@ class AppStore extends ChangeNotifier {
     _emit();
   }
 
+  /// Single connect/disconnect implementation for Connect toggles.
+  Future<void> toggleConnection() async {
+    if (_connected) return disconnect();
+    return connect();
+  }
+
   Future<void> sync() async {
     if (_syncing) return;
     tap();
@@ -738,10 +790,12 @@ class AppStore extends ChangeNotifier {
     final removed = await _persistence?.pruneHealthData(retentionDays) ?? 0;
     if (_disposed) return removed;
     final now = DateTime.now();
-    final cutoff =
-        DateTime(now.year, now.month, now.day).subtract(Duration(days: retentionDays));
+    final cutoff = DateTime(now.year, now.month, now.day)
+        .subtract(Duration(days: retentionDays));
     final cutoffSec = cutoff.millisecondsSinceEpoch ~/ 1000;
-    final inMemRemoved = _vitals.days.where((d) => d.date.isBefore(cutoff)).length +
+    final inMemRemoved = _vitals.days
+            .where((d) => d.date.isBefore(cutoff))
+            .length +
         _vitals.sleep.where((s) => s.end.isBefore(cutoff)).length +
         _vitals.hrSamples.where((s) => s.time.isBefore(cutoff)).length +
         _vitals.naps.where((n) => n.end.isBefore(cutoff)).length +
@@ -750,12 +804,14 @@ class AppStore extends ChangeNotifier {
             .length +
         _vitals.dayHr.keys.where((k) => k.isBefore(cutoff)).length;
     if (removed > 0 || inMemRemoved > 0) {
-      _vitals.days = _vitals.days.where((d) => !d.date.isBefore(cutoff)).toList();
+      _vitals.days =
+          _vitals.days.where((d) => !d.date.isBefore(cutoff)).toList();
       _vitals.sleep =
           _vitals.sleep.where((s) => !s.end.isBefore(cutoff)).toList();
       _vitals.hrSamples =
           _vitals.hrSamples.where((s) => !s.time.isBefore(cutoff)).toList();
-      _vitals.naps = _vitals.naps.where((n) => !n.end.isBefore(cutoff)).toList();
+      _vitals.naps =
+          _vitals.naps.where((n) => !n.end.isBefore(cutoff)).toList();
       _vitals.workouts = _vitals.workouts
           .where((w) => w.startTimeUnix <= 0 || w.startTimeUnix >= cutoffSec)
           .toList();
@@ -848,7 +904,30 @@ class AppStore extends ChangeNotifier {
   void setReminders(bool v) {
     _reminders = v;
     _persistence?.saveReminders(v);
-    if (!_quietHours) _sendReminderFrames(v);
+    if (!_quietHours) unawaited(_sendReminderFrames());
+    _emit();
+  }
+
+  void setSedentaryReminder(bool v) {
+    _sedentaryReminder = v;
+    _persistence?.saveSedentaryReminder(v);
+    if (!_quietHours) unawaited(_sendSedentaryReminder());
+    _emit();
+  }
+
+  void setDrinkReminder(bool v) {
+    _drinkReminder = v;
+    _persistence?.saveDrinkReminder(v);
+    if (!_quietHours) unawaited(_sendDrinkReminder());
+    _emit();
+  }
+
+  void setSitIntervalMinutes(int minutes) {
+    _sitIntervalMinutes = minutes.clamp(15, 180);
+    _persistence?.saveSitIntervalMinutes(_sitIntervalMinutes);
+    if (!_quietHours && _reminders && _sedentaryReminder) {
+      unawaited(_sendSedentaryReminder());
+    }
     _emit();
   }
 
@@ -860,14 +939,45 @@ class AppStore extends ChangeNotifier {
     _emit();
   }
 
-  void _sendReminderFrames(bool enabled) {
+  /// Persist the battery-saver intent. No band read-back exists for this
+  /// opcode, so the persisted value is saved intent (re-sent on connect via
+  /// [onReapplyBandPrefs]), never displayed as confirmed hardware state.
+  void setBatterySaver(bool v) {
+    _batterySaver = v;
+    _persistence?.saveBatterySaver(v);
+    _emit();
+  }
+
+  /// Persist the firmware gesture (appType). Same honesty as [setBatterySaver].
+  void setTouchAppType(int appType) {
+    _touchAppType = appType.clamp(0, 10);
+    _persistence?.saveTouchAppType(_touchAppType);
+    _emit();
+  }
+
+  Future<bool> _sendSedentaryReminder() {
     final s = _source;
-    if (s == null) return;
+    if (s == null) return Future<bool>.value(false);
+    return s.sendRaw(buildSedentaryReminderPacket(
+      enabled: _reminders && _sedentaryReminder,
+      intervalMinutes: _sitIntervalMinutes,
+    ));
+  }
+
+  Future<bool> _sendDrinkReminder() {
+    final s = _source;
+    if (s == null) return Future<bool>.value(false);
+    return s.sendRaw(buildDrinkReminderPacket(
+      enabled: _reminders && _drinkReminder,
+    ));
+  }
+
+  Future<void> _sendReminderFrames() async {
     // Inferred 0x25/0x27 payloads (see docs/RE_*); hardware-unverified and
     // honest send-only. Builders live in protocol.dart so the Device-control
     // screen and this store path can never drift apart.
-    unawaited(s.sendRaw(buildSedentaryReminderPacket(enabled: enabled)));
-    unawaited(s.sendRaw(buildDrinkReminderPacket(enabled: enabled)));
+    await _sendSedentaryReminder();
+    await _sendDrinkReminder();
   }
 
   void finishOnboarding() {
@@ -885,6 +995,16 @@ class AppStore extends ChangeNotifier {
   /// Invoked after [wipeAllData] so the owner can clear secrets that live
   /// outside persistence (the in-memory Gemini API key).
   void Function()? onDataWiped;
+
+  /// Reapply saved alarms on a fresh link. Wired by the app layer, which owns
+  /// the verified `DeviceControl` frame builders; null in minimal embeddings.
+  Future<void> Function()? onReapplySavedAlarms;
+
+  /// Reapply saved band preferences (battery saver, firmware gesture) on a
+  /// fresh link. Wired by the app layer for the same reason as
+  /// [onReapplySavedAlarms] (store cannot import the UI-layer frame builders).
+  /// These are saved intents, not read-back-confirmed hardware state.
+  Future<void> Function()? onReapplyBandPrefs;
 
   /// Persist the single AI opt-in flag. All AI screens read [aiOptedIn]
   /// instead of keeping their own in-memory copy. Revoking consent also asks
@@ -1097,7 +1217,13 @@ class AppStore extends ChangeNotifier {
     _hrLow = (p?.hrLow ?? 50).clamp(30, 219);
     _hrHigh = (p?.hrHigh ?? 120).clamp(_hrLow + 1, 220);
     _reminders = p?.reminders ?? true;
+    _sedentaryReminder = p?.sedentaryReminder ?? true;
+    _drinkReminder = p?.drinkReminder ?? true;
+    _sitIntervalMinutes = (p?.sitIntervalMinutes ?? 60).clamp(15, 180);
     _quietHours = p?.quietHours ?? false;
+    _batterySaver = p?.batterySaver ?? false;
+    _touchAppType = (p?.touchAppType ?? 9).clamp(0, 10);
+    _deviceConfigSynced = false;
     _onboarded = p?.onboarded ?? false;
     _aiOptedIn = p?.aiOptedIn ?? false;
     _tapActions

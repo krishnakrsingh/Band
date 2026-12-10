@@ -73,7 +73,8 @@ class FakeSource implements BandSource {
 }
 
 void main() {
-  testWidgets('hero card shows device, state, last sync and Sync now works',
+  testWidgets(
+      'hero card shows device, state, last sync (Sync lives on Today/Band)',
       (tester) async {
     final fake = FakeSource();
     final store = AppStore(
@@ -93,18 +94,13 @@ void main() {
     expect(find.text('H59_BA06'), findsOneWidget);
     expect(find.text('Connected'), findsOneWidget);
     expect(find.text('Last synced 2 min ago'), findsOneWidget);
-    expect(find.text('Sync now'), findsOneWidget);
+    expect(find.text('Sync now'), findsNothing);
 
     // The misleading legacy rows are gone.
     expect(find.text('Incremental cursor'), findsNothing);
     expect(find.text('Pending changes'), findsNothing);
     // Honesty moved to the footnote.
     expect(find.textContaining('not tracked yet'), findsOneWidget);
-
-    // Primary action fires a real sync.
-    await tester.tap(find.text('Sync now'));
-    await tester.pump();
-    expect(fake.syncCount, 1);
 
     store.dispose(); // cancel the store's timers before the test ends
   });

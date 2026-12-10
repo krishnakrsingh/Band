@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:h59/features.dart';
 import 'package:h59/push.dart';
+import 'package:h59/store.dart';
+import 'package:h59/ui.dart';
 
 class FakeGateway implements PushRulesGateway {
   PushStatus statusResult = const PushStatus(
@@ -93,9 +95,12 @@ void main() {
     final gw = FakeGateway()
       ..categoriesResult = <int, bool>{PushType.whatsapp: false};
     final messages = <String>[];
+    final store = AppStore()..setSyncIntervalMinutes(0);
+    addTearDown(store.dispose);
 
     await tester.pumpWidget(CupertinoApp(
-      home: PushRulesScreen(
+      home: PermissionsAlertsScreen(
+        store: store,
         gateway: gw,
         onMessage: messages.add,
       ),
@@ -104,12 +109,14 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpAndSettle();
 
-    // All 15 category rows render.
+    // All 15 category switches render (labels can legitimately collide with
+    // other text on the consolidated permissions screen, so match the switch).
     for (final c in kPushCategories) {
-      expect(find.text(c.label), findsOneWidget);
+      expect(
+        find.byWidgetPredicate((w) => w is SwitchRow && w.title == c.label),
+        findsOneWidget,
+      );
     }
-    // WhatsApp was explicitly off in native prefs.
-    expect(find.text('WhatsApp'), findsOneWidget);
 
     // Toggle WhatsApp on. Switch order: master (0), then categories in
     // kPushCategories order — WhatsApp is category index 6.
@@ -125,7 +132,10 @@ void main() {
   testWidgets('empty native map falls back to documented defaults',
       (tester) async {
     final gw = FakeGateway(); // categories() -> {}
-    await tester.pumpWidget(CupertinoApp(home: PushRulesScreen(gateway: gw)));
+    final store = AppStore()..setSyncIntervalMinutes(0);
+    addTearDown(store.dispose);
+    await tester.pumpWidget(
+        CupertinoApp(home: PermissionsAlertsScreen(store: store, gateway: gw)));
     await tester.binding.setSurfaceSize(const Size(800, 2600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpAndSettle();
@@ -147,7 +157,10 @@ void main() {
         notificationAccess: false,
         enabled: false,
       );
-    await tester.pumpWidget(CupertinoApp(home: PushRulesScreen(gateway: gw)));
+    final store = AppStore()..setSyncIntervalMinutes(0);
+    addTearDown(store.dispose);
+    await tester.pumpWidget(
+        CupertinoApp(home: PermissionsAlertsScreen(store: store, gateway: gw)));
     await tester.binding.setSurfaceSize(const Size(800, 2600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpAndSettle();

@@ -1,14 +1,17 @@
-// The Vitals selector must follow the band's capability bitmap: only metrics
-// the band reports are offered, and the rest are named as hidden.
+// The metric registry must follow the band's capability bitmap: only metrics
+// the band reports are offered, and the rest are named as hidden. Insights and
+// the shared metric detail page read the same registry.
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:h59/ai.dart';
 import 'package:h59/ble.dart';
-import 'package:h59/features.dart';
+import 'package:h59/data_features.dart';
 import 'package:h59/models.dart';
 import 'package:h59/protocol.dart';
+import 'package:h59/screens.dart';
 import 'package:h59/store.dart';
 
 class _FakeSource implements BandSource {
@@ -58,7 +61,7 @@ class _FakeSource implements BandSource {
 }
 
 void main() {
-  testWidgets('vitals offers only metrics the band reports', (tester) async {
+  testWidgets('insights offers only metrics the band reports', (tester) async {
     final source = _FakeSource();
     final store = AppStore(
       source: source,
@@ -69,13 +72,18 @@ void main() {
     await tester.pumpWidget(CupertinoApp(
       home: AnimatedBuilder(
         animation: store,
-        builder: (context, _) => VitalsDetailScreen(store: store),
+        builder: (context, _) => InsightsScreen(
+          store: store,
+          aiConfig: AiConfig(apiKey: '', enabled: false),
+          reportStore: AiReportStore(),
+        ),
       ),
     ));
     await tester.pump();
 
-    // Before the band reports anything only the verified core metric shows.
-    expect(find.text('Heart rate'), findsWidgets);
+    // Before the band reports anything only core metrics show (heart rate,
+    // steps, sleep are verified core; optional ones wait for the bitmap).
+    expect(find.text('Heart'), findsOneWidget);
     expect(find.text('SpO₂'), findsNothing);
     expect(find.textContaining('Hidden until the band reports support'),
         findsOneWidget);

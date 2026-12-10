@@ -24,7 +24,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:h59/ai.dart';
 import 'package:h59/ble.dart';
 import 'package:h59/data_features.dart';
-import 'package:h59/device_features.dart';
+import 'package:h59/device_settings.dart';
 import 'package:h59/models.dart';
 import 'package:h59/protocol.dart';
 import 'package:h59/screens.dart';
@@ -376,15 +376,19 @@ void main() {
       // 3h window -> the two recent samples only.
       await tester.tap(find.text('3h'));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.textContaining('based on'), 300);
-      expect(find.textContaining('based on 2 records'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Chart with 2 readings')),
+          findsOneWidget);
 
       // 24h window -> every sample.
-      await tester.scrollUntilVisible(find.text('24h'), -300);
+      await tester.scrollUntilVisible(
+        find.text('24h'),
+        -300,
+        scrollable: find.byType(Scrollable).last,
+      );
       await tester.tap(find.text('24h'));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.textContaining('based on'), 300);
-      expect(find.textContaining('based on 6 records'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Chart with 6 readings')),
+          findsOneWidget);
     });
   });
 
@@ -404,7 +408,7 @@ void main() {
       await tester.pumpWidget(CupertinoApp(
         home: AnimatedBuilder(
           animation: store,
-          builder: (context, _) => DeviceControlScreen(store: store),
+          builder: (context, _) => BandControlsScreen(store: store),
         ),
       ));
       await tester.pumpAndSettle();

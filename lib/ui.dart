@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
 
+import 'formatting.dart';
 import 'models.dart';
 import 'theme.dart';
 
@@ -92,13 +93,20 @@ class IosSection extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.fromLTRB(0, 0, 0, IosSpace.xs),
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: <Widget>[
-                  Text(title!.toUpperCase(),
-                      style: IosType.footnote.copyWith(
-                          color: IosColor.secondary(context),
-                          letterSpacing: 0.4)),
-                  if (action != null) action!,
+                  // Flexible so a long section title wraps instead of
+                  // overflowing at large Dynamic Type sizes; the action keeps
+                  // its intrinsic width.
+                  Expanded(
+                    child: Text(title!.toUpperCase(),
+                        style: IosType.footnote.copyWith(
+                            color: IosColor.secondary(context),
+                            letterSpacing: 0.4)),
+                  ),
+                  if (action != null) ...<Widget>[
+                    const SizedBox(width: IosSpace.xs),
+                    action!,
+                  ],
                 ],
               ),
             ),
@@ -109,34 +117,37 @@ class IosSection extends StatelessWidget {
   }
 }
 
-/// Flat row — no card, no well, only a hairline when in a list. When
-/// [tileColor] is set the glyph sits in a coloured rounded-square tile
-/// (iOS Settings style); otherwise the glyph is drawn bare in [iconColor].
+/// Flat row — no card, no well, only a hairline when in a list. The glyph is
+/// drawn bare and neutral by default ([IosIcon.primary]); pass [iconColor]
+/// only when the icon carries real state (error, warning, success).
 class IosRow extends StatelessWidget {
   const IosRow({
     super.key,
     required this.title,
     this.icon,
     this.iconColor,
-    this.tileColor,
     this.subtitle,
     this.value,
     this.onTap,
     this.showChevron = false,
     this.isLast = false,
     this.valueColor,
+    this.destructive = false,
   });
 
   final String title;
   final IconData? icon;
   final Color? iconColor;
-  final Color? tileColor;
   final String? subtitle;
   final String? value;
   final VoidCallback? onTap;
   final bool showChevron;
   final bool isLast;
   final Color? valueColor;
+
+  /// Destructive rows (factory reset) are visually distinct from routine
+  /// preferences: red title, never the same treatment as a normal setting.
+  final bool destructive;
 
   @override
   Widget build(BuildContext context) {
@@ -154,21 +165,9 @@ class IosRow extends StatelessWidget {
       child: Row(
         children: <Widget>[
           if (icon != null) ...<Widget>[
-            if (tileColor != null)
-              Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: tileColor,
-                  borderRadius: BorderRadius.circular(7),
-                ),
-                alignment: Alignment.center,
-                child: Icon(icon,
-                    size: 16,
-                    color: iconColor ?? CupertinoColors.white),
-              )
-            else
-              Icon(icon, size: 21, color: iconColor ?? IosColor.label(context)),
+            Icon(icon,
+                size: IosIcon.row,
+                color: iconColor ?? IosIcon.primary(context)),
             const SizedBox(width: IosSpace.sm),
           ],
           Expanded(
@@ -177,8 +176,10 @@ class IosRow extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 Text(title,
-                    style:
-                        IosType.body.copyWith(color: IosColor.label(context))),
+                    style: IosType.body.copyWith(
+                        color: destructive
+                            ? IosColor.red
+                            : IosColor.label(context))),
                 if (subtitle != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 1),
@@ -192,17 +193,24 @@ class IosRow extends StatelessWidget {
             ),
           ),
           if (value != null)
-            Padding(
-              padding: const EdgeInsets.only(left: IosSpace.xs),
-              child: Text(value!,
+            Flexible(
+              child: Padding(
+                padding: const EdgeInsets.only(left: IosSpace.xs),
+                child: Text(
+                  value!,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
                   style: IosType.subhead.copyWith(
-                      color: valueColor ?? IosColor.secondary(context))),
+                      color: valueColor ?? IosColor.secondary(context)),
+                ),
+              ),
             ),
           if (showChevron)
             Padding(
               padding: const EdgeInsets.only(left: IosSpace.xs),
               child: Icon(CupertinoIcons.chevron_right,
-                  size: 15, color: IosColor.tertiary(context)),
+                  size: IosIcon.status, color: IosIcon.muted(context)),
             ),
         ],
       ),
@@ -217,6 +225,218 @@ class IosRow extends StatelessWidget {
   }
 }
 
+/// One shared switch row. The optional glyph is neutral, like every other
+/// row icon; the switch itself carries the on/off state.
+class SwitchRow extends StatelessWidget {
+  const SwitchRow({
+    super.key,
+    required this.title,
+    this.subtitle,
+    required this.value,
+    required this.onChanged,
+    this.icon,
+    this.isLast = false,
+  });
+
+  final String title;
+  final String? subtitle;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+  final IconData? icon;
+  final bool isLast;
+
+  @override
+  Widget build(BuildContext context) {
+    // MergeSemantics so a screen reader announces the switch together with
+    // its title/subtitle instead of an unlabeled toggle.
+    return MergeSemantics(
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 56),
+        padding: const EdgeInsets.fromLTRB(
+            IosSpace.md, IosSpace.xs, IosSpace.sm, IosSpace.xs),
+        decoration: BoxDecoration(
+          border: isLast
+              ? null
+              : Border(
+                  bottom: BorderSide(
+                      color:
+                          IosColor.separator(context).withValues(alpha: 0.35),
+                      width: 0.5)),
+        ),
+        child: Row(
+          children: <Widget>[
+            if (icon != null) ...<Widget>[
+              Icon(icon, size: IosIcon.row, color: IosIcon.primary(context)),
+              const SizedBox(width: IosSpace.sm),
+            ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text(title,
+                      style: IosType.body
+                          .copyWith(color: IosColor.label(context))),
+                  if (subtitle != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 1),
+                      child: Text(subtitle!,
+                          style: IosType.footnote
+                              .copyWith(color: IosColor.secondary(context))),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(width: IosSpace.xs),
+            CupertinoSwitch(
+              activeTrackColor: IosColor.blue,
+              value: value,
+              onChanged: onChanged,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One shared slider row with value label + optional subtitle + change-end.
+class SliderRow extends StatelessWidget {
+  const SliderRow({
+    super.key,
+    required this.title,
+    required this.valueLabel,
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.divisions,
+    required this.onChanged,
+    this.onChangeEnd,
+    this.subtitle,
+  });
+
+  final String title;
+  final String valueLabel;
+  final double value;
+  final double min;
+  final double max;
+  final int divisions;
+  final ValueChanged<double> onChanged;
+  final ValueChanged<double>? onChangeEnd;
+  final String? subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    // MergeSemantics groups the label, current value and adjustable slider
+    // into one announced control.
+    return MergeSemantics(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+            IosSpace.md, IosSpace.sm, IosSpace.md, IosSpace.sm),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                // 2:1 flex keeps long setting names readable at normal size
+                // while the value still yields (ellipsis, never overflow) at
+                // large Dynamic Type.
+                Expanded(
+                  flex: 2,
+                  child: Text(
+                    title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style:
+                        IosType.body.copyWith(color: IosColor.label(context)),
+                  ),
+                ),
+                const SizedBox(width: IosSpace.xs),
+                Flexible(
+                  child: Text(
+                    valueLabel,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
+                    style: IosType.headline
+                        .copyWith(color: IosColor.label(context)),
+                  ),
+                ),
+              ],
+            ),
+            if (subtitle != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(subtitle!,
+                    style: IosType.footnote
+                        .copyWith(color: IosColor.secondary(context))),
+              ),
+            CupertinoSlider(
+              activeColor: IosColor.blue,
+              value: value,
+              min: min,
+              max: max,
+              divisions: divisions,
+              onChanged: onChanged,
+              onChangeEnd: onChangeEnd,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Horizontally scrollable pill selector (single choice).
+class PillSelector extends StatelessWidget {
+  const PillSelector({
+    super.key,
+    required this.labels,
+    required this.selected,
+    required this.onChanged,
+  });
+
+  final List<String> labels;
+  final int selected;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: IosSpace.md),
+      child: Row(
+        children: List<Widget>.generate(labels.length, (i) {
+          final active = i == selected;
+          return Padding(
+            padding: const EdgeInsets.only(right: IosSpace.xs),
+            child: CupertinoButton(
+              padding: EdgeInsets.zero,
+              minimumSize: const Size(44, 44),
+              onPressed: () => onChanged(i),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: IosSpace.sm, vertical: IosSpace.xs),
+                decoration: BoxDecoration(
+                  color:
+                      active ? CupertinoColors.black : const Color(0x00000000),
+                  borderRadius: BorderRadius.circular(IosRadius.pill),
+                ),
+                child: Text(labels[i],
+                    style: IosType.footnote.copyWith(
+                        color: active
+                            ? CupertinoColors.white
+                            : IosColor.label(context))),
+              ),
+            ),
+          );
+        }),
+      ),
+    );
+  }
+}
+
 /// Flat metric tile — no background, no border. Colour lives in the glyph
 /// and sparkline only.
 class MetricCard extends StatelessWidget {
@@ -227,7 +447,6 @@ class MetricCard extends StatelessWidget {
     required this.value,
     this.unit,
     required this.color,
-    this.wash,
     this.spark,
     this.onTap,
   });
@@ -236,8 +455,9 @@ class MetricCard extends StatelessWidget {
   final String label;
   final String value;
   final String? unit;
+
+  /// Data colour for the sparkline only; the glyph itself stays neutral.
   final Color color;
-  final Color? wash;
   final List<double>? spark;
   final VoidCallback? onTap;
 
@@ -252,7 +472,9 @@ class MetricCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Icon(icon, size: 19, color: color),
+          // The glyph is neutral; [color] is reserved for the real data
+          // sparkline below it, not for decorating the icon.
+          Icon(icon, size: IosIcon.action, color: IosIcon.primary(context)),
           const SizedBox(height: IosSpace.sm),
           Text(label,
               style: IosType.footnote
@@ -348,6 +570,58 @@ class SparkBars extends StatelessWidget {
   }
 }
 
+/// One honest empty state: icon, short title, explanation and an optional
+/// action. Replaces ad-hoc "No data" text so every blank section explains
+/// itself the same way and never shows a fabricated placeholder.
+class EmptyState extends StatelessWidget {
+  const EmptyState({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.message,
+    this.action,
+    this.compact = false,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? message;
+  final Widget? action;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.all(compact ? IosSpace.sm : IosSpace.lg),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(icon,
+              size: compact ? IosIcon.action : IosIcon.empty,
+              color: IosIcon.muted(context)),
+          const SizedBox(height: IosSpace.xs),
+          Text(title,
+              textAlign: TextAlign.center,
+              style: IosType.subhead.copyWith(
+                  color: IosColor.secondary(context),
+                  fontWeight: FontWeight.w500)),
+          if (message != null) ...<Widget>[
+            const SizedBox(height: 2),
+            Text(message!,
+                textAlign: TextAlign.center,
+                style: IosType.caption
+                    .copyWith(color: IosColor.tertiary(context), height: 1.4)),
+          ],
+          if (action != null) ...<Widget>[
+            const SizedBox(height: IosSpace.sm),
+            action!,
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 /// Draws the band's real stage sequence across the night: each real stage
 /// slice is a coloured bar whose height encodes how awake the band reported
 /// the sleeper to be. When the firmware supplied no stage slices, the slices
@@ -404,9 +678,6 @@ class SleepStageBarsPainter extends CustomPainter {
       old.total != total || old.stages != stages;
 }
 
-String _hm(int hour, int minute) =>
-    '${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}';
-
 /// Stage timeline for one [SleepSession] with start/end clock labels on the
 /// axis. Shared by the Today highlights and the sleep detail screen so both
 /// render the identical band-reported graph.
@@ -440,10 +711,12 @@ class SleepStageBar extends StatelessWidget {
       children: <Widget>[
         SizedBox(
           height: height,
-          child: CustomPaint(
-            painter: SleepStageBarsPainter(
-              stages: slicesFor(session),
-              total: session.totalMinutes,
+          child: RepaintBoundary(
+            child: CustomPaint(
+              painter: SleepStageBarsPainter(
+                stages: slicesFor(session),
+                total: session.totalMinutes,
+              ),
             ),
           ),
         ),
@@ -451,7 +724,7 @@ class SleepStageBar extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: <Widget>[
-            Text(_hm(session.start.hour, session.start.minute),
+            Text(hm(session.start.hour, session.start.minute),
                 style: IosType.caption
                     .copyWith(color: IosColor.secondary(context))),
             Flexible(
@@ -463,7 +736,7 @@ class SleepStageBar extends StatelessWidget {
                     IosType.caption.copyWith(color: IosColor.tertiary(context)),
               ),
             ),
-            Text(_hm(session.end.hour, session.end.minute),
+            Text(hm(session.end.hour, session.end.minute),
                 style: IosType.caption
                     .copyWith(color: IosColor.secondary(context))),
           ],
@@ -473,90 +746,138 @@ class SleepStageBar extends StatelessWidget {
   }
 }
 
-/// Solid iOS-blue primary button.
+/// One canonical Connect/Disconnect toggle for the Band destination.
+class ConnectToggle extends StatelessWidget {
+  const ConnectToggle({
+    super.key,
+    required this.connected,
+    required this.connecting,
+    required this.onToggle,
+    this.expanded = false,
+  });
+
+  final bool connected;
+  final bool connecting;
+  final VoidCallback onToggle;
+  final bool expanded;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = connecting
+        ? 'Connecting…'
+        : connected
+            ? 'Disconnect'
+            : 'Connect band';
+    if (expanded) {
+      return IosButton(
+          label: label,
+          onPressed: onToggle,
+          expanded: true,
+          // A second tap while a connect is in flight cannot start another.
+          enabled: !connecting);
+    }
+    return CupertinoButton(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      minimumSize: const Size(44, 44),
+      onPressed: onToggle,
+      child: Text(label,
+          style: IosType.body.copyWith(color: IosColor.label(context))),
+    );
+  }
+}
+
+/// One shared Sync action; hosts only provide wiring, not styling/state copy.
+class SyncButton extends StatelessWidget {
+  const SyncButton({
+    super.key,
+    required this.connected,
+    required this.syncing,
+    required this.onSync,
+    required this.onBlocked,
+    this.label = 'Sync',
+    this.syncingLabel = 'Syncing',
+  });
+
+  final bool connected;
+  final bool syncing;
+  final VoidCallback onSync;
+  final VoidCallback onBlocked;
+  final String label;
+  final String syncingLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    return CupertinoButton(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      minimumSize: const Size(44, 44),
+      // A sync already in flight is not restartable from the button.
+      onPressed: syncing ? null : (connected ? onSync : onBlocked),
+      child: Text(syncing ? syncingLabel : label,
+          style: IosType.body.copyWith(
+            color: connected && !syncing
+                ? IosColor.label(context)
+                : IosColor.secondary(context),
+          )),
+    );
+  }
+}
+
+/// Solid iOS-blue primary button. [enabled] gives a real disabled state
+/// (grey, not tappable) instead of a button that looks active but ignores taps.
 class IosButton extends StatelessWidget {
   const IosButton({
     super.key,
     required this.label,
     required this.onPressed,
     this.expanded = false,
+    this.enabled = true,
+    this.destructive = false,
+    this.secondary = false,
   });
   final String label;
   final VoidCallback onPressed;
   final bool expanded;
+  final bool enabled;
+
+  /// Red fill for irreversible actions that still confirm in a dialog.
+  final bool destructive;
+
+  /// Tinted style for supporting actions. Keeps solid blue for the one
+  /// primary action on a screen instead of stacking equal-weight buttons.
+  final bool secondary;
 
   @override
   Widget build(BuildContext context) {
     final child = Container(
-      height: 50,
-      constraints:
-          expanded ? const BoxConstraints(minWidth: double.infinity) : null,
-      padding: const EdgeInsets.symmetric(horizontal: IosSpace.lg),
+      // Min height + vertical padding instead of a fixed 50: the label can
+      // grow to two lines at large Dynamic Type without clipping.
+      constraints: BoxConstraints(
+        minHeight: 50,
+        minWidth: expanded ? double.infinity : 0,
+      ),
+      padding: const EdgeInsets.symmetric(
+          horizontal: IosSpace.lg, vertical: IosSpace.sm),
       decoration: BoxDecoration(
-        color: IosColor.blue,
+        color: !enabled
+            ? IosColor.gray.withValues(alpha: 0.4)
+            : secondary
+                ? IosColor.blueWash(context)
+                : (destructive ? IosColor.red : IosColor.blue),
         borderRadius: BorderRadius.circular(IosRadius.control),
       ),
       alignment: Alignment.center,
       child: Text(label,
-          style: IosType.headline.copyWith(color: CupertinoColors.white)),
+          textAlign: TextAlign.center,
+          style: IosType.headline.copyWith(
+              color: secondary && enabled
+                  ? IosColor.blue
+                  : CupertinoColors.white)),
     );
     return CupertinoButton(
       padding: EdgeInsets.zero,
       minimumSize: const Size(44, 44),
-      onPressed: onPressed,
+      onPressed: enabled ? onPressed : null,
       child: child,
-    );
-  }
-}
-
-/// Smooth trend chart — colour belongs to the data line.
-class TrendChart extends StatelessWidget {
-  const TrendChart({
-    super.key,
-    required this.values,
-    required this.color,
-    this.height = 150,
-    this.labels,
-  });
-
-  final List<double> values;
-  final Color color;
-  final double height;
-  final List<String>? labels;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        SizedBox(
-          height: height,
-          child: Stack(
-            alignment: Alignment.center,
-            children: <Widget>[
-              CustomPaint(
-                  size: Size.fromHeight(height),
-                  painter: _LinePainter(values: values, color: color)),
-              if (values.length < 2)
-                Text('No data yet',
-                    style: IosType.footnote
-                        .copyWith(color: IosColor.secondary(context))),
-            ],
-          ),
-        ),
-        if (labels != null)
-          Padding(
-            padding: const EdgeInsets.only(top: IosSpace.xs),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: labels!
-                  .map((l) => Text(l,
-                      style: IosType.caption
-                          .copyWith(color: IosColor.secondary(context))))
-                  .toList(),
-            ),
-          ),
-      ],
     );
   }
 }
@@ -610,15 +931,19 @@ class BarChart extends StatelessWidget {
             child: Stack(
               alignment: Alignment.center,
               children: <Widget>[
-                CustomPaint(
-                  size: Size.fromHeight(height),
-                  painter: _SeriesBarPainter(
-                    values: values,
-                    color: color,
-                    times: times,
-                    showValueTime: showValueTime,
-                    fixedMin: fixedMin,
-                    fixedMax: fixedMax,
+                // The chart repaints constantly while live data streams in;
+                // a repaint boundary keeps that work off the surrounding text.
+                RepaintBoundary(
+                  child: CustomPaint(
+                    size: Size.fromHeight(height),
+                    painter: _SeriesBarPainter(
+                      values: values,
+                      color: color,
+                      times: times,
+                      showValueTime: showValueTime,
+                      fixedMin: fixedMin,
+                      fixedMax: fixedMax,
+                    ),
                   ),
                 ),
                 if (values.isEmpty)
@@ -634,16 +959,25 @@ class BarChart extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(top: IosSpace.xs),
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: labels!
-                    .map(
-                      (l) => Text(
-                        l,
+                children: <Widget>[
+                  // Each label is constrained and ellipsized: long date labels
+                  // at large text sizes can never overflow the row.
+                  for (var i = 0; i < labels!.length; i++)
+                    Expanded(
+                      child: Text(
+                        labels![i],
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: i == 0
+                            ? TextAlign.start
+                            : i == labels!.length - 1
+                                ? TextAlign.end
+                                : TextAlign.center,
                         style: IosType.caption
                             .copyWith(color: IosColor.secondary(context)),
                       ),
-                    )
-                    .toList(),
+                    ),
+                ],
               ),
             ),
         ],
@@ -729,76 +1063,6 @@ class _SeriesBarPainter extends CustomPainter {
       old.fixedMax != fixedMax;
 }
 
-class _LinePainter extends CustomPainter {
-  _LinePainter({required this.values, required this.color});
-  final List<double> values;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final hairline = Paint()
-      ..color = CupertinoColors.systemGrey5
-      ..strokeWidth = 1;
-    for (var i = 0; i < 3; i++) {
-      final y = 14.0 + ((size.height - 28) / 2) * i;
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), hairline);
-    }
-    if (values.length < 2) return;
-    final lo = values.reduce(math.min);
-    final hi = values.reduce(math.max);
-    final range = (hi - lo).abs() < 0.001 ? 1.0 : hi - lo;
-    final w = size.width;
-    final h = size.height;
-    const topPad = 14.0;
-    final plot = h - topPad * 2;
-    final step = w / (values.length - 1);
-    final pts = <Offset>[];
-    for (var i = 0; i < values.length; i++) {
-      final y = topPad + plot - ((values[i] - lo) / range) * plot;
-      pts.add(Offset(i * step, y));
-    }
-    final path = Path()..moveTo(pts.first.dx, pts.first.dy);
-    for (var i = 1; i < pts.length; i++) {
-      final prev = pts[i - 1];
-      final cur = pts[i];
-      final mid = Offset((prev.dx + cur.dx) / 2, (prev.dy + cur.dy) / 2);
-      path.quadraticBezierTo(prev.dx, prev.dy, mid.dx, mid.dy);
-    }
-    path.lineTo(pts.last.dx, pts.last.dy);
-    final fill = Path.from(path)
-      ..lineTo(w, h)
-      ..lineTo(0, h)
-      ..close();
-    canvas.drawPath(
-      fill,
-      Paint()
-        ..style = PaintingStyle.fill
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: <Color>[
-            color.withValues(alpha: 0.18),
-            color.withValues(alpha: 0)
-          ],
-        ).createShader(Rect.fromLTWH(0, 0, w, h)),
-    );
-    canvas.drawPath(
-      path,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.6
-        ..strokeCap = StrokeCap.round
-        ..color = color,
-    );
-    canvas.drawCircle(pts.last, 4.6, Paint()..color = color);
-    canvas.drawCircle(pts.last, 2.0, Paint()..color = CupertinoColors.white);
-  }
-
-  @override
-  bool shouldRepaint(covariant _LinePainter old) =>
-      old.values != values || old.color != color;
-}
-
 /// Rounded bars — colour is the data.
 class StepsChart extends StatelessWidget {
   const StepsChart({
@@ -871,13 +1135,23 @@ class BatteryRing extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pct = value.clamp(0, 100) / 100;
+    // Colour is status, not decoration: a critically low charge must not look
+    // as reassuring as a healthy one.
+    final tint = value <= 0
+        ? IosIcon.muted(context)
+        : pct <= 0.2
+            ? IosIcon.destructive(context)
+            : pct <= 0.5
+                ? IosIcon.warning(context)
+                : IosIcon.success(context);
     return SizedBox(
       width: size,
       height: size,
       child: Stack(
         alignment: Alignment.center,
         children: <Widget>[
-          CustomPaint(painter: _RingPainter(pct), size: Size.square(size)),
+          CustomPaint(
+              painter: _RingPainter(pct, tint), size: Size.square(size)),
           Text(value > 0 ? '$value%' : '—',
               style: IosType.footnote.copyWith(color: IosColor.label(context))),
         ],
@@ -887,8 +1161,9 @@ class BatteryRing extends StatelessWidget {
 }
 
 class _RingPainter extends CustomPainter {
-  _RingPainter(this.pct);
+  _RingPainter(this.pct, this.tint);
   final double pct;
+  final Color tint;
   @override
   void paint(Canvas canvas, Size size) {
     final r = size.width / 2 - 4;
@@ -910,12 +1185,13 @@ class _RingPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = 5
         ..strokeCap = StrokeCap.round
-        ..color = IosColor.green,
+        ..color = tint,
     );
   }
 
   @override
-  bool shouldRepaint(covariant _RingPainter old) => old.pct != pct;
+  bool shouldRepaint(covariant _RingPainter old) =>
+      old.pct != pct || old.tint != tint;
 }
 
 /// Flat, borderless tab bar on the white canvas.
@@ -961,8 +1237,9 @@ class FloatingTabBar extends StatelessWidget {
         child: Row(
           children: List<Widget>.generate(icons.length, (i) {
             final active = i == index;
+            // Accent only for the selected destination; the rest stay muted.
             final color =
-                active ? IosColor.blue : IosColor.secondary(context);
+                active ? IosIcon.active(context) : IosIcon.secondary(context);
             return Expanded(
               child: CupertinoButton(
                 padding: EdgeInsets.zero,
@@ -971,7 +1248,7 @@ class FloatingTabBar extends StatelessWidget {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: <Widget>[
-                    Icon(icons[i], size: 21, color: color),
+                    Icon(icons[i], size: IosIcon.nav, color: color),
                     const SizedBox(height: 2),
                     Text(labels[i],
                         style: IosType.caption.copyWith(color: color)),

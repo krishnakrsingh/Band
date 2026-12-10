@@ -7,7 +7,9 @@ import 'ai.dart';
 import 'ble.dart';
 import 'data_features.dart';
 import 'device_features.dart';
+import 'device_settings.dart';
 import 'features.dart';
+import 'metric_detail.dart';
 import 'onboarding.dart';
 import 'persistence.dart';
 import 'push.dart';
@@ -45,11 +47,6 @@ class _H59AppState extends State<H59App> {
       apiKey: widget.persistence?.apiKey ?? '',
       enabled: widget.persistence?.aiOptedIn ?? false);
 
-  /// The brief fixes a light canvas, so the theme must stay light regardless
-  /// of the OS setting or any stale stored preference. The accent is iOS blue
-  /// (nav back buttons, text-field caret, dialog default actions).
-  Brightness get _brightness => Brightness.light;
-
   @override
   void initState() {
     super.initState();
@@ -78,23 +75,7 @@ class _H59AppState extends State<H59App> {
       builder: (context, _) {
         return CupertinoApp(
           debugShowCheckedModeBanner: false,
-          theme: CupertinoThemeData(
-            brightness: _brightness,
-            primaryColor: IosColor.blue,
-            primaryContrastingColor: CupertinoColors.white,
-            scaffoldBackgroundColor: CupertinoColors.white,
-            textTheme: CupertinoTextThemeData(
-              primaryColor: CupertinoColors.black,
-              // Without an explicit colour the inherited default is white,
-              // which is invisible on the forced-light canvas. All rows that
-              // do not set a colour (Settings titles etc.) depend on this.
-              textStyle: IosType.body.copyWith(color: CupertinoColors.black),
-              actionTextStyle:
-                  IosType.body.copyWith(color: CupertinoColors.black),
-              navTitleTextStyle: IosType.headline,
-              navLargeTitleTextStyle: IosType.largeTitle,
-            ),
-          ),
+          theme: h59Theme(),
           builder: (context, child) => Stack(
             children: [
               if (child != null) child,
@@ -131,6 +112,7 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   int _index = 0;
   StreamSubscription<PushEvent>? _pushSub;
+  final Set<String> _activePushedRoutes = <String>{};
   late final AiReportStore _reportStore = AiReportStore(
     storage: widget.persistence?.prefs == null
         ? null
@@ -146,6 +128,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     widget.store.onAiConsentRevoked = () => unawaited(_reportStore.clear());
     // A full wipe also clears the in-memory Gemini key (persistence is gone).
     widget.store.onDataWiped = widget.aiConfig.clearApiKey;
+    widget.store.onReapplySavedAlarms = _reapplySavedAlarms;
+    widget.store.onReapplyBandPrefs = _reapplyBandPrefs;
     // Respect the user's persisted master push switch instead of overriding it
     // on every launch.
     unawaited(PushApi.status().then((s) {
@@ -171,12 +155,58 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     send: (type) => widget.store.sendRaw(DeviceControl().notifyCategory(type)),
   );
 
+  /// Re-apply app-side alarms and clear stale slots on each fresh link.
+  /// Reapplying the full slot table is idempotent; disconnected edits persist.
+  Future<void> _reapplySavedAlarms() async {
+    const int maxSlots = 5;
+    final control = DeviceControl();
+    final saved = widget.store.loadAlarms();
+    final bySlot = <int, Map<String, dynamic>>{};
+    for (final m in saved) {
+      final slot = m['slot'];
+      if (slot is! int || slot < 0 || slot >= maxSlots) continue;
+      if (bySlot.containsKey(slot)) continue;
+      bySlot[slot] = m;
+    }
+    for (var slot = 0; slot < maxSlots; slot++) {
+      final m = bySlot[slot];
+      if (m == null) {
+        await widget.store.sendRaw(control.clearAlarm(slot));
+        continue;
+      }
+      final hour = m['hour'] is int ? (m['hour'] as int).clamp(0, 23) : 0;
+      final minute = m['minute'] is int ? (m['minute'] as int).clamp(0, 59) : 0;
+      final repeat = m['repeat'] is int ? m['repeat'] as int : 0;
+      final enabled = m['enabled'] == true;
+      await widget.store.sendRaw(control.setAlarm(
+        slot: slot,
+        hour: hour,
+        minute: minute,
+        repeatMask: repeat,
+        enabled: enabled,
+      ));
+    }
+  }
+
+  /// Re-send saved battery-saver + firmware-gesture intent on each fresh link.
+  /// The band never acknowledges these opcodes, so this is saved intent being
+  /// re-applied, NOT confirmed hardware state.
+  Future<void> _reapplyBandPrefs() async {
+    final control = DeviceControl();
+    await widget.store
+        .sendRaw(control.setBatterySaver(widget.store.batterySaver));
+    await widget.store
+        .sendRaw(control.setTouchConfig(appType: widget.store.touchAppType));
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _pushSub?.cancel();
     widget.store.onAiConsentRevoked = null;
     widget.store.onDataWiped = null;
+    widget.store.onReapplySavedAlarms = null;
+    widget.store.onReapplyBandPrefs = null;
     PushApi.stop();
     super.dispose();
   }
@@ -194,22 +224,43 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }
   }
 
+  void _pushOnce(String name, Widget Function(BuildContext) builder) {
+    if (_activePushedRoutes.contains(name)) return;
+    _activePushedRoutes.add(name);
+    unawaited(Navigator.of(context)
+        .push(CupertinoPageRoute<void>(
+          settings: RouteSettings(name: name),
+          builder: builder,
+        ))
+        .whenComplete(() => _activePushedRoutes.remove(name)));
+  }
+
+  /// Opens the ONE shared metric detail page. Sleep keeps its specialized
+  /// session/stage screen instead of the generic numeric layout.
   void _openMetric(String metric) {
-    // Sleep has a richer destination than the generic bar chart: staged
-    // sleep graph + category breakdown. Everything else uses DetailScreen.
-    if (metric == 'Sleep') {
-      Navigator.of(context).push(
-        CupertinoPageRoute<void>(
-          builder: (_) => SleepDetailScreen(store: widget.store),
-        ),
-      );
+    final def = metricByName(metric);
+    if (def != null) _openMetricId(def.id);
+  }
+
+  void _openMetricId(String id) {
+    final def = metricById(id);
+    if (def == null) return;
+    if (def.specialized) {
+      _pushOnce('sleep', (_) => SleepDetailScreen(store: widget.store));
       return;
     }
-    Navigator.of(context).push(
-      CupertinoPageRoute<void>(
-        builder: (_) => DetailScreen(metric: metric, store: widget.store),
-      ),
+    _pushOnce(
+      'metric:$id',
+      (_) => MetricDetailScreen(metricId: id, store: widget.store),
     );
+  }
+
+  /// One command path for the split device destinations: writes go through the
+  /// store and report GATT acceptance, never band-side execution.
+  Future<bool> _sendCommand(Uint8List frame, String label) async {
+    final ok = await widget.store.sendRaw(frame);
+    if (ok) widget.store.showMessage('Sent: $label');
+    return ok;
   }
 
   void _openFeature(String key) {
@@ -221,24 +272,27 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         screen = SportScreen(store: widget.store);
       case 'alarms':
         screen = AlarmsScreen(store: widget.store);
-      case 'vitals':
-        screen = VitalsDetailScreen(store: widget.store);
-      case 'find':
-        screen = FindBandScreen(store: widget.store);
-      case 'push':
-        screen = PushRulesScreen(onMessage: widget.store.showMessage);
+      case 'reminders':
+        screen = RemindersScreen(
+            store: widget.store, onOpenAlarms: () => _openFeature('alarms'));
+      case 'bandctrl':
+        screen =
+            BandControlsScreen(store: widget.store, onCommand: _sendCommand);
+      case 'power':
+        screen = PowerDiagnosticsScreen(
+            store: widget.store, onCommand: _sendCommand);
+      case 'alerts':
+        screen = PermissionsAlertsScreen(store: widget.store);
       case 'data':
         screen = DataScreen(
           store: widget.store,
-          reportStore: _reportStore,
+          // Single feedback path: DataScreen reports the copy in-page.
           onExport: (filename, content) async {
             await Clipboard.setData(ClipboardData(text: content));
-            widget.store.showMessage('Copied $filename to clipboard');
           },
           onImported: (vitals) {
             widget.store.replaceVitals(vitals);
           },
-          onApiKeyChanged: (value) => widget.aiConfig.apiKey = value,
         );
       case 'ai':
         screen = AiInsightsScreen(
@@ -246,35 +300,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
             service: GeminiHealthAiService(config: widget.aiConfig),
             reportStore: _reportStore,
             onApiKeyChanged: (value) => widget.aiConfig.apiKey = value);
-      case 'permissions':
-        Navigator.of(context).push(
-          CupertinoPageRoute<void>(
-            builder: (ctx) => OnboardingPermissionsScreen(
-              store: widget.store,
-              onContinue: () => Navigator.pop(ctx),
-            ),
-          ),
-        );
-        return;
-      case 'devicectl':
-        screen = DeviceControlScreen(
-            store: widget.store,
-            onOpenAlarms: () {
-              Navigator.of(context).push(CupertinoPageRoute<void>(
-                builder: (_) => AlarmsScreen(store: widget.store),
-              ));
-            },
-            onCommand: (frame, label) async {
-              final ok = await widget.store.sendRaw(frame);
-              if (ok) widget.store.showMessage('Sent: $label');
-              return ok;
-            });
       default:
         return;
     }
-    Navigator.of(context).push(
-      CupertinoPageRoute<void>(builder: (_) => screen),
-    );
+    _pushOnce(key, (_) => screen);
   }
 
   @override
@@ -292,17 +321,19 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                 TodayScreen(
                   store: widget.store,
                   onInsights: () => setState(() => _index = 1),
-                  onReminders: () => _openFeature('devicectl'),
+                  onReminders: () => _openFeature('reminders'),
                   onWorkout: () => _openFeature('sport'),
                   onMetric: _openMetric,
+                  onOpenBand: () => setState(() => _index = 3),
                 ),
                 InsightsScreen(
                     store: widget.store,
                     aiConfig: widget.aiConfig,
                     reportStore: _reportStore,
-                    onAiInsights: () => _openFeature('ai')),
+                    onAiInsights: () => _openFeature('ai'),
+                    onMetric: _openMetricId),
                 TrackScreen(store: widget.store, onFeature: _openFeature),
-                BandScreen(store: widget.store),
+                BandScreen(store: widget.store, onFeature: _openFeature),
                 SettingsScreen(store: widget.store, onFeature: _openFeature),
               ],
             ),

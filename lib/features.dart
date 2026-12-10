@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
 
@@ -7,8 +6,8 @@ import 'ai.dart';
 import 'ble.dart';
 import 'data_features.dart';
 import 'device_features.dart';
+import 'formatting.dart';
 import 'models.dart';
-import 'protocol.dart';
 import 'push.dart';
 import 'store.dart';
 import 'theme.dart';
@@ -16,178 +15,11 @@ import 'ui.dart';
 
 /// Honest placeholder used everywhere a metric has not been supplied.
 /// Never substitute a fabricated zero for missing data.
-const String kNoData = '—';
-
-String _num(num value) => value > 0 ? '${value.round()}' : kNoData;
-
-String _relativeSync(DateTime? time) {
-  if (time == null) return 'Never';
-  final minutes = DateTime.now().difference(time).inMinutes;
-  if (minutes < 1) return 'Just now';
-  if (minutes < 60) return '$minutes min ago';
-  final hours = minutes ~/ 60;
-  if (hours < 24) return '$hours h ago';
-  return '${hours ~/ 24} d ago';
-}
-
-String _durationLabel(Duration d) {
-  final hours = d.inHours;
-  final minutes = d.inMinutes.remainder(60);
-  final seconds = d.inSeconds.remainder(60);
-  if (hours > 0) {
-    return '${hours}h ${minutes.toString().padLeft(2, '0')}m ${seconds.toString().padLeft(2, '0')}s';
-  }
-  return '${minutes.toString().padLeft(2, '0')}m ${seconds.toString().padLeft(2, '0')}s';
-}
-
-String _minutesLabel(int minutes) =>
-    '${minutes ~/ 60}h ${(minutes % 60).toString().padLeft(2, '0')}m';
-
-String _hm(int hour, int minute) =>
-    '${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}';
-
-const List<String> _weekdays = <String>['M', 'T', 'W', 'T', 'F', 'S', 'S'];
-const List<String> _dayNames = <String>[
-  'Mon',
-  'Tue',
-  'Wed',
-  'Thu',
-  'Fri',
-  'Sat',
-  'Sun'
-];
+export 'formatting.dart' show kNoData;
 
 // ---------------------------------------------------------------------------
 // Shared small widgets
 // ---------------------------------------------------------------------------
-
-class _SwitchRow extends StatelessWidget {
-  const _SwitchRow({
-    required this.title,
-    this.subtitle,
-    required this.value,
-    required this.onChanged,
-    this.isLast = false,
-  });
-
-  final String title;
-  final String? subtitle;
-  final bool value;
-  final ValueChanged<bool> onChanged;
-  final bool isLast;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      constraints: const BoxConstraints(minHeight: 56),
-      padding: const EdgeInsets.fromLTRB(
-          IosSpace.md, IosSpace.xs, IosSpace.sm, IosSpace.xs),
-      decoration: BoxDecoration(
-        border: isLast
-            ? null
-            : Border(
-                bottom: BorderSide(
-                    color: IosColor.separator(context).withValues(alpha: 0.35),
-                    width: 0.5)),
-      ),
-      child: Row(
-        children: <Widget>[
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(title,
-                    style:
-                        IosType.body.copyWith(color: IosColor.label(context))),
-                if (subtitle != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 1),
-                    child: Text(subtitle!,
-                        style: IosType.footnote
-                            .copyWith(color: IosColor.secondary(context))),
-                  ),
-              ],
-            ),
-          ),
-          CupertinoSwitch(
-            activeTrackColor: IosColor.blue,
-            value: value,
-            onChanged: onChanged,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SliderRow extends StatelessWidget {
-  const _SliderRow({
-    required this.title,
-    required this.valueLabel,
-    required this.value,
-    required this.min,
-    required this.max,
-    required this.divisions,
-    required this.onChanged,
-    this.subtitle,
-  });
-
-  final String title;
-  final String valueLabel;
-  final double value;
-  final double min;
-  final double max;
-  final int divisions;
-  final ValueChanged<double> onChanged;
-  final String? subtitle;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-          IosSpace.md, IosSpace.sm, IosSpace.md, IosSpace.sm),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: <Widget>[
-              // Flexible title: a long control name must never push the
-              // value off the row.
-              Expanded(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: IosType.body.copyWith(color: IosColor.label(context)),
-                ),
-              ),
-              const SizedBox(width: IosSpace.sm),
-              Text(valueLabel,
-                  style: IosType.headline
-                      .copyWith(color: IosColor.label(context))),
-            ],
-          ),
-          if (subtitle != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Text(subtitle!,
-                  style: IosType.footnote
-                      .copyWith(color: IosColor.secondary(context))),
-            ),
-          CupertinoSlider(
-            activeColor: IosColor.blue,
-            value: value,
-            min: min,
-            max: max,
-            divisions: divisions,
-            onChanged: onChanged,
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 class _Footnote extends StatelessWidget {
   const _Footnote(this.text);
@@ -206,366 +38,12 @@ class _Footnote extends StatelessWidget {
   }
 }
 
-class _PillSelector extends StatelessWidget {
-  const _PillSelector({
-    required this.labels,
-    required this.selected,
-    required this.onChanged,
-  });
-
-  final List<String> labels;
-  final int selected;
-  final ValueChanged<int> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: IosSpace.md),
-      child: Row(
-        children: List<Widget>.generate(labels.length, (i) {
-          final active = i == selected;
-          return Padding(
-            padding: const EdgeInsets.only(right: IosSpace.xs),
-            child: CupertinoButton(
-              padding: EdgeInsets.zero,
-              minimumSize: const Size(44, 44),
-              onPressed: () => onChanged(i),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: IosSpace.sm, vertical: IosSpace.xs),
-                decoration: BoxDecoration(
-                  color:
-                      active ? CupertinoColors.black : const Color(0x00000000),
-                  borderRadius: BorderRadius.circular(IosRadius.pill),
-                ),
-                child: Text(labels[i],
-                    style: IosType.footnote.copyWith(
-                        color: active
-                            ? CupertinoColors.white
-                            : IosColor.label(context))),
-              ),
-            ),
-          );
-        }),
-      ),
-    );
-  }
-}
-
 // ---------------------------------------------------------------------------
-// 1. Vitals detail — HR, SpO₂, BP, stress, HRV, temperature, body battery,
-//    UV and glucose behind one scrollable selector.
+// 1. Metric details (HR, SpO₂, BP, stress, HRV, steps) — ONE shared
+//    architecture in metric_detail.dart: MetricDefinition registry +
+//    data-source functions + MetricDetailScreen. Insights explores the same
+//    registry; capability gating uses the band's bitmap via store.supports.
 // ---------------------------------------------------------------------------
-
-class _VitalSpec {
-  const _VitalSpec(this.label, this.icon, this.color, this.unit);
-
-  final String label;
-  final IconData icon;
-  final Color color;
-  final String unit;
-}
-
-class VitalsDetailScreen extends StatefulWidget {
-  const VitalsDetailScreen({
-    super.key,
-    required this.store,
-    this.initialIndex = 0,
-  });
-
-  final AppStore store;
-  final int initialIndex;
-
-  @override
-  State<VitalsDetailScreen> createState() => _VitalsDetailScreenState();
-}
-
-class _VitalsDetailScreenState extends State<VitalsDetailScreen> {
-  late int _selected;
-
-  static const List<_VitalSpec> _specs = <_VitalSpec>[
-    _VitalSpec(
-        'Heart rate', CupertinoIcons.heart_fill, IosColor.red, 'bpm right now'),
-    _VitalSpec(
-        'SpO₂', CupertinoIcons.circle_lefthalf_fill, IosColor.teal, 'percent'),
-    _VitalSpec('Blood pressure', CupertinoIcons.gauge, IosColor.red, 'mmHg'),
-    _VitalSpec(
-        'Stress', CupertinoIcons.waveform_path, IosColor.orange, '0–100 scale'),
-    _VitalSpec(
-        'HRV', CupertinoIcons.heart_circle, IosColor.indigo, 'milliseconds'),
-  ];
-
-  /// Capability string for each spec, in order. Heart rate is verified on this
-  /// band and always available; the others need the band's capability bitmap.
-  static const List<String> _specActions = <String>[
-    'hr',
-    'spo2',
-    'blood pressure',
-    'stress',
-    'hrv',
-  ];
-
-  bool _isSupported(int index) => widget.store.supports(_specActions[index]);
-
-  /// Original spec indices the band reports support for. Unknown metrics are
-  /// hidden rather than shown with a permanent "no data".
-  List<int> get _visible => <int>[
-        for (var i = 0; i < _specs.length; i++)
-          if (_isSupported(i)) i,
-      ];
-
-  @override
-  void initState() {
-    super.initState();
-    _selected = widget.initialIndex.clamp(0, _specs.length - 1);
-  }
-
-  String _value(int index, Vitals v) {
-    switch (index) {
-      case 0:
-        // The last real sample the band sent (live or logged history). Never
-        // a timestamp byte: cmd 21 frames are not live readings.
-        if (v.liveHr.isNotEmpty) return '${v.liveHr.last.value.round()}';
-        if (v.hrHistory.isNotEmpty) return '${v.hrHistory.last}';
-        return _num(v.heartRate);
-      case 1:
-        return _num(v.spo2);
-      case 2:
-        return v.bpSystolic > 0 && v.bpDiastolic > 0
-            ? '${v.bpSystolic}/${v.bpDiastolic}'
-            : kNoData;
-      case 3:
-        final s = v.stress > 0
-            ? v.stress
-            : (v.stressSamples.isEmpty ? 0 : v.stressSamples.last);
-        return _num(s);
-      case 4:
-        final h = v.hrvSpot > 0
-            ? v.hrvSpot
-            : (v.hrvSamples.isEmpty ? 0 : v.hrvSamples.last);
-        return _num(h);
-      default:
-        // No temperature / body-battery / UV / glucose series is decoded yet.
-        return kNoData;
-    }
-  }
-
-  List<double> _series(int index, Vitals v) {
-    switch (index) {
-      case 0:
-        // Canonical timeline: real timestamped history + real live samples.
-        final timeline = v.hrTimeline;
-        if (timeline.isNotEmpty) {
-          return timeline
-              .map((e) => e.value.toDouble())
-              .toList(growable: false);
-        }
-        return v.hrHistory.map((e) => e.toDouble()).toList(growable: false);
-      case 1:
-        // Hourly maxima from bc 0x2A — never HR history, never a spot value.
-        return v.spo2Series.map((e) => e.toDouble()).toList(growable: false);
-      case 3:
-        return v.stressSamples.map((e) => e.toDouble()).toList(growable: false);
-      case 4:
-        return v.hrvSamples.map((e) => e.toDouble()).toList(growable: false);
-      default:
-        return const <double>[];
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-        animation: widget.store,
-        builder: (context, _) => _buildContent(context),
-      );
-
-  Widget _buildContent(BuildContext context) {
-    final v = widget.store.vitals;
-    final visible = _visible;
-    if (!visible.contains(_selected)) _selected = visible.first;
-    final hidden = <String>[
-      for (var i = 0; i < _specs.length; i++)
-        if (!visible.contains(i)) _specs[i].label,
-    ];
-    final spec = _specs[_selected];
-    final series = _series(_selected, v);
-    final hasChart = series.length >= 2;
-    final isReferenceOnly = _selected == 2;
-    // The spot value may be history-derived. Label it honestly whenever the
-    // optical sensor has not locked a live HR reading.
-    final hrIsFallback = _selected == 0 &&
-        widget.store.liveHrPhase != LiveHrPhase.locked &&
-        _value(0, v) != kNoData;
-    final hrTimes = _selected == 0
-        ? v.hrTimeline.map((e) => e.time).toList(growable: false)
-        : null;
-
-    return IosPage(
-      title: 'Vitals',
-      trailing: CupertinoButton(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        minimumSize: const Size(44, 44),
-        onPressed: widget.store.connected
-            ? widget.store.sync
-            : () => widget.store.showMessage('Connect the band before syncing'),
-        child: Text(widget.store.syncing ? 'Syncing' : 'Sync',
-            style: IosType.body.copyWith(
-              color: widget.store.connected
-                  ? IosColor.label(context)
-                  : IosColor.secondary(context),
-            )),
-      ),
-      slivers: <Widget>[
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: IosSpace.xs),
-            child: _PillSelector(
-              labels: visible.map((i) => _specs[i].label).toList(),
-              selected: visible.indexOf(_selected),
-              onChanged: (pos) => setState(() => _selected = visible[pos]),
-            ),
-          ),
-        ),
-        if (hidden.isNotEmpty)
-          SliverToBoxAdapter(
-            child: _Footnote(
-              'Hidden until the band reports support: ${hidden.join(', ')}. '
-              'The capability bitmap the band sends decides what is shown.',
-            ),
-          ),
-        SliverToBoxAdapter(
-          child: IosSection(
-            child: MetricCard(
-              icon: spec.icon,
-              label: spec.label,
-              value: _value(_selected, v),
-              unit: hrIsFallback ? 'bpm · latest recorded' : spec.unit,
-              color: spec.color,
-              spark: hasChart ? series : null,
-            ),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: IosSection(
-            title: 'Trend',
-            child: Padding(
-              padding: const EdgeInsets.all(IosSpace.md),
-              child: hasChart
-                  ? BarChart(
-                      values: series,
-                      color: spec.color,
-                      height: 160,
-                      labels: const <String>['Earlier', 'Midpoint', 'Now'],
-                      // Heart rate: real per-sample time + absolute bpm scale.
-                      times: hrTimes,
-                      showValueTime: _selected == 0,
-                      fixedMin: _selected == 0 ? 0 : null,
-                      fixedMax: _selected == 0 ? 220 : null,
-                    )
-                  : Container(
-                      height: 120,
-                      alignment: Alignment.center,
-                      child: Text(
-                          'No data recorded for ${spec.label.toLowerCase()}',
-                          textAlign: TextAlign.center,
-                          style: IosType.subhead
-                              .copyWith(color: IosColor.tertiary(context))),
-                    ),
-            ),
-          ),
-        ),
-        if ({1, 2, 3, 4}.contains(_selected))
-          SliverToBoxAdapter(
-            child: IosSection(
-              child: IosButton(
-                expanded: true,
-                label: widget.store.connected
-                    ? 'Measure ${spec.label.toLowerCase()} now'
-                    : 'Connect the band to measure',
-                onPressed: widget.store.connected
-                    ? () async {
-                        final rtype = <int, int>{
-                          1: OpenH59Rt.spo2,
-                          2: OpenH59Rt.bloodPressure,
-                          3: OpenH59Rt.stress,
-                          4: OpenH59Rt.hrv,
-                        }[_selected]!;
-                        await widget.store.measure(rtype);
-                        if (mounted) setState(() {});
-                      }
-                    : widget.store.connect,
-              ),
-            ),
-          ),
-        SliverToBoxAdapter(
-          child: IosSection(
-            title: 'Details',
-            children: <Widget>[
-              IosRow(
-                title: 'Source',
-                value: _value(_selected, v) == kNoData ? 'None' : v.deviceName,
-              ),
-              IosRow(
-                title: 'Last sync',
-                value: _relativeSync(v.lastSyncAt),
-              ),
-              IosRow(
-                title: 'Records',
-                value: hasChart ? '${series.length}' : kNoData,
-                subtitle: _selected == 1
-                    ? 'One highest reading per hour from your band'
-                    : null,
-              ),
-              if (_selected == 0)
-                IosRow(
-                  title: 'Live HR',
-                  value: widget.store.liveHrStatus,
-                  subtitle: hrIsFallback
-                      ? 'bpm above is the latest stored value, not a live reading'
-                      : 'From realtime readings from your band',
-                ),
-              if (_selected == 4 && v.latestRriMs != null)
-                IosRow(
-                  title: 'Latest RRI (raw interval)',
-                  value: '${v.latestRriMs} ms',
-                  subtitle: 'Raw beat-to-beat interval, not an HRV score',
-                ),
-              IosRow(
-                title: 'Measurement',
-                value: hasChart || _value(_selected, v) != kNoData
-                    ? 'Available'
-                    : 'Not available',
-                isLast: true,
-              ),
-            ],
-          ),
-        ),
-        if (_selected == 1)
-          const SliverToBoxAdapter(
-            child: _Footnote(
-              'The SpO₂ trend shows one maximum per hour from your band. '
-              'The value above is a spot result when one was measured; '
-              'missing hours are left blank, not interpolated.',
-            ),
-          ),
-        if (isReferenceOnly)
-          const SliverToBoxAdapter(
-            child: _Footnote(
-              'Reference only — this band is not a medical device. '
-              'Consult a qualified professional for clinical decisions.',
-            ),
-          ),
-        const SliverToBoxAdapter(
-          child: _Footnote(
-            'Metrics without a connected data source are shown as a dash. '
-            'No value is estimated or filled in.',
-          ),
-        ),
-      ],
-    );
-  }
-}
 
 // ---------------------------------------------------------------------------
 // 2. Sleep detail — staged sleep, timeline, efficiency/score and naps.
@@ -598,38 +76,31 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
     final rem = session?.remMinutes ?? 0;
     final light = session?.lightMinutes ?? 0;
     final total = session?.totalMinutes ?? 0;
-    final awakeSlices = session == null
-        ? <SleepStageSlice>[]
-        : session.stages.where((s) => s.stage == 'awake').toList();
-    final awake = awakeSlices.fold<int>(0, (sum, s) => sum + s.minutes);
-    final efficiency = awakeSlices.isNotEmpty && total > 0
-        ? ((total - awake) / total * 100).round()
+    final awake = session?.awakeMinutes ?? 0;
+    final hasAwakeSlices =
+        session?.stages.any((s) => s.stage == 'awake') ?? false;
+    final efficiency = hasAwakeSlices && total > 0
+        ? ((session?.asleepMinutes ?? 0) / total * 100).round()
         : null;
 
     return IosPage(
       title: 'Sleep',
-      trailing: CupertinoButton(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        minimumSize: const Size(44, 44),
-        onPressed: widget.store.connected
-            ? widget.store.sync
-            : () => widget.store.showMessage('Connect the band before syncing'),
-        child: Text(widget.store.syncing ? 'Syncing' : 'Sync',
-            style: IosType.body.copyWith(
-              color: widget.store.connected
-                  ? IosColor.label(context)
-                  : IosColor.secondary(context),
-            )),
+      trailing: SyncButton(
+        connected: widget.store.connected,
+        syncing: widget.store.syncing,
+        onSync: widget.store.sync,
+        onBlocked: () =>
+            widget.store.showMessage('Connect the band before syncing'),
       ),
       slivers: <Widget>[
         if (sessions.length > 1)
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: IosSpace.xs),
-              child: _PillSelector(
+              child: PillSelector(
                 labels: sessions
                     .map((s) =>
-                        '${_weekdays[s.start.weekday - 1]} ${s.start.day}')
+                        '${weekdayShortNames[s.start.weekday - 1]} ${s.start.day}')
                     .toList(),
                 selected: index,
                 onChanged: (i) => setState(() => _session = i),
@@ -652,9 +123,9 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
                   Text(
                     session == null
                         ? 'No sleep session recorded'
-                        : '${_weekdays[session.start.weekday - 1]} ${session.start.day} · '
-                            '${_hm(session.start.hour, session.start.minute)} – '
-                            '${_hm(session.end.hour, session.end.minute)}',
+                        : '${weekdayInitials[session.start.weekday - 1]} ${session.start.day} · '
+                            '${hm(session.start.hour, session.start.minute)} – '
+                            '${hm(session.end.hour, session.end.minute)}',
                     style: IosType.footnote
                         .copyWith(color: IosColor.secondary(context)),
                   ),
@@ -665,20 +136,7 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
                     Text('Stage graph unavailable — no session data',
                         style: IosType.subhead
                             .copyWith(color: IosColor.tertiary(context))),
-                  if (hasSession) ...<Widget>[
-                    const SizedBox(height: IosSpace.sm),
-                    Wrap(
-                      spacing: IosSpace.md,
-                      runSpacing: IosSpace.xs,
-                      children: <Widget>[
-                        _stageKey(IosColor.indigo, 'Deep', deep),
-                        _stageKey(IosColor.blue, 'Light', light),
-                        _stageKey(IosColor.teal, 'REM', rem),
-                        if (awake > 0)
-                          _stageKey(IosColor.orange, 'Awake', awake),
-                      ],
-                    ),
-                  ],
+                  // Stage totals live in the single Stages section below.
                 ],
               ),
             ),
@@ -690,21 +148,21 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
             children: <Widget>[
               IosRow(
                   title: 'Light',
-                  value: hasSession ? _minutesLabel(light) : kNoData),
+                  value: hasSession ? minutesLabel(light) : kNoData),
               IosRow(
                   title: 'Deep',
-                  value: hasSession ? _minutesLabel(deep) : kNoData),
+                  value: hasSession ? minutesLabel(deep) : kNoData),
               IosRow(
                   title: 'REM',
-                  value: hasSession ? _minutesLabel(rem) : kNoData),
+                  value: hasSession ? minutesLabel(rem) : kNoData),
               IosRow(
                 title: 'Awake',
-                value: awake > 0 ? _minutesLabel(awake) : kNoData,
+                value: awake > 0 ? minutesLabel(awake) : kNoData,
                 subtitle: awake > 0 ? null : 'No awake minutes in this session',
               ),
               IosRow(
                 title: 'Total',
-                value: hasSession ? _minutesLabel(total) : kNoData,
+                value: hasSession ? minutesLabel(total) : kNoData,
                 isLast: true,
               ),
             ],
@@ -731,18 +189,13 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
                     ? 'No session to score'
                     : 'Derived in-app from real stages — not band-reported',
               ),
-              // App-side sleep goal; local, NOT band-synced TargetSettingReq.
-              _SliderRow(
+              IosRow(
                 title: 'Sleep goal',
-                valueLabel:
-                    '${widget.store.sleepGoalMinutes ~/ 60}h ${widget.store.sleepGoalMinutes % 60}m',
-                value: widget.store.sleepGoalMinutes.toDouble(),
-                min: 60,
-                max: 1440,
-                divisions: 138,
-                subtitle:
-                    'Stored on this phone; not synced to the band',
-                onChanged: (v) => widget.store.setSleepGoalMinutes(v.round()),
+                value: shortMinutesLabel(widget.store.sleepGoalMinutes),
+                subtitle: hasSession
+                    ? '${shortMinutesLabel(total)} recorded · change it in Settings'
+                    : 'Change it in Settings',
+                isLast: true,
               ),
             ],
           ),
@@ -753,6 +206,7 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
                 horizontal: IosSpace.md, vertical: IosSpace.xs),
             child: IosButton(
               expanded: true,
+              secondary: true,
               label: 'Check extra sleep details',
               onPressed: widget.store.connected
                   ? () async {
@@ -778,7 +232,7 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
                     title: '${widget.store.vitals.cmd13Sleep[i].start.month}/'
                         '${widget.store.vitals.cmd13Sleep[i].start.day}',
                     subtitle: 'Separate from band-recorded sleep; unverified',
-                    value: _minutesLabel(
+                    value: minutesLabel(
                         widget.store.vitals.cmd13Sleep[i].totalMinutes),
                     isLast: i == widget.store.vitals.cmd13Sleep.length - 1,
                   ),
@@ -796,34 +250,19 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
       ],
     );
   }
-
-  Widget _stageKey(Color color, String label, int minutes) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-                color: color, borderRadius: BorderRadius.circular(2))),
-        const SizedBox(width: IosSpace.xxs),
-        Text('$label ${_minutesLabel(minutes)}',
-            style:
-                IosType.caption.copyWith(color: IosColor.secondary(context))),
-      ],
-    );
-  }
 }
 
 // The stage-bar painter lives in ui.dart as the shared SleepStageBarsPainter /
 // SleepStageBar so the Today highlights and this screen render identically.
 
 // ---------------------------------------------------------------------------
-// 3. Sport — all 176 vendor sport types, start/stop, GPS placeholder, summary.
+// Sport — unique band sport types, start/stop, band workouts.
 // ---------------------------------------------------------------------------
 
-/// Static map of the 176 coded sport IDs from the vendor `SportTypeCatalog`.
-/// Kept in Dart so no vendor strings are needed at runtime.
+/// Vendor sport IDs from `SportTypeCatalog`, keyed by coded id. The picker
+/// shows `kSportTypes` entries with duplicate display names removed; counts
+/// always come from `kSportTypeCount`, never a hardcoded number. Kept in Dart
+/// so no vendor strings are needed at runtime.
 const Map<int, String> kSportTypes = <int, String>{
   4: 'Walk',
   5: 'Rope skipping',
@@ -1003,6 +442,18 @@ const Map<int, String> kSportTypes = <int, String>{
   238: 'Driving',
 };
 
+/// Vendor sport IDs with duplicate display names removed (first ID by sorted
+/// vendor id wins). The shipped picker count always comes from this list.
+final List<int> kUniqueSportIds = List<int>.unmodifiable(() {
+  final sorted = kSportTypes.keys.toList()..sort();
+  final seen = <String>{};
+  return sorted
+      .where((id) => seen.add((kSportTypes[id] ?? '').toLowerCase()))
+      .toList();
+}());
+
+int get kSportTypeCount => kUniqueSportIds.length;
+
 class SportScreen extends StatefulWidget {
   const SportScreen({super.key, required this.store});
 
@@ -1029,11 +480,7 @@ class _SportScreenState extends State<SportScreen> {
   @override
   void initState() {
     super.initState();
-    final sorted = kSportTypes.keys.toList()..sort();
-    final seen = <String>{};
-    _ids = sorted
-        .where((id) => seen.add((kSportTypes[id] ?? '').toLowerCase()))
-        .toList();
+    _ids = List<int>.of(kUniqueSportIds);
     _sportIndex = _ids.indexOf(4);
     if (_sportIndex < 0) _sportIndex = 0;
   }
@@ -1044,11 +491,13 @@ class _SportScreenState extends State<SportScreen> {
     super.dispose();
   }
 
-  bool _toggling = false;
+  /// True while a start/stop frame is in flight; the primary button renders
+  /// disabled so a second tap can neither double-start nor double-stop.
+  bool _busy = false;
 
   Future<void> _toggleSession() async {
-    if (_toggling) return;
-    _toggling = true;
+    if (_busy) return;
+    setState(() => _busy = true);
     try {
       widget.store.tap();
       final sportId = _ids[_sportIndex];
@@ -1115,13 +564,18 @@ class _SportScreenState extends State<SportScreen> {
         setState(() => _elapsed = DateTime.now().difference(start));
       });
     } finally {
-      _toggling = false;
+      if (mounted) {
+        setState(() => _busy = false);
+      } else {
+        _busy = false;
+      }
     }
   }
 
   void _showSportPicker() {
     if (_running) {
-      widget.store.showMessage('Stop the active session before switching sport');
+      widget.store
+          .showMessage('Stop the active session before switching sport');
       return;
     }
     final query = TextEditingController();
@@ -1251,51 +705,56 @@ class _SportScreenState extends State<SportScreen> {
         SliverToBoxAdapter(
           child: IosSection(
             title: 'Session',
-            child: Padding(
-              padding: const EdgeInsets.all(IosSpace.md),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  Text(_durationLabel(displayed),
-                      style: IosType.metric
-                          .copyWith(color: IosColor.label(context))),
-                  const SizedBox(height: 2),
-                  Text(
-                    _running
-                        ? 'Local stopwatch · ${kSportTypes[sportId]}'
-                        : hasSummary
-                            ? 'Finished · ${kSportTypes[sportId]}'
-                            : 'Ready · ${kSportTypes[sportId]}',
-                    style: IosType.footnote
-                        .copyWith(color: IosColor.secondary(context)),
-                  ),
-                  const SizedBox(height: IosSpace.lg),
-                  IosButton(
-                    expanded: true,
-                    label: _running ? 'Stop session' : 'Start session',
-                    onPressed: _toggleSession,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: IosSection(
-            title: 'Setup',
             children: <Widget>[
+              // Choose the activity first: the start action below applies to
+              // this selection.
               IosRow(
                 icon: CupertinoIcons.flame_fill,
-                tileColor: IosColor.orange,
                 title: 'Sport type',
                 subtitle: '${_ids.length} coded types available',
                 value: kSportTypes[sportId],
                 showChevron: true,
                 onTap: _showSportPicker,
               ),
+              Padding(
+                padding: const EdgeInsets.all(IosSpace.md),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    Text(durationLabel(displayed),
+                        style: IosType.metric
+                            .copyWith(color: IosColor.label(context))),
+                    const SizedBox(height: 2),
+                    Text(
+                      _running
+                          ? 'Local stopwatch · ${kSportTypes[sportId]}'
+                          : hasSummary
+                              ? 'Finished · ${kSportTypes[sportId]}'
+                              : 'Ready · ${kSportTypes[sportId]}',
+                      style: IosType.footnote
+                          .copyWith(color: IosColor.secondary(context)),
+                    ),
+                    const SizedBox(height: IosSpace.lg),
+                    IosButton(
+                      expanded: true,
+                      enabled: !_busy,
+                      label: _busy
+                          ? (_running ? 'Stopping…' : 'Starting…')
+                          : (_running ? 'Stop session' : 'Start session'),
+                      onPressed: _toggleSession,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        SliverToBoxAdapter(
+          child: IosSection(
+            title: 'Band',
+            children: <Widget>[
               IosRow(
                 icon: CupertinoIcons.dot_radiowaves_left_right,
-                tileColor: IosColor.blue,
                 title: 'Band session',
                 subtitle: _bandError ??
                     (_bandSent
@@ -1307,9 +766,8 @@ class _SportScreenState extends State<SportScreen> {
               ),
               IosRow(
                 icon: CupertinoIcons.heart_fill,
-                tileColor: IosColor.red,
                 title: 'Heart rate',
-                value: _num(widget.store.vitals.heartRate),
+                value: numOrDash(widget.store.vitals.heartRate),
                 subtitle: widget.store.liveHrPhase == LiveHrPhase.locked
                     ? 'bpm · live while connected'
                     : 'bpm · latest today',
@@ -1326,28 +784,18 @@ class _SportScreenState extends State<SportScreen> {
             child: IosSection(
               title: 'Summary',
               children: <Widget>[
-                IosRow(title: 'Duration', value: _durationLabel(displayed)),
                 IosRow(
-                  title: 'Distance',
-                  value: kNoData,
-                  subtitle: 'No GPS track recorded',
-                ),
-                IosRow(title: 'Calories', value: kNoData),
-                IosRow(title: 'Steps', value: kNoData),
-                IosRow(
-                  title: 'Route',
-                  value: kNoData,
-                  subtitle: 'GPS placeholder',
-                  isLast: true,
-                ),
+                    title: 'Duration',
+                    value: durationLabel(displayed),
+                    isLast: true),
               ],
             ),
           ),
         const SliverToBoxAdapter(
           child: _Footnote(
             'Elapsed time comes from the phone clock and is real. Distance, '
-            'calories, steps and route stay blank until a sensor or GPS '
-            'source is connected.',
+            'calories, steps and route are not shown unless a real source '
+            'provides them.',
           ),
         ),
       ],
@@ -1383,7 +831,6 @@ class _BandWorkoutsSection extends StatelessWidget {
     final children = <Widget>[
       IosRow(
         icon: CupertinoIcons.checkmark_seal,
-        tileColor: IosColor.green,
         title: workouts.isEmpty
             ? 'No workouts on the band'
             : '${workouts.length} workout${workouts.length == 1 ? '' : 's'} on the band',
@@ -1398,7 +845,7 @@ class _BandWorkoutsSection extends StatelessWidget {
     for (var i = workouts.length - 1; i >= 0 && i >= workouts.length - 8; i--) {
       final w = workouts[i];
       final name = kSportTypes[w.sportType] ?? 'Sport ${w.sportType}';
-      final dur = _minutesLabel((w.durationSec / 60).round());
+      final dur = minutesLabel((w.durationSec / 60).round());
       final dist = w.distanceM > 0
           ? '${(w.distanceM / 1000).toStringAsFixed(2)} km'
           : kNoData;
@@ -1434,7 +881,7 @@ class _Alarm {
   int repeat = 0; // bit 0 = Mon ... bit 6 = Sun
   bool enabled = true;
 
-  String get time => _hm(hour, minute);
+  String get time => hm(hour, minute);
 
   String get repeatLabel {
     if (repeat == 0) return 'Once';
@@ -1443,7 +890,7 @@ class _Alarm {
     if (repeat == 0x60) return 'Weekends';
     final days = <String>[];
     for (var i = 0; i < 7; i++) {
-      if (repeat & (1 << i) != 0) days.add(_dayNames[i]);
+      if (repeat & (1 << i) != 0) days.add(weekdayShortNames[i]);
     }
     return days.join(', ');
   }
@@ -1482,7 +929,7 @@ class _AlarmsScreenState extends State<AlarmsScreen> {
     _alarms.sort((a, b) => a.slot.compareTo(b.slot));
   }
 
-  void _persist() => widget.store.saveAlarms(_alarms
+  Future<void> _persist() => widget.store.saveAlarms(_alarms
       .map((a) => <String, dynamic>{
             'slot': a.slot,
             'hour': a.hour,
@@ -1542,7 +989,7 @@ class _AlarmsScreenState extends State<AlarmsScreen> {
               _alarms.add(alarm);
               _alarms.sort((a, b) => a.slot.compareTo(b.slot));
             });
-            _persist();
+            unawaited(_persist());
             if (navigator.canPop()) navigator.pop();
             widget.store.showMessage(!connected
                 ? 'Saved on this phone — connect the band to write it'
@@ -1574,7 +1021,7 @@ class _AlarmsScreenState extends State<AlarmsScreen> {
             final sent = connected ? await _push(alarm) : false;
             if (!mounted) return;
             setState(() {});
-            _persist();
+            unawaited(_persist());
             if (navigator.canPop()) navigator.pop();
             widget.store.showMessage(!connected
                 ? 'Saved on this phone — connect the band to write it'
@@ -1591,7 +1038,7 @@ class _AlarmsScreenState extends State<AlarmsScreen> {
           final connected = widget.store.connected;
           final cleared = connected ? await _clear(alarm) : false;
           setState(() => _alarms.remove(alarm));
-          _persist();
+          unawaited(_persist());
           navigator.pop();
           widget.store.showMessage(!connected
               ? 'Alarm removed here'
@@ -1628,13 +1075,13 @@ class _AlarmsScreenState extends State<AlarmsScreen> {
                     IosRow(
                       title: 'No alarms',
                       subtitle: 'Add one to schedule a silent band wake-up',
+                      isLast: true,
                     ),
                   ]
                 : List<Widget>.generate(_alarms.length, (i) {
                     final alarm = _alarms[i];
                     return IosRow(
                       icon: CupertinoIcons.alarm,
-                      tileColor: IosColor.indigo,
                       title: alarm.time,
                       subtitle: alarm.repeatLabel,
                       value: alarm.enabled ? 'On' : 'Off',
@@ -1732,9 +1179,14 @@ class _AlarmEditorState extends State<_AlarmEditor> {
                         style: IosType.body
                             .copyWith(color: IosColor.secondary(context))),
                   ),
-                  Text(widget.isNew ? 'New alarm' : 'Edit alarm',
-                      style: IosType.headline
-                          .copyWith(color: IosColor.label(context))),
+                  Expanded(
+                    child: Text(widget.isNew ? 'New alarm' : 'Edit alarm',
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: IosType.headline
+                            .copyWith(color: IosColor.label(context))),
+                  ),
                   CupertinoButton(
                     padding: EdgeInsets.zero,
                     minimumSize: const Size(44, 44),
@@ -1793,39 +1245,47 @@ class _AlarmEditorState extends State<_AlarmEditor> {
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: IosSpace.md),
+              // Expanded cells: seven 44 pt targets do not fit a 320 pt
+              // screen, so each day gets an equal share and the circle stays
+              // centered inside the full-height tap target.
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: List<Widget>.generate(7, (i) {
                   final active = _repeat & (1 << i) != 0;
-                  return CupertinoButton(
-                    padding: EdgeInsets.zero,
-                    minimumSize: const Size(44, 44),
-                    onPressed: () => setState(() {
-                      _repeat =
-                          active ? _repeat & ~(1 << i) : _repeat | (1 << i);
-                    }),
-                    child: Container(
-                      width: 40,
-                      height: 40,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: active
-                            ? CupertinoColors.black
-                            : const Color(0x00000000),
-                        shape: BoxShape.circle,
+                  return Expanded(
+                    child: CupertinoButton(
+                      padding: EdgeInsets.zero,
+                      minimumSize: const Size(0, 44),
+                      onPressed: () => setState(() {
+                        _repeat =
+                            active ? _repeat & ~(1 << i) : _repeat | (1 << i);
+                      }),
+                      child: Container(
+                        height: 44,
+                        alignment: Alignment.center,
+                        child: Container(
+                          width: 34,
+                          height: 34,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: active
+                                ? CupertinoColors.black
+                                : const Color(0x00000000),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Text(weekdayInitials[i],
+                              style: IosType.footnote.copyWith(
+                                  color: active
+                                      ? CupertinoColors.white
+                                      : IosColor.label(context))),
+                        ),
                       ),
-                      child: Text(_weekdays[i],
-                          style: IosType.footnote.copyWith(
-                              color: active
-                                  ? CupertinoColors.white
-                                  : IosColor.label(context))),
                     ),
                   );
                 }),
               ),
             ),
             const SizedBox(height: IosSpace.sm),
-            _SwitchRow(
+            SwitchRow(
               title: 'Enabled',
               subtitle: 'The band buzzes silently at the set time',
               value: _enabled,
@@ -1839,10 +1299,36 @@ class _AlarmEditorState extends State<_AlarmEditor> {
                 child: CupertinoButton(
                   padding: EdgeInsets.zero,
                   minimumSize: const Size(44, 44),
-                  onPressed: widget.onDelete,
+                  // A deleted alarm is gone from both the phone copy and the
+                  // band slot, so the irreversible action confirms first and
+                  // is styled as destructive.
+                  onPressed: widget.onDelete == null
+                      ? null
+                      : () async {
+                          final delete = widget.onDelete!;
+                          final ok = await showCupertinoDialog<bool>(
+                            context: context,
+                            builder: (ctx) => CupertinoAlertDialog(
+                              title: const Text('Delete this alarm?'),
+                              content: const Text(
+                                  'It will be removed from this phone and cleared on the band.'),
+                              actions: <Widget>[
+                                CupertinoDialogAction(
+                                  onPressed: () => Navigator.pop(ctx, false),
+                                  child: const Text('Cancel'),
+                                ),
+                                CupertinoDialogAction(
+                                  isDestructiveAction: true,
+                                  onPressed: () => Navigator.pop(ctx, true),
+                                  child: const Text('Delete'),
+                                ),
+                              ],
+                            ),
+                          );
+                          if (ok == true) delete();
+                        },
                   child: Text('Delete alarm',
-                      style: IosType.body
-                          .copyWith(color: IosColor.label(context))),
+                      style: IosType.body.copyWith(color: IosColor.red)),
                 ),
               ),
           ],
@@ -1853,222 +1339,24 @@ class _AlarmEditorState extends State<_AlarmEditor> {
 }
 
 // ---------------------------------------------------------------------------
-// 5. Find band — haptic via the store plus visual feedback.
-// ---------------------------------------------------------------------------
-
-class FindBandScreen extends StatefulWidget {
-  const FindBandScreen({super.key, required this.store});
-
-  final AppStore store;
-
-  @override
-  State<FindBandScreen> createState() => _FindBandScreenState();
-}
-
-class _FindBandScreenState extends State<FindBandScreen>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _pulse = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1200),
-  );
-  bool _searching = false;
-  String? _result;
-
-  @override
-  void dispose() {
-    _pulse.dispose();
-    super.dispose();
-  }
-
-  Future<void> _find() async {
-    if (_searching) return;
-    widget.store.tap();
-    setState(() {
-      _searching = true;
-      _result = 'Sending locate signal…';
-    });
-    if (widget.store.connected) {
-      _pulse.repeat();
-      final ok = await widget.store.sendRaw(DeviceControl().findBand());
-      if (!mounted) return;
-      setState(() {
-        _result = ok
-            ? 'Locate signal sent to the band; band buzz requested'
-            : 'Locate command failed — see Last error';
-      });
-      widget.store.showMessage(_result!);
-    } else {
-      if (!mounted) return;
-      final phoneHaptic = widget.store.haptics && !widget.store.quietHours;
-      setState(() {
-        _result = phoneHaptic
-            ? 'Phone haptic fired; connect the band to send a locate signal'
-            : 'Connect the band; phone haptic is currently disabled';
-      });
-      widget.store.showMessage(_result!);
-    }
-    if (!mounted) return;
-    setState(() => _searching = false);
-    _pulse.stop();
-    _pulse.reset();
-  }
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-        animation: widget.store,
-        builder: (context, _) => _buildContent(context),
-      );
-
-  Widget _buildContent(BuildContext context) {
-    return IosPage(
-      title: 'Find band',
-      slivers: <Widget>[
-        SliverToBoxAdapter(
-          child: IosSection(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: IosSpace.lg),
-              child: Column(
-                children: <Widget>[
-                  SizedBox(
-                    width: 180,
-                    height: 180,
-                    child: AnimatedBuilder(
-                      animation: _pulse,
-                      builder: (BuildContext context, Widget? child) {
-                        return CustomPaint(
-                          painter: _FindPulsePainter(
-                            progress: _searching ? _pulse.value : 0,
-                            active: _searching,
-                          ),
-                          child: const Center(
-                            child: Icon(CupertinoIcons.bluetooth,
-                                size: 38, color: CupertinoColors.black),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: IosSpace.md),
-                  Text(
-                    _searching
-                        ? 'Sending locate signal…'
-                        : (_result ?? 'Ready to locate'),
-                    style: IosType.headline
-                        .copyWith(color: IosColor.label(context)),
-                  ),
-                  const SizedBox(height: IosSpace.xs),
-                  Text(
-                    widget.store.connected
-                        ? 'Your band will buzz so you can find it.'
-                        : 'Connect the band to send the locate signal.',
-                    textAlign: TextAlign.center,
-                    style: IosType.subhead
-                        .copyWith(color: IosColor.secondary(context)),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-                horizontal: IosSpace.md, vertical: IosSpace.sm),
-            child: IosButton(
-              expanded: true,
-              label: _searching ? 'Sending…' : 'Find band',
-              onPressed: _find,
-            ),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: IosSection(
-            title: 'Feedback',
-            children: <Widget>[
-              IosRow(
-                title: 'Connection',
-                value: widget.store.connected
-                    ? 'Connected'
-                    : (widget.store.connecting
-                        ? 'Connecting'
-                        : 'Not connected'),
-                isLast: true,
-              ),
-            ],
-          ),
-        ),
-        const SliverToBoxAdapter(
-          child: _Footnote(
-            'The phone haptic is real when enabled. Band vibration is only '
-            'requested when connected; no band-side acknowledgement is claimed.',
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _FindPulsePainter extends CustomPainter {
-  _FindPulsePainter({required this.progress, required this.active});
-
-  final double progress;
-  final bool active;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final base = math.min(size.width, size.height) / 2 - 8;
-    canvas.drawCircle(
-      center,
-      base * 0.55,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1
-        ..color = IosColor.gray.withValues(alpha: 0.25),
-    );
-    if (!active) return;
-    for (var i = 0; i < 3; i++) {
-      final phase = (progress + i / 3) % 1.0;
-      final radius = base * (0.45 + phase * 0.55);
-      canvas.drawCircle(
-        center,
-        radius,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2
-          ..color = CupertinoColors.black.withValues(alpha: (1 - phase) * 0.5),
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _FindPulsePainter old) =>
-      old.progress != progress || old.active != active;
-}
-
-// ---------------------------------------------------------------------------
-// 7. Data — export / import, sync status, retention, integrations.
+// Data — export / import, sync status, retention.
 // ---------------------------------------------------------------------------
 
 class DataScreen extends StatefulWidget {
   const DataScreen({
     super.key,
     required this.store,
-    this.reportStore,
     this.exporter = const HealthExporter(),
     this.importer = const HealthImporter(),
     this.onImported,
     this.onExport,
-    this.onApiKeyChanged,
   });
 
   final AppStore store;
-  final AiReportStore? reportStore;
   final HealthExporter exporter;
   final HealthImporter importer;
   final ValueChanged<Vitals>? onImported;
   final Future<void> Function(String filename, String content)? onExport;
-  final ValueChanged<String>? onApiKeyChanged;
 
   @override
   State<DataScreen> createState() => _DataScreenState();
@@ -2078,7 +1366,9 @@ class _DataScreenState extends State<DataScreen> {
   static const List<int> retentionDaysOptions = <int>[0, 365, 90];
 
   static int _retentionDaysToIndex(int days) =>
-      retentionDaysOptions.contains(days) ? retentionDaysOptions.indexOf(days) : 0;
+      retentionDaysOptions.contains(days)
+          ? retentionDaysOptions.indexOf(days)
+          : 0;
 
   late int _retention = _retentionDaysToIndex(widget.store.retentionDays);
   String? _message;
@@ -2093,41 +1383,20 @@ class _DataScreenState extends State<DataScreen> {
         ? widget.exporter.exportCsv(widget.store.vitals)
         : widget.exporter.exportJson(widget.store.vitals);
     final filename = buildExportFilename(extension: extension);
-    // Await the host before claiming the export was prepared.
-    await widget.onExport?.call(filename, content);
-    _say('Prepared $filename (${content.length} chars)');
-    if (!mounted) return;
-    await showCupertinoDialog<void>(
-      context: context,
-      builder: (ctx) => CupertinoAlertDialog(
-        title: const Text('Export ready'),
-        content: Padding(
-          padding: const EdgeInsets.only(top: IosSpace.xs),
-          child: Column(
-            children: <Widget>[
-              Text(filename,
-                  style: IosType.footnote
-                      .copyWith(color: IosColor.secondary(ctx))),
-              const SizedBox(height: IosSpace.xs),
-              Text(
-                content.length > 240
-                    ? '${content.substring(0, 240)}…'
-                    : content,
-                textAlign: TextAlign.left,
-                style: IosType.caption.copyWith(color: IosColor.label(ctx)),
-              ),
-            ],
-          ),
-        ),
-        actions: <Widget>[
-          CupertinoDialogAction(
-            isDefaultAction: true,
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Done'),
-          ),
-        ],
-      ),
-    );
+    final handler = widget.onExport;
+    // The clipboard copy is the whole action; there is no file and no share
+    // sheet, so exactly one confirmation is shown and nothing is claimed
+    // when the host is not wired.
+    if (handler == null) {
+      _say('Export is not available in this build');
+      return;
+    }
+    try {
+      await handler(filename, content);
+      _say('Copied $filename to the clipboard (${content.length} characters)');
+    } catch (error) {
+      _say('Could not copy the export: $error');
+    }
   }
 
   Future<void> _import() async {
@@ -2203,7 +1472,7 @@ class _DataScreenState extends State<DataScreen> {
     final deviceName =
         vitals.deviceName.isEmpty ? 'No band bound' : vitals.deviceName;
     return IosPage(
-      title: 'Data',
+      title: 'Data management',
       slivers: <Widget>[
         // Hero card: connection state, last sync and the one primary action
         // together — nothing to hunt for.
@@ -2237,16 +1506,21 @@ class _DataScreenState extends State<DataScreen> {
                                 .copyWith(color: IosColor.label(context)),
                             overflow: TextOverflow.ellipsis),
                       ),
-                      Text(
-                        store.connecting
-                            ? 'Connecting…'
-                            : connected
-                                ? 'Connected'
-                                : 'Not connected',
-                        style: IosType.subhead.copyWith(
-                            color: connected
-                                ? IosColor.green
-                                : IosColor.secondary(context)),
+                      Flexible(
+                        child: Text(
+                          store.connecting
+                              ? 'Connecting…'
+                              : connected
+                                  ? 'Connected'
+                                  : 'Not connected',
+                          maxLines: 2,
+                          textAlign: TextAlign.end,
+                          overflow: TextOverflow.ellipsis,
+                          style: IosType.subhead.copyWith(
+                              color: connected
+                                  ? IosColor.green
+                                  : IosColor.secondary(context)),
+                        ),
                       ),
                     ],
                   ),
@@ -2254,7 +1528,7 @@ class _DataScreenState extends State<DataScreen> {
                   Text(
                     vitals.lastSyncAt == null
                         ? 'Never synced yet'
-                        : 'Last synced ${_relativeSync(vitals.lastSyncAt)}',
+                        : 'Last synced ${relativeAgo(vitals.lastSyncAt)}',
                     style: IosType.headline
                         .copyWith(color: IosColor.label(context)),
                   ),
@@ -2265,15 +1539,6 @@ class _DataScreenState extends State<DataScreen> {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis),
                   ],
-                  const SizedBox(height: IosSpace.md),
-                  IosButton(
-                    expanded: true,
-                    label: store.syncing ? 'Syncing…' : 'Sync now',
-                    onPressed: store.connected
-                        ? store.sync
-                        : () => store
-                            .showMessage('Connect the band before syncing'),
-                  ),
                 ],
               ),
             ),
@@ -2284,7 +1549,7 @@ class _DataScreenState extends State<DataScreen> {
           child: IosSection(
             title: 'Automatic sync',
             children: <Widget>[
-              _SwitchRow(
+              SwitchRow(
                 title: 'Auto sync',
                 subtitle: 'Pull steps, HR, stress and sleep while connected',
                 value: store.autoSync,
@@ -2300,7 +1565,7 @@ class _DataScreenState extends State<DataScreen> {
                         style: IosType.footnote
                             .copyWith(color: IosColor.secondary(context))),
                     const SizedBox(height: IosSpace.xs),
-                    _PillSelector(
+                    PillSelector(
                       labels: const <String>[
                         'Off',
                         '15 min',
@@ -2323,26 +1588,30 @@ class _DataScreenState extends State<DataScreen> {
             children: <Widget>[
               IosRow(
                 title: 'JSON',
-                subtitle: 'Full export with schema version and UTC timestamps',
+                subtitle:
+                    'Full export with schema version and UTC timestamps · copied to the clipboard',
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(
                     IosSpace.md, IosSpace.xs, IosSpace.md, IosSpace.sm),
                 child: IosButton(
                   expanded: true,
+                  secondary: true,
                   label: 'Copy JSON',
                   onPressed: () => _export('json'),
                 ),
               ),
               IosRow(
                 title: 'CSV',
-                subtitle: 'Steps, HR history and sleep as plain rows',
+                subtitle:
+                    'Steps, HR history and sleep as plain rows · copied to the clipboard',
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(
                     IosSpace.md, IosSpace.xs, IosSpace.md, IosSpace.sm),
                 child: IosButton(
                   expanded: true,
+                  secondary: true,
                   label: 'Copy CSV',
                   onPressed: () => _export('csv'),
                 ),
@@ -2357,6 +1626,7 @@ class _DataScreenState extends State<DataScreen> {
                     IosSpace.md, IosSpace.sm, IosSpace.md, IosSpace.md),
                 child: IosButton(
                   expanded: true,
+                  secondary: true,
                   label: 'Import JSON',
                   onPressed: _import,
                 ),
@@ -2388,7 +1658,7 @@ class _DataScreenState extends State<DataScreen> {
                       style: IosType.body
                           .copyWith(color: IosColor.label(context))),
                   const SizedBox(height: IosSpace.xs),
-                  _PillSelector(
+                  PillSelector(
                     labels: _retentionOptions,
                     selected: _retention,
                     onChanged: (v) async {
@@ -2723,7 +1993,7 @@ class _AiInsightsScreenState extends State<AiInsightsScreen> {
           child: IosSection(
             title: 'Privacy first',
             children: <Widget>[
-              _SwitchRow(
+              SwitchRow(
                 title: 'Enable AI insights',
                 subtitle: 'Nothing is sent until you turn this on',
                 value: _optedIn,
@@ -2762,14 +2032,16 @@ class _AiInsightsScreenState extends State<AiInsightsScreen> {
           child: Padding(
             padding: const EdgeInsets.symmetric(
                 horizontal: IosSpace.md, vertical: IosSpace.sm),
-            child: IosButton(
-              expanded: true,
-              label: _loading
-                  ? 'Generating…'
-                  : (_optedIn ? 'Generate report' : 'Turn on insights'),
-              onPressed: _loading
-                  ? () {}
-                  : _optedIn
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                IosButton(
+                  expanded: true,
+                  enabled: !_loading,
+                  label: _loading
+                      ? 'Generating…'
+                      : (_optedIn ? 'Generate report' : 'Turn on insights'),
+                  onPressed: _optedIn
                       ? _generate
                       : () {
                           // Consent is explicit: turning it on does not also
@@ -2778,6 +2050,19 @@ class _AiInsightsScreenState extends State<AiInsightsScreen> {
                           widget.store.setAiOptedIn(true);
                           setState(() => _optedIn = true);
                         },
+                ),
+                if (_optedIn && !_loading)
+                  Padding(
+                    padding: const EdgeInsets.only(top: IosSpace.xs),
+                    child: Text(
+                      'Generate sends aggregated health numbers to Gemini. '
+                      'Nothing is sent automatically.',
+                      textAlign: TextAlign.center,
+                      style: IosType.caption
+                          .copyWith(color: IosColor.tertiary(context)),
+                    ),
+                  ),
+              ],
             ),
           ),
         ),
@@ -2827,7 +2112,7 @@ class _AiInsightsScreenState extends State<AiInsightsScreen> {
                         Padding(
                           padding: const EdgeInsets.only(top: IosSpace.sm),
                           child: Text(
-                              'Generated ${_relativeSync(_outcome!.generatedAt)}',
+                              'Generated ${relativeAgo(_outcome!.generatedAt)}',
                               style: IosType.caption
                                   .copyWith(color: IosColor.tertiary(context))),
                         ),
@@ -2900,6 +2185,7 @@ class _AiInsightsScreenState extends State<AiInsightsScreen> {
                             horizontal: IosSpace.md, vertical: IosSpace.sm),
                         child: IosButton(
                           expanded: true,
+                          secondary: true,
                           label: 'Clear saved AI reports',
                           onPressed: _clearReports,
                         ),
@@ -2938,15 +2224,10 @@ class _PermissionExplainer {
   final bool required;
 }
 
-class OnboardingPermissionsScreen extends StatelessWidget {
-  const OnboardingPermissionsScreen({
-    super.key,
-    required this.store,
-    this.onContinue,
-  });
-
-  final AppStore store;
-  final VoidCallback? onContinue;
+/// The static "what we ask for" explainer list. Shared by onboarding and the
+/// one canonical Permissions & Alerts screen — one description, one place.
+class PermissionExplainers extends StatelessWidget {
+  const PermissionExplainers({super.key});
 
   static const List<_PermissionExplainer> _rows = <_PermissionExplainer>[
     _PermissionExplainer(
@@ -2972,8 +2253,7 @@ class OnboardingPermissionsScreen extends StatelessWidget {
     _PermissionExplainer(
       CupertinoIcons.chat_bubble,
       'SMS',
-      'Optional. Buzzes the band on incoming SMS; message text is not read. '
-          'Quick reply sends an SMS you type.',
+      'Optional. Buzzes the band on incoming SMS; message text is not read.',
       false,
     ),
     _PermissionExplainer(
@@ -2986,83 +2266,95 @@ class OnboardingPermissionsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return IosPage(
-      title: 'Permissions',
-      slivers: <Widget>[
-        SliverToBoxAdapter(
-          child: IosSection(
-            title: 'What we ask for',
-            children: List<Widget>.generate(_rows.length, (i) {
-              final row = _rows[i];
-              return IosRow(
-                icon: row.icon,
-                tileColor: IosColor.blue,
-                title: row.title,
-                subtitle: row.body,
-                value: row.required ? 'Required' : 'Optional',
-                isLast: i == _rows.length - 1,
-              );
-            }),
+    return IosSection(
+      title: 'What we ask for',
+      children: List<Widget>.generate(_rows.length, (i) {
+        final row = _rows[i];
+        return IosRow(
+          icon: row.icon,
+          title: row.title,
+          subtitle: row.body,
+          value: row.required ? 'Required' : 'Optional',
+          isLast: i == _rows.length - 1,
+        );
+      }),
+    );
+  }
+}
+
+/// Explicit-tap grant buttons. Shared by onboarding and the canonical
+/// Permissions & Alerts screen; Android system permissions and system-settings
+/// pages are only ever opened from these taps, never requested silently.
+class PermissionGrantButtons extends StatelessWidget {
+  const PermissionGrantButtons({super.key, required this.store});
+
+  final AppStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+          horizontal: IosSpace.md, vertical: IosSpace.xs),
+      child: Column(
+        children: <Widget>[
+          IosButton(
+            expanded: true,
+            secondary: true,
+            label: 'Grant Bluetooth access',
+            onPressed: () {
+              if (!store.connected) unawaited(store.connect());
+            },
           ),
-        ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-                horizontal: IosSpace.md, vertical: IosSpace.xs),
-            child: Column(
-              children: <Widget>[
-                IosButton(
-                  expanded: true,
-                  label: 'Grant call & SMS access',
-                  onPressed: () async {
-                    final already = await PushApi.requestPhonePermissions();
-                    store.showMessage(already
-                        ? 'Call & SMS access already granted'
-                        : 'Android is asking — choose Allow for calls and SMS');
-                  },
-                ),
-                const SizedBox(height: IosSpace.sm),
-                IosButton(
-                  expanded: true,
-                  label: 'Open notification access',
-                  onPressed: () async {
-                    final ok = await PushApi.openNotificationSettings();
-                    if (!ok) {
-                      store.showMessage(
-                          'Could not open notification access settings');
-                    }
-                  },
-                ),
-              ],
-            ),
+          const SizedBox(height: IosSpace.sm),
+          IosButton(
+            expanded: true,
+            secondary: true,
+            label: 'Grant call & SMS access',
+            onPressed: () async {
+              final already = await PushApi.requestPhonePermissions();
+              store.showMessage(already
+                  ? 'Call & SMS access already granted'
+                  : 'Android is asking — choose Allow for calls and SMS');
+            },
           ),
-        ),
-        const SliverToBoxAdapter(
-          child: _Footnote(
-            'Denying an optional permission only disables that feature. '
-            'Bluetooth is the only requirement. Nothing is shared with '
-            'third parties. Use the buttons above to grant the optional '
-            'calls, SMS and notification access, or change them later in '
-            'Android Settings.',
+          const SizedBox(height: IosSpace.sm),
+          IosButton(
+            expanded: true,
+            secondary: true,
+            label: 'Open notification access',
+            onPressed: () async {
+              final ok = await PushApi.openNotificationSettings();
+              if (!ok) {
+                store
+                    .showMessage('Could not open notification access settings');
+              }
+            },
           ),
-        ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-                horizontal: IosSpace.md, vertical: IosSpace.sm),
-            child: IosButton(
-              expanded: true,
-              label: 'Continue',
-              onPressed: () {
-                final callback = onContinue;
-                if (callback != null) {
-                  callback();
-                } else {
-                  store.finishOnboarding();
-                }
-              },
-            ),
-          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Onboarding's inline permission panel: the shared explainers + grant
+/// buttons + the honest footnote. No pushed permissions page exists anymore.
+class PermissionActions extends StatelessWidget {
+  const PermissionActions({super.key, required this.store});
+
+  final AppStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        const PermissionExplainers(),
+        PermissionGrantButtons(store: store),
+        const _Footnote(
+          'Denying an optional permission only disables that feature. '
+          'Bluetooth is required. Nothing is shared with third parties. '
+          'Optional calls, SMS, notification and location access can be '
+          'changed later in Android Settings.',
         ),
       ],
     );
@@ -3070,30 +2362,42 @@ class OnboardingPermissionsScreen extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// Band notification rules — which categories may buzz the band.
+// The one canonical Permissions & Alerts destination.
 // ---------------------------------------------------------------------------
 
-/// Settings screen for band push rules. Shows the master switch, notification
-/// access state, and one switch per category. Privacy stance: only the
-/// category's type byte ever reaches the band — notification text, titles,
-/// senders and package names never leave the phone (native `PackageTypeMapper`
-/// does the lookup on-device; the band gets e.g. `whatsapp` = 0x06, nothing
-/// else).
-class PushRulesScreen extends StatefulWidget {
-  const PushRulesScreen({
+/// Single Permissions & Alerts screen. Sections:
+/// 1. Device permissions — what we ask for + explicit grant buttons.
+/// 2. Phone notifications — band-alert master switch, notification access,
+///    per-category buzz rules.
+/// 3. Calls & SMS — live grant status (no duplicate grant button here).
+/// 4. Advanced Android access — system-settings pages for access the app
+///    cannot request itself.
+///
+/// Privacy stance: only the category's type byte ever reaches the band —
+/// notification text, titles, senders and package names never leave the phone
+/// (native `PackageTypeMapper` does the lookup on-device; the band gets e.g.
+/// `whatsapp` = 0x06, nothing else). Rules are stored on this device only.
+/// Runtime permissions (Bluetooth, calls, SMS) are distinct from system
+/// settings access (notification listener, app settings page) and are never
+/// confused: buttons request the former, rows open the latter.
+class PermissionsAlertsScreen extends StatefulWidget {
+  const PermissionsAlertsScreen({
     super.key,
+    required this.store,
     this.gateway = const NativePushGateway(),
     this.onMessage,
   });
 
+  final AppStore store;
   final PushRulesGateway gateway;
   final ValueChanged<String>? onMessage;
 
   @override
-  State<PushRulesScreen> createState() => _PushRulesScreenState();
+  State<PermissionsAlertsScreen> createState() =>
+      _PermissionsAlertsScreenState();
 }
 
-class _PushRulesScreenState extends State<PushRulesScreen>
+class _PermissionsAlertsScreenState extends State<PermissionsAlertsScreen>
     with WidgetsBindingObserver {
   PushStatus _status = const PushStatus();
   final Map<int, bool> _enabled = <int, bool>{};
@@ -3157,14 +2461,19 @@ class _PushRulesScreenState extends State<PushRulesScreen>
 
   @override
   Widget build(BuildContext context) {
+    final store = widget.store;
     return IosPage(
-      title: 'Band alerts',
+      title: 'Alerts & permissions',
       slivers: <Widget>[
+        // 1. Device permissions.
+        const SliverToBoxAdapter(child: PermissionExplainers()),
+        SliverToBoxAdapter(child: PermissionGrantButtons(store: store)),
+        // 2. Phone notifications: band alerts.
         SliverToBoxAdapter(
           child: IosSection(
-            title: 'Band alerts',
+            title: 'Phone notifications',
             children: <Widget>[
-              _SwitchRow(
+              SwitchRow(
                 title: 'Buzz the band for alerts',
                 subtitle: 'Calls, messages and app notifications',
                 value: _status.enabled,
@@ -3192,7 +2501,30 @@ class _PushRulesScreenState extends State<PushRulesScreen>
         ),
         SliverToBoxAdapter(
           child: IosSection(
-            title: 'Phone & SMS access',
+            title: 'Categories',
+            children: _loading
+                ? <Widget>[
+                    const Padding(
+                      padding: EdgeInsets.all(IosSpace.md),
+                      child: CupertinoActivityIndicator(),
+                    ),
+                  ]
+                : <Widget>[
+                    for (var i = 0; i < kPushCategories.length; i++)
+                      SwitchRow(
+                        title: kPushCategories[i].label,
+                        value: _isOn(kPushCategories[i].type),
+                        onChanged: (v) =>
+                            _toggleCategory(kPushCategories[i], v),
+                        isLast: i == kPushCategories.length - 1,
+                      ),
+                  ],
+          ),
+        ),
+        // 3. Calls & SMS — live status; the grant button lives in section 1.
+        SliverToBoxAdapter(
+          child: IosSection(
+            title: 'Calls & SMS',
             children: <Widget>[
               IosRow(
                 icon: CupertinoIcons.phone_fill,
@@ -3208,60 +2540,79 @@ class _PushRulesScreenState extends State<PushRulesScreen>
                 icon: CupertinoIcons.chat_bubble_fill,
                 title: 'SMS messages',
                 subtitle: _status.smsGranted
-                    ? (_status.sendSmsGranted
-                        ? 'Granted — SMS alerts and quick reply'
-                        : 'Receive granted; quick reply needs send access')
+                    ? 'Granted — incoming SMS can buzz the band'
                     : 'Not granted — SMS alerts cannot reach the band',
                 value: _status.smsGranted ? 'OK' : 'Needed',
                 valueColor:
                     _status.smsGranted ? IosColor.green : IosColor.orange,
                 isLast: true,
               ),
-              Padding(
-                padding: const EdgeInsets.only(top: IosSpace.xs),
-                child: IosButton(
-                  expanded: true,
-                  label: 'Grant call & SMS access',
-                  onPressed: () async {
-                    final already =
-                        await widget.gateway.requestPhonePermissions();
-                    widget.onMessage?.call(already
-                        ? 'Call & SMS access already granted'
-                        : 'Android is asking — choose Allow for calls and SMS');
-                    await _load();
-                  },
-                ),
-              ),
             ],
           ),
         ),
         SliverToBoxAdapter(
+          child: CallControlSection(
+            api: store.callControl,
+            onMessage: widget.onMessage ?? store.showMessage,
+          ),
+        ),
+        // 4. Privacy: what leaves the phone and what never does.
+        SliverToBoxAdapter(
           child: IosSection(
-            title: 'Categories',
-            children: _loading
-                ? <Widget>[
-                    const Padding(
-                      padding: EdgeInsets.all(IosSpace.md),
-                      child: CupertinoActivityIndicator(),
-                    ),
-                  ]
-                : <Widget>[
-                    for (var i = 0; i < kPushCategories.length; i++)
-                      _SwitchRow(
-                        title: kPushCategories[i].label,
-                        value: _isOn(kPushCategories[i].type),
-                        onChanged: (v) =>
-                            _toggleCategory(kPushCategories[i], v),
-                        isLast: i == kPushCategories.length - 1,
-                      ),
-                  ],
+            title: 'Privacy',
+            children: <Widget>[
+              const IosRow(
+                icon: CupertinoIcons.lock_fill,
+                title: 'Notification content',
+                subtitle:
+                    'Text, titles, senders and app package names never leave this phone — only the category type byte is sent to the band.',
+                value: 'On device',
+              ),
+              const IosRow(
+                icon: CupertinoIcons.sparkles,
+                title: 'AI insights',
+                subtitle:
+                    'Opt-in only. Aggregated health numbers may go to Gemini on request; notification text is never included.',
+                value: 'Opt-in',
+              ),
+              const IosRow(
+                title: 'Stored rules',
+                subtitle: 'Buzz rules are stored on this device only.',
+                value: 'Local',
+                isLast: true,
+              ),
+            ],
+          ),
+        ),
+        // 5. Advanced Android access the app cannot grant itself.
+        SliverToBoxAdapter(
+          child: IosSection(
+            title: 'Advanced Android access',
+            children: <Widget>[
+              IosRow(
+                icon: CupertinoIcons.gear,
+                title: 'App settings page',
+                subtitle:
+                    'Where call-answer permission and notification access are managed',
+                showChevron: true,
+                isLast: true,
+                onTap: () async {
+                  final ok = await widget.gateway.openAppSettings();
+                  if (!ok) {
+                    widget.onMessage?.call('Could not open app settings');
+                  }
+                  await _load();
+                },
+              ),
+            ],
           ),
         ),
         const SliverToBoxAdapter(
           child: _Footnote(
-            'Only the category type byte is sent to the band — notification '
-            'text, titles, senders and app package names never leave this '
-            'phone. Rules are stored on this device only.',
+            'Runtime permissions (Bluetooth, calls, SMS) are requested only '
+            'from the buttons above. Notification access and the app settings '
+            'page are Android system settings, opened on demand — they are not '
+            'the same thing and are never requested silently.',
           ),
         ),
       ],

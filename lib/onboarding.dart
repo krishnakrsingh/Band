@@ -43,14 +43,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       icon: CupertinoIcons.bluetooth,
       color: CupertinoColors.black,
       title: 'Find your band',
-      body: 'Keep your band nearby and charged. After setup, tap Connect on '
-          'the Today screen — it scans and picks your H59 automatically.',
-    ),
-    _Step(
-      icon: CupertinoIcons.check_mark_circled_solid,
-      color: CupertinoColors.black,
-      title: 'You’re ready',
-      body: 'Connect once, and every sync afterwards is a single tap away.',
+      body: 'Keep your band nearby and charged. Connect scans and picks your '
+          'H59 automatically; history begins syncing once connected.',
     ),
   ];
 
@@ -151,41 +145,41 @@ class _OnboardingPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: IosSpace.xl),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: <Widget>[
-          Icon(step.icon, size: 56, color: step.color),
-          const SizedBox(height: IosSpace.xl),
-          Text(
-            step.title,
-            textAlign: TextAlign.center,
-            style: IosType.title1.copyWith(color: IosColor.label(context)),
-          ),
-          const SizedBox(height: IosSpace.md),
-          Text(
-            step.body,
-            textAlign: TextAlign.center,
-            style: IosType.subhead
-                .copyWith(color: IosColor.secondary(context), height: 1.45),
-          ),
-          if (step.title == 'A few permissions') ...<Widget>[
-            const SizedBox(height: IosSpace.lg),
-            IosButton(
-              expanded: true,
-              label: 'Review permissions',
-              onPressed: () {
-                Navigator.of(context).push(
-                  CupertinoPageRoute<void>(
-                    builder: (ctx) => OnboardingPermissionsScreen(
-                      store: store,
-                      onContinue: () => Navigator.pop(ctx),
-                    ),
-                  ),
-                );
-              },
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: <Widget>[
+            Icon(step.icon, size: 56, color: step.color),
+            const SizedBox(height: IosSpace.xl),
+            Text(
+              step.title,
+              textAlign: TextAlign.center,
+              style: IosType.title1.copyWith(color: IosColor.label(context)),
             ),
+            const SizedBox(height: IosSpace.md),
+            Text(
+              step.body,
+              textAlign: TextAlign.center,
+              style: IosType.subhead
+                  .copyWith(color: IosColor.secondary(context), height: 1.45),
+            ),
+            if (step.title == 'A few permissions') ...<Widget>[
+              const SizedBox(height: IosSpace.lg),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: IosSpace.xs),
+                child: PermissionActions(store: store),
+              ),
+            ] else if (step.title == 'Find your band') ...<Widget>[
+              const SizedBox(height: IosSpace.lg),
+              ConnectToggle(
+                connected: store.connected,
+                connecting: store.connecting,
+                onToggle: store.toggleConnection,
+                expanded: true,
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

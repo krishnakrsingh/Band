@@ -13,8 +13,8 @@ import 'package:h59/data_features.dart';
 import 'package:h59/persistence.dart';
 import 'package:h59/protocol.dart';
 import 'package:h59/features.dart';
+import 'package:h59/metric_detail.dart';
 import 'package:h59/models.dart';
-import 'package:h59/screens.dart';
 import 'package:h59/store.dart';
 
 class ThrowingSource implements BandSource {
@@ -328,7 +328,6 @@ void main() {
     await tester.pumpWidget(CupertinoApp(
       home: DataScreen(
         store: store,
-        reportStore: AiReportStore(),
         onExport: (filename, content) async => exported = content,
       ),
     ));
@@ -388,7 +387,7 @@ void main() {
     store.vitals.heartRate = 70;
 
     await tester.pumpWidget(CupertinoApp(
-      home: DetailScreen(metric: 'Heart rate', store: store),
+      home: MetricDetailScreen(metricId: 'heartRate', store: store),
     ));
 
     expect(find.text('bpm · latest recorded'), findsOneWidget);

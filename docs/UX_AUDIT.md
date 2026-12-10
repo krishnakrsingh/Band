@@ -438,10 +438,10 @@ and its own door, and the old doors were never closed.
 
 ## Implementation status - 10 Dec 2026
 
-**Verification limitation:** no Flutter/Dart SDK is installed in this
-environment. Changes were made mechanically; `flutter analyze`, `flutter test`
-and `flutter build apk` could not be run. Source-level brace/string scans were
-run on the edited Dart files only. Nothing here is claimed verified on-device.
+**Historical verification limitation (superseded below):** this earlier pass
+had no Flutter/Dart SDK. The later **Current simplification pass** verifies
+`flutter analyze`, `flutter test` and `flutter build apk --debug` on Flutter
+3.35.7. Nothing is claimed verified on physical H59 hardware.
 
 ### Navigation traps - done
 - Today "Connected" -> "Disconnect"; Connect/Disconnect retained.
@@ -460,8 +460,8 @@ run on the edited Dart files only. Nothing here is claimed verified on-device.
 - Focus timer removed.
 - Battery detail page unlinked from Today (implementation left harmless).
 - Duplicate Add alarm CTA removed.
-- Find band moved into Band tab as inline action; FindBandScreen remains
-  registered but no longer in Track.
+- Find band moved into Band tab as inline action; FindBandScreen was removed
+  in the later simplification pass; no longer in Track.
 - Manual set band time removed (app sets time on connect).
 - Sport summary shown only after a session; honest blank fields only inside it.
 - Settings Advanced split into Band control / Alerts & permissions / AI.
@@ -504,5 +504,256 @@ run on the edited Dart files only. Nothing here is claimed verified on-device.
 ### Smaller defects - not done
 - Dynamic Type full verification (Flutter auto-scales text but fixed-height
   layouts/clipping cannot be checked without building); row-level settings
-  search; diagnostics page; FindBandScreen code removal; battery
-  implementation removal; complete metric-detail consolidation.
+  search; diagnostics page; battery
+  implementation removal; complete metric-detail consolidation. FindBandScreen
+  code removal completed in the later simplification pass.
+
+---
+
+## Current simplification pass — 10 Dec 2026
+
+**Verification on Flutter 3.35.7:** `dart format`, `flutter analyze --no-pub`,
+`flutter test --no-pub`, and `flutter build apk --debug --no-pub` pass (221
+tests; `build/app/outputs/flutter-apk/app-debug.apk`). Android SDK command-line
+tools + packages installed at `C:\Android\Sdk`; licenses accepted. No physical
+H59 verification. Earlier sections above are historical baseline; this section +
+`docs/PRODUCT.md`, `docs/USER_MANUAL.md`, `docs/API_REFERENCE.md`,
+`docs/REALNESS.md` describe current shipped changes.
+
+### Removed routes / dead code
+- `FindBandScreen` + pulse painter + `_openFeature('find')` removed; canonical
+  **Find band** lives on Band; separate Find phone test lives in Band controls.
+- `DetailScreen` reduced to **Heart rate + Steps**; shadowed `Sleep` + empty
+  `Battery` branches removed; `_openMetric` Sleep redirect retained; Battery is
+  inline on Today, not pushed.
+- `TrendChart` + `_LinePainter`; `VitalsDetailScreen.initialIndex`;
+  `DataScreen.reportStore` + `onApiKeyChanged`.
+- Track **Explore** removed. Sport / Alarms / Vitals / Data keep canonical
+  destinations. Band static **What the band does** filler removed. Insights
+  filler **Insight** removed.
+- `FindBandScreen` references in `docs/PRODUCT`, `docs/USER_MANUAL`,
+  `docs/API_REFERENCE` removed; earlier historical baseline marked superseded.
+
+### Consolidation
+- `formatting.dart`: `kNoData`, `numOrDash`, `hm`, `minutesLabel`,
+  `shortMinutesLabel`, `durationLabel`, weekday + date helpers.
+- `ui.dart`: `SwitchRow`, `SliderRow`, `PillSelector`, `ConnectToggle`,
+  `SyncButton`. Replaced `_SwitchRow`, `_ControlSwitch`, `_switchRow`,
+  `_SliderRow`, `_ControlSlider`, `_PillSelector`, repeated Sync buttons,
+  repeated Connect/Disconnect handler; `store.toggleConnection`.
+- **Connect/Disconnect** canonical Band; Today connection status routes to Band.
+- **Sync** canonical shared `SyncButton`; retained on Today + Band; removed
+  Insights / Sleep / Vitals / Data duplicate Sync buttons. Connecting already
+  pulls history. Auto-sync + interval configured only in Data.
+- **Reminders**: app-side `reminders`, `sedentaryReminder`, `drinkReminder`,
+  `sitIntervalMinutes` shared + persisted. Sedentary + drink + interval no
+  longer use competing local-only DeviceControl booleans. Effective frames are
+  `master && individual`; Quiet mode suppresses reminder sending; reconnect
+  reapplies reminder state. Alarm persistence is awaited.
+- **Reconnect**: once per fresh link, app reminders + saved alarms are restored;
+  all saved slots restored + stale slots cleared; reconnect is idempotent;
+  disconnected reminder + alarm edits persist. Reapply frames remain
+  hardware-unverified; protocol payloads keep original inferred/verified labels.
+- **Onboarding**: four pages → three; permissions inline; shared
+  `PermissionActions`; Bluetooth / call & SMS / notification access; optional
+  location; find-band Connect; no extra Continue-to-pop + Continue-to-advance.
+  (The pushed `OnboardingPermissionsScreen` was later removed in the final
+  architecture pass; onboarding and Settings now share the same actions.)
+- **Sleep**: duplicate stage legend + repeated stage totals merged; one stage
+  bar + one stage table; reused `SleepSession` getters; Sleep goal moved to
+  Settings. Recovered-sleep diagnostic remains (not moved to Diagnostics).
+- **Sport**: hardcoded `167` removed; `kUniqueSportIds` + `kSportTypeCount`
+  computed from `kSportTypes`; permanently blank Distance / Calories / Steps /
+  Route fields removed; summary shows only real Duration. Raw catalog has 176
+  vendor ids; shipped picker shows duplicate-name-removed unique sport types.
+- **Route instance protection**: `_pushOnce` prevents duplicate pushes of the
+  same canonical route; `_openFeature`, `_openMetric`, alarm shortcuts share
+  navigation; one `_AlarmEditor`; one AI implementation.
+- **Copy**: Quiet mode scope accurate; export wording Copy; connection wording;
+  Gemini actual `AiConfig.model` display; remove inaccurate SMS quick-reply
+  claims; Sport counts generated; Factory reset protocol jargon removed.
+- **Push/Presence**: no notification text/titles/senders/package data; quick
+  reply no UI caller; app does not claim band acknowledgement.
+
+### Remaining honestly open
+Complete metric-shell unification beyond shared components; full Permissions &
+Alerts merge into one page; DeviceControl pushed-section reorganization vs
+in-page sections; schedule verification; reapply of `_batterySaver`, `_touchApp`
+and other unverified local-only band settings; no-results + row-level search
+already partial; Dynamic Type; physical H59 verification;
+documentation historical baseline not fully rewritten.
+
+---
+
+## Final architecture pass — 10 Dec 2026
+
+Supersedes the "Remaining honestly open" list of the previous pass. Source +
+tests only; no physical H59 was available, so hardware behaviour remains
+unverified (see `docs/REALNESS.md`).
+
+### 1. One metric architecture
+- New `lib/metric_detail.dart`: a single `MetricDefinition` registry
+  (`kMetricDefinitions`) + shared data-source functions (`metricSeries`,
+  `metricValue`, `metricStats`, `metricDetails`, `metricRangeLabels`) + one
+  `MetricDetailScreen`. It handles identity, title/units, current value,
+  measurement timestamp/source, history and ranges, chart, statistics, empty
+  states, measurement actions and data-source explanations.
+- `DetailScreen` and `VitalsDetailScreen` were removed after migrating their
+  behaviour. Insights reads the same registry and ranges; its **Explore** row
+  opens the shared page.
+- Sleep stays specialized (`SleepDetailScreen`) and is marked
+  `specialized: true`; it reuses the shared navigation conventions and visual
+  components instead of being forced into the numeric layout.
+- Preserved: historical HR retrieval (`requestHrDay`), live-vs-recorded HR
+  labelling, step totals, SpO₂ spot value vs hourly maxima, capability gating,
+  and honest `—` blanks.
+
+### 2. One Permissions & Alerts destination
+- `PermissionsAlertsScreen` is now the only permissions destination, in five
+  sections: device permissions; phone notifications (master, notification
+  access, categories); calls & SMS status; advanced Android access; privacy.
+- `PushRulesScreen` and `OnboardingPermissionsScreen` were removed. Onboarding
+  reuses the same `PermissionExplainers` + `PermissionGrantButtons` +
+  `PermissionActions` inline.
+- Runtime permissions (grant buttons) and system-settings access (rows that
+  open Android settings) are kept distinct and explained.
+
+### 3. Device management split into real destinations
+- `DeviceControlScreen` was removed and replaced by three pushed screens in
+  `lib/device_settings.dart`:
+  - `RemindersScreen` — master/sedentary/drink/sit interval + the single alarm
+    editor (canonical persisted state, no recreated reminder logic).
+  - `BandControlsScreen` — action button single/double/triple, tap window +
+    live burst status, HR sampling interval, firmware gesture.
+  - `PowerDiagnosticsScreen` — battery saver, find-phone test, diagnostics,
+    reboot, close Bluetooth, factory reset (all destructive actions confirm).
+- The Band tab owns these via a **Manage band** section; Settings →
+  Notifications links to Reminders; the recovered sleep diagnostic stays on
+  the Sleep page where its read is useful.
+
+### 4. Persistence
+- Newly persisted: `batterySaver`, `touchAppType` (`touchApp`), alongside the
+  already-persisted reminder settings, alarms, HR interval and tap window.
+- Both are re-sent on each fresh link through `AppStore.onReapplyBandPrefs`
+  (wired in `main.dart`, same pattern as saved alarms).
+- The UI labels them as **saved intent** with **no band read-back**; they are
+  never shown as confirmed hardware state. `_findPhoneTest` stays transient
+  (it is a running test, not a preference); `_sitIntervalDraft` is transient
+  slider state over the persisted value.
+
+### 5. Navigation ownership
+- Settings owns configuration + data/privacy (Data management moved there).
+- Band owns physical-device management (connect, find, reminders, controls,
+  power/diagnostics).
+- Insights owns metric exploration; Track owns activity/workouts (new
+  Workouts row to the canonical Sport screen).
+- Removed feature keys: `devicectl`, `push`, `permissions`, `vitals`. One
+  `PermissionsAlertsScreen`, one `AiInsightsScreen`, one `DataScreen`.
+
+### 6. Accessibility / interaction
+- Fixed a real Dynamic Type overflow in the shared `IosSection` header (title
+  is now constrained; the action keeps its width).
+- Settings search now filters individual rows (not whole sections) and keeps
+  the honest no-results state.
+- Added regression tests for metric configuration/navigation, permissions
+  consolidation, device-control routing, persistence, reconnect re-apply,
+  row-level search and large text.
+
+### Validation (this pass)
+- `dart format lib test`
+- `flutter analyze --no-pub` → No issues found
+- `flutter test --no-pub` → 233 passed (221 previous + 12 new)
+- `flutter build apk --debug --no-pub` → debug APK built
+- `git diff --check` → clean (line-ending warnings only)
+
+### Remaining honestly open
+- Physical H59 verification of every band-side effect (reminder schedules,
+  battery saver, touch gesture, alarm restore, HR sampling). The app reports
+  GATT write acceptance, not band execution.
+- Band reminder schedules (start/end hours, days) are not exposed because the
+  payload layout is unverified.
+- Historical sections of this document are kept as the original audit
+  baseline; the "Current" sections describe the final architecture.
+
+---
+
+## Iconography refinement — 10 Dec 2026
+
+Focused visual pass; architecture, layouts, navigation, behaviour, BLE and
+persistence unchanged.
+
+- New `IosIcon` tokens in `theme.dart`: one size per role (`nav`, `row`,
+  `action`, `status`, `empty`) and semantic colours (`primary`, `secondary`,
+  `muted`, `active`, `success`, `warning`, `destructive`).
+- Removed all decorative icon tints and coloured icon containers:
+  `IosRow`/`SwitchRow` no longer accept a `tileColor`; every row glyph is bare
+  and neutral. `MetricCard` glyphs are neutral (its colour now styles only the
+  real data sparkline), and the Settings avatar surface is neutral.
+- Colour is kept only where it means something: selected tab accent, connected
+  / connecting status dots, error text and destructive rows, permission
+  granted/needed values, and the battery ring (now red ≤20%, amber ≤50%,
+  green above, grey when unknown, instead of always green).
+- Sleep-stage and chart colours remain: they are data encodings, not icon
+  decoration.
+- Verification: `flutter analyze` clean, 239 tests pass, and a temporary
+  real-font render of Settings was inspected before/after (harness removed).
+
+## Product-quality pass — 10 Dec 2026
+
+Architecture was left intact; this pass is presentation, interaction and
+app-side reliability only. No BLE/protocol bytes changed.
+
+### Design system
+- `IosButton` now has real `enabled`, `secondary` and `destructive` variants:
+  one solid-blue primary action per screen, tinted supporting actions (permission
+  grants, exports, applies), red only for irreversible actions. A disabled
+  button is grey and not tappable instead of looking active.
+- `IosButton` uses min-height + padding, so two-line labels at large text no
+  longer clip.
+- `IosRow` gained a `destructive` title style and constrains long values
+  (ellipsis instead of overflow).
+- `SliderRow` uses a bounded value label and merges semantics; `SwitchRow`
+  merges semantics so the toggle is announced with its label.
+- `BarChart` axis labels are per-label constrained, and its painter (plus
+  `SleepStageBar`) sits behind a `RepaintBoundary`.
+- New shared `EmptyState` for honest blank sections.
+- The app theme is now `h59Theme()` in `theme.dart`; `main.dart` and visual
+  renders share it.
+
+### Screens
+- Today: connection status moved out of the nav-bar trailing (which cannot fit
+  it with Sync at large text) into a compact tappable status strip with the
+  human date; Sync is the only nav action.
+- Insights: the hero is the current/latest value (the average already existed in
+  Statistics); range charts use real axis labels from the shown slice.
+- MetricDetail: stateful range selector, real last-sample timestamp when the
+  metric has one, shared empty state; all six numeric metrics still share it.
+- Track: Workouts row owns Sport; footer shortened.
+- Band: connection failures are shown inline next to the Connect button;
+  Manage band remains the device-management home.
+- Settings: search field clears, filters individual rows, and its no-results
+  state suggests searchable terms.
+- Sleep: readable session pills, read-only sleep goal/progress.
+- Sport: sport chosen before starting; primary action disables while starting or
+  stopping.
+- Alarms: repeat-day row fits narrow screens; delete is red and confirmed.
+- Reminders: an effective-state row explains master AND individual switches.
+- Power & diagnostics: split into Power / Phone alerts / Diagnostics /
+  Band actions / Danger zone (factory reset red + confirmed).
+- Permissions & Alerts: explicit Privacy section; Advanced Android access last.
+- Data management: one clipboard confirmation, no duplicate toast + dialog;
+  export failures are reported; no file is implied.
+- AI Insights: generate disables while running; a caption states exactly what
+  Generate sends.
+
+### Verification
+- Widget/layout tests (`test/ui_quality_test.dart`): every destination at
+  320x640 with 1.0x and 2.0x text, the alarm editor at 2.0x, Today's status
+  strip, the disabled button state and switch semantics.
+- Temporary golden renders with the real Inter font were generated at
+  390x844 and inspected for Today, Insights, Track, Band, Settings, Metric
+  detail, Sleep, Sport, Reminders, Power & diagnostics, Permissions & Alerts,
+  Data management and AI Insights; the harness and images were then removed.
+- No Android emulator/system image was available, so there is no emulator
+  screenshot run; the inspection above used Flutter's own renderer.
+- Remaining: physical H59 behaviour is still unverified, as always.

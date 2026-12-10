@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:h59/ble.dart';
 import 'package:h59/band_taps.dart';
-import 'package:h59/device_features.dart';
+import 'package:h59/device_settings.dart';
 import 'package:h59/models.dart';
 import 'package:h59/store.dart';
 
@@ -72,7 +72,7 @@ Future<AppStore> _pumpScreen(WidgetTester tester) async {
   await tester.pumpWidget(CupertinoApp(
     home: AnimatedBuilder(
       animation: store,
-      builder: (context, _) => DeviceControlScreen(store: store),
+      builder: (context, _) => BandControlsScreen(store: store),
     ),
   ));
   await tester.pumpAndSettle();

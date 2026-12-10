@@ -15,12 +15,12 @@ Color adaptive(BuildContext context, Color light, Color dark) =>
 
 class IosColor {
   // Semantic surfaces
-  static Color background(BuildContext c) => CupertinoDynamicColor.resolve(
-      CupertinoColors.systemBackground, c);
+  static Color background(BuildContext c) =>
+      CupertinoDynamicColor.resolve(CupertinoColors.systemBackground, c);
   static Color card(BuildContext c) => CupertinoDynamicColor.resolve(
       CupertinoColors.secondarySystemGroupedBackground, c);
-  static Color elevated(BuildContext c) => CupertinoDynamicColor.resolve(
-      CupertinoColors.systemBackground, c);
+  static Color elevated(BuildContext c) =>
+      CupertinoDynamicColor.resolve(CupertinoColors.systemBackground, c);
   static Color fill(BuildContext c) =>
       CupertinoDynamicColor.resolve(CupertinoColors.tertiarySystemFill, c);
 
@@ -44,59 +44,119 @@ class IosColor {
   static const Color teal = Color(0xFF30B0C7);
   static const Color gray = Color(0xFF8E8E93);
 
-  // Soft washes for Health-style pinned cards.
-  static Color blueWash(BuildContext c) => adaptive(c, const Color(0xFFEAF2FE), const Color(0xFF10233B));
-  static Color redWash(BuildContext c) => adaptive(c, const Color(0xFFFDECEA), const Color(0xFF3A1D1B));
-  static Color greenWash(BuildContext c) => adaptive(c, const Color(0xFFE7F7EB), const Color(0xFF13301D));
-  static Color indigoWash(BuildContext c) => adaptive(c, const Color(0xFFEEEDFB), const Color(0xFF211F40));
-  static Color orangeWash(BuildContext c) => adaptive(c, const Color(0xFFFFF2E0), const Color(0xFF3A2B14));
-  static Color purpleWash(BuildContext c) => adaptive(c, const Color(0xFFF5EAFA), const Color(0xFF341C3B));
+  /// Tinted fill for secondary buttons; the only wash the icon system keeps.
+  static Color blueWash(BuildContext c) =>
+      adaptive(c, const Color(0xFFEAF2FE), const Color(0xFF10233B));
 
   // Translucent navigation chrome.
-  static Color bar(BuildContext c) => adaptive(
-      c, const Color(0xFFFFFFFF), const Color(0xFF000000));
-  static Color floatingBar(BuildContext c) => adaptive(
-      c, const Color(0xD9FFFFFF), const Color(0xE22C2C2E));
+  static Color bar(BuildContext c) =>
+      adaptive(c, const Color(0xFFFFFFFF), const Color(0xFF000000));
+  static Color floatingBar(BuildContext c) =>
+      adaptive(c, const Color(0xD9FFFFFF), const Color(0xE22C2C2E));
 }
 
 class IosType {
   static const TextStyle largeTitle = TextStyle(
-      fontFamily: kFont, fontSize: 34, fontWeight: FontWeight.w400,
-      height: 41 / 34, letterSpacing: -0.6);
+      fontFamily: kFont,
+      fontSize: 34,
+      fontWeight: FontWeight.w400,
+      height: 41 / 34,
+      letterSpacing: -0.6);
   static const TextStyle title1 = TextStyle(
-      fontFamily: kFont, fontSize: 28, fontWeight: FontWeight.w400,
-      height: 34 / 28, letterSpacing: -0.5);
+      fontFamily: kFont,
+      fontSize: 28,
+      fontWeight: FontWeight.w400,
+      height: 34 / 28,
+      letterSpacing: -0.5);
   static const TextStyle title2 = TextStyle(
-      fontFamily: kFont, fontSize: 22, fontWeight: FontWeight.w400,
-      height: 28 / 22, letterSpacing: -0.35);
+      fontFamily: kFont,
+      fontSize: 22,
+      fontWeight: FontWeight.w400,
+      height: 28 / 22,
+      letterSpacing: -0.35);
   static const TextStyle title3 = TextStyle(
-      fontFamily: kFont, fontSize: 20, fontWeight: FontWeight.w600,
-      height: 25 / 20, letterSpacing: -0.4);
+      fontFamily: kFont,
+      fontSize: 20,
+      fontWeight: FontWeight.w600,
+      height: 25 / 20,
+      letterSpacing: -0.4);
   static const TextStyle headline = TextStyle(
-      fontFamily: kFont, fontSize: 17, fontWeight: FontWeight.w600,
-      height: 22 / 17, letterSpacing: -0.2);
+      fontFamily: kFont,
+      fontSize: 17,
+      fontWeight: FontWeight.w600,
+      height: 22 / 17,
+      letterSpacing: -0.2);
   static const TextStyle body = TextStyle(
-      fontFamily: kFont, fontSize: 17, fontWeight: FontWeight.w400,
-      height: 24 / 17, letterSpacing: -0.15);
+      fontFamily: kFont,
+      fontSize: 17,
+      fontWeight: FontWeight.w400,
+      height: 24 / 17,
+      letterSpacing: -0.15);
   static const TextStyle subhead = TextStyle(
-      fontFamily: kFont, fontSize: 15, fontWeight: FontWeight.w400,
-      height: 20 / 15, letterSpacing: -0.05);
+      fontFamily: kFont,
+      fontSize: 15,
+      fontWeight: FontWeight.w400,
+      height: 20 / 15,
+      letterSpacing: -0.05);
   static const TextStyle footnote = TextStyle(
-      fontFamily: kFont, fontSize: 13, fontWeight: FontWeight.w400,
-      height: 18 / 13, letterSpacing: 0);
+      fontFamily: kFont,
+      fontSize: 13,
+      fontWeight: FontWeight.w400,
+      height: 18 / 13,
+      letterSpacing: 0);
   static const TextStyle caption = TextStyle(
-      fontFamily: kFont, fontSize: 11, fontWeight: FontWeight.w400,
-      height: 14 / 11, letterSpacing: 0.05);
+      fontFamily: kFont,
+      fontSize: 11,
+      fontWeight: FontWeight.w400,
+      height: 14 / 11,
+      letterSpacing: 0.05);
 
   /// Compact data figure — Apple Health uses 28–34pt, not huge display numerals.
   static const TextStyle metric = TextStyle(
-      fontFamily: kFont, fontSize: 32, fontWeight: FontWeight.w400,
-      height: 36 / 32, letterSpacing: -0.8,
+      fontFamily: kFont,
+      fontSize: 32,
+      fontWeight: FontWeight.w400,
+      height: 36 / 32,
+      letterSpacing: -0.8,
       fontFeatures: [FontFeature.tabularFigures()]);
   static const TextStyle metricSmall = TextStyle(
-      fontFamily: kFont, fontSize: 24, fontWeight: FontWeight.w500,
-      height: 28 / 24, letterSpacing: -0.5,
+      fontFamily: kFont,
+      fontSize: 24,
+      fontWeight: FontWeight.w500,
+      height: 28 / 24,
+      letterSpacing: -0.5,
       fontFeatures: [FontFeature.tabularFigures()]);
+}
+
+/// One icon language: neutral by default, colour only when it carries state.
+///
+/// Screens must not hand-pick a tint per feature. Use these tokens (or omit the
+/// colour entirely, which resolves to [primary]) and reserve the semantic
+/// entries for real status: destructive/error, warning, success, active.
+class IosIcon {
+  // Sizes (logical px). One size per role, not per screen.
+  static const double nav = 21; // tab bar
+  static const double row = 21; // settings / list rows, bare glyph
+  static const double action = 19; // metric cards, inline actions
+  static const double status = 15; // chevrons, small status glyphs
+  static const double empty = 26;
+
+  // Semantic colours.
+  static Color primary(BuildContext c) => IosColor.label(c);
+  static Color secondary(BuildContext c) => IosColor.secondary(c);
+  static Color muted(BuildContext c) => IosColor.tertiary(c);
+
+  /// Brand accent: selected navigation / primary interactive state only.
+  static Color active(BuildContext c) => IosColor.blue;
+
+  /// Confirmed success or a genuinely healthy status.
+  static Color success(BuildContext c) => IosColor.green;
+
+  /// Warning / attention required.
+  static Color warning(BuildContext c) => IosColor.orange;
+
+  /// Destructive action or error.
+  static Color destructive(BuildContext c) => IosColor.red;
 }
 
 class IosSpace {
@@ -114,3 +174,23 @@ class IosRadius {
   static const double sheet = 14;
   static const double pill = 999;
 }
+
+/// The one Cupertino theme. The app shell and visual tests both read this, so
+/// a rendered test matches what ships. The brief fixes a light canvas, so the
+/// theme stays light regardless of the OS setting.
+CupertinoThemeData h59Theme() => CupertinoThemeData(
+      brightness: Brightness.light,
+      primaryColor: IosColor.blue,
+      primaryContrastingColor: CupertinoColors.white,
+      scaffoldBackgroundColor: CupertinoColors.white,
+      textTheme: CupertinoTextThemeData(
+        primaryColor: CupertinoColors.black,
+        // Without an explicit colour the inherited default is white, which is
+        // invisible on the forced-light canvas. All rows that do not set a
+        // colour (Settings titles etc.) depend on this.
+        textStyle: IosType.body.copyWith(color: CupertinoColors.black),
+        actionTextStyle: IosType.body.copyWith(color: CupertinoColors.black),
+        navTitleTextStyle: IosType.headline,
+        navLargeTitleTextStyle: IosType.largeTitle,
+      ),
+    );
