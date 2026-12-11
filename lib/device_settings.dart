@@ -651,7 +651,7 @@ class _BandControlsScreenState extends State<BandControlsScreen>
               ),
               if (selected)
                 const Icon(CupertinoIcons.check_mark,
-                    size: 20, color: CupertinoColors.activeBlue),
+                    size: 20, color: CupertinoColors.black),
             ],
           ),
         ),

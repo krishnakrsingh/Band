@@ -333,8 +333,8 @@ void main() {
     });
   });
 
-  group('insights heart-rate range is a real time window', () {
-    testWidgets('3h and 24h windows show different real record counts',
+  group('insights heart-rate is day-based (one control layer)', () {
+    testWidgets('date pills replace ranges; series windows stay real',
         (WidgetTester tester) async {
       final source = _FakeSource();
       final store = AppStore(
@@ -344,17 +344,23 @@ void main() {
       store.setSyncIntervalMinutes(0);
 
       final now = DateTime.now();
-      // 2 samples inside the last hour, 4 older ones (2-6 h ago).
+      final midnight = DateTime(now.year, now.month, now.day);
+      // Two samples yesterday evening + two inside the last hour today:
+      // two calendar days of real data for the date pills.
       store.vitals.hrSamples = <TimedReading>[
-        TimedReading(value: 60, time: now.subtract(const Duration(hours: 6))),
-        TimedReading(value: 61, time: now.subtract(const Duration(hours: 5))),
-        TimedReading(value: 62, time: now.subtract(const Duration(hours: 4))),
-        TimedReading(value: 63, time: now.subtract(const Duration(hours: 3))),
+        TimedReading(
+            value: 60, time: midnight.subtract(const Duration(hours: 2))),
+        TimedReading(
+            value: 61, time: midnight.subtract(const Duration(hours: 1))),
         TimedReading(
             value: 70, time: now.subtract(const Duration(minutes: 30))),
         TimedReading(
             value: 71, time: now.subtract(const Duration(minutes: 10))),
       ];
+
+      // The underlying series windows are still real time windows.
+      expect(metricSeries('heartRate', store.vitals, 0).values.length, 2);
+      expect(metricSeries('heartRate', store.vitals, 2).values.length, 4);
 
       await tester.binding.setSurfaceSize(const Size(420, 1600));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -367,28 +373,14 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      // Heart rate is the first metric tab; the range labels are explicit.
+      // Heart rate is the first metric tab; dated metrics show the
+      // canonical date-picker row only — no stacked 3h/24h range layer.
       await tester.tap(find.text('Heart'));
       await tester.pumpAndSettle();
-      expect(find.text('3h'), findsOneWidget);
-      expect(find.text('24h'), findsOneWidget);
-
-      // 3h window -> the two recent samples only.
-      await tester.tap(find.text('3h'));
-      await tester.pumpAndSettle();
-      expect(find.bySemanticsLabel(RegExp('Chart with 2 readings')),
-          findsOneWidget);
-
-      // 24h window -> every sample.
-      await tester.scrollUntilVisible(
-        find.text('24h'),
-        -300,
-        scrollable: find.byType(Scrollable).last,
-      );
-      await tester.tap(find.text('24h'));
-      await tester.pumpAndSettle();
-      expect(find.bySemanticsLabel(RegExp('Chart with 6 readings')),
-          findsOneWidget);
+      expect(find.text('3h'), findsNothing);
+      expect(find.text('24h'), findsNothing);
+      expect(find.byType(MetricDateRow), findsOneWidget);
+      expect(find.text(formatMetricDay(now)), findsOneWidget);
     });
   });
 
@@ -416,17 +408,17 @@ void main() {
 
       // Before any history sync the band has not told us its interval.
       final scrollable = find.byType(Scrollable).first;
-      await tester.scrollUntilVisible(find.text('Band reports'), 200,
+      await tester.scrollUntilVisible(find.text('Band sampling'), 200,
           scrollable: scrollable);
       await tester.pumpAndSettle();
-      expect(find.text('BAND SAMPLING'), findsOneWidget);
-      expect(find.text('15 min'), findsOneWidget); // preset pills render
-      expect(find.text('unknown'), findsOneWidget);
+      expect(find.text('Band sampling'), findsOneWidget);
+      expect(
+          find.textContaining('Not reported by the band yet'), findsOneWidget);
 
       source.pushReading(const BandReading(hrIntervalMin: 5));
       await tester.pumpAndSettle();
-      expect(find.text('5 min'), findsWidgets);
-      expect(find.text('unknown'), findsNothing);
+      expect(find.textContaining('Band reports 5 min'), findsOneWidget);
+      expect(find.textContaining('Not reported by the band yet'), findsNothing);
     });
   });
 }

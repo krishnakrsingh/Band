@@ -70,6 +70,7 @@ const List<MetricDefinition> kMetricDefinitions = <MetricDefinition>[
     icon: CupertinoIcons.heart_fill,
     color: IosColor.red,
     capability: 'hr',
+    measureType: OpenH59Rt.heartRate,
     sourceDescription: 'Logged samples + realtime readings from your band',
   ),
   MetricDefinition(
@@ -249,6 +250,125 @@ MetricSeries metricDaySeries(String id, Vitals v, DateTime day,
     default:
       return const MetricSeries(<double>[]);
   }
+}
+
+/// Human label for a picked calendar day: relative for today/yesterday,
+/// otherwise "Fri 11 Dec".
+String formatMetricDay(DateTime d) {
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final day = DateTime(d.year, d.month, d.day);
+  final label =
+      '${weekdayShortNames[day.weekday - 1]} ${day.day} ${monthShortNames[day.month - 1]}';
+  if (day == today) return 'Today · $label';
+  if (day == today.subtract(const Duration(days: 1))) {
+    return 'Yesterday · $label';
+  }
+  return label;
+}
+
+/// The one canonical date control for every dated page (metric details,
+/// Insights, Sleep nights): a calendar row showing the selected day;
+/// tapping opens a wheel date picker bounded to the days that actually
+/// have data. Replaces all per-page pill selectors.
+class MetricDateRow extends StatelessWidget {
+  const MetricDateRow({
+    super.key,
+    required this.color,
+    required this.day,
+    required this.firstDay,
+    required this.lastDay,
+    required this.onChanged,
+  });
+
+  final Color color;
+  final DateTime day;
+  final DateTime firstDay;
+  final DateTime lastDay;
+  final ValueChanged<DateTime> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return IosRow(
+      icon: CupertinoIcons.calendar,
+      iconColor: color,
+      title: formatMetricDay(day),
+      subtitle: 'Tap to pick a day',
+      showChevron: true,
+      isLast: true,
+      onTap: () => _showMetricDatePicker(
+        context,
+        day: day,
+        firstDay: firstDay,
+        lastDay: lastDay,
+        onChanged: onChanged,
+      ),
+    );
+  }
+}
+
+/// Wheel date-picker sheet bounded to [firstDay]..[lastDay] so only days
+/// with real band data can be picked.
+void _showMetricDatePicker(
+  BuildContext context, {
+  required DateTime day,
+  required DateTime firstDay,
+  required DateTime lastDay,
+  required ValueChanged<DateTime> onChanged,
+}) {
+  var picked = day;
+  showCupertinoModalPopup<void>(
+    context: context,
+    builder: (ctx) => Container(
+      height: 340,
+      color: IosColor.background(ctx),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                CupertinoButton(
+                  padding: const EdgeInsets.symmetric(horizontal: IosSpace.md),
+                  minimumSize: const Size(44, 44),
+                  onPressed: () => Navigator.pop(ctx),
+                  child: Text('Cancel',
+                      style: IosType.body
+                          .copyWith(color: IosColor.secondary(ctx))),
+                ),
+                Expanded(
+                  child: Text('Pick a day',
+                      textAlign: TextAlign.center,
+                      style: IosType.headline
+                          .copyWith(color: IosColor.label(ctx))),
+                ),
+                CupertinoButton(
+                  padding: const EdgeInsets.symmetric(horizontal: IosSpace.md),
+                  minimumSize: const Size(44, 44),
+                  onPressed: () {
+                    onChanged(DateTime(picked.year, picked.month, picked.day));
+                    Navigator.pop(ctx);
+                  },
+                  child: Text('Done',
+                      style: IosType.headline
+                          .copyWith(color: IosColor.label(ctx))),
+                ),
+              ],
+            ),
+            Expanded(
+              child: CupertinoDatePicker(
+                mode: CupertinoDatePickerMode.date,
+                initialDateTime: day,
+                minimumDate: firstDay,
+                maximumDate: lastDay,
+                onDateTimeChanged: (d) => picked = d,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 /// Resolves both registry ids ('heartRate') and display titles ('Heart rate').
@@ -603,15 +723,13 @@ List<MetricStat> metricStats(String id, List<double> values) {
   return rows;
 }
 
-/// Shared "Details" rows: source + last sync + metric extras. (A raw
-/// record count was dropped — "288" told the user nothing.)
+/// Metric-specific detail tiles only (live-HR status, raw RRI, steps
+/// distance/calories/active). Source band and last-sync already live in
+/// the hero/footnote — repeating them as tiles was clutter.
 List<MetricStat> metricDetails(String id, Vitals v, AppStore store,
     {required int recordCount}) {
   final value = metricValue(id, v, store);
-  final rows = <MetricStat>[
-    MetricStat('Source', value.text == kNoData ? 'None' : v.deviceName),
-    MetricStat('Last sync', relativeAgo(v.lastSyncAt)),
-  ];
+  final rows = <MetricStat>[];
   if (id == 'heartRate') {
     final hrIsFallback =
         store.liveHrPhase != LiveHrPhase.locked && value.text != kNoData;
@@ -688,23 +806,9 @@ class _MetricDetailScreenState extends State<MetricDetailScreen> {
   /// Specific calendar day picked via date pills; null = range trend mode.
   DateTime? _selectedDay;
 
-  @override
-  void initState() {
-    super.initState();
-    // Realtime HR streaming runs only while this page is open (bounded by
-    // the transport); background samples come from the band's own logger.
-    if (widget.metricId == 'heartRate') {
-      widget.store.startLiveHr();
-    }
-  }
-
-  @override
-  void dispose() {
-    if (widget.metricId == 'heartRate') {
-      widget.store.stopLiveHr();
-    }
-    super.dispose();
-  }
+  // No realtime streaming auto-starts on page open: heart rate comes from
+  // the band's own interval logging (10-min default) read at sync. The
+  // page's Measure button takes one bounded spot reading on demand.
 
   @override
   Widget build(BuildContext context) {
@@ -744,190 +848,252 @@ List<Widget> metricDetailSlivers(
   final supported = def.capability == null || store.supports(def.capability!);
   final value = metricValue(def.id, v, store);
   final dayOptions = metricDayOptions(def.id, v);
-  final series = selectedDay != null
-      ? metricDaySeries(def.id, v, selectedDay,
+  // One control layer only: metrics with real calendar dates are browsed
+  // BY DAY (latest day by default); range pills exist only for metrics
+  // whose band data has no dates. Never both stacked.
+  final effectiveDay =
+      selectedDay ?? (dayOptions.isNotEmpty ? dayOptions.last : null);
+  final series = effectiveDay != null
+      ? metricDaySeries(def.id, v, effectiveDay,
           hrIntervalMin: store.bandHrIntervalMin ?? store.hrIntervalMin)
       : metricSeries(def.id, v, range);
   final stats = metricStats(def.id, series.values);
   final details =
       metricDetails(def.id, v, store, recordCount: series.values.length);
   final rangeLabels = metricRangeLabels(def.id);
-  // Right-hand hero data: the latest point's real date/time when the series
-  // carries one, else the last sync. Fills the hero's right side with real
-  // information instead of dead space.
+  // Right-hand hero stamp: the latest point's real date/time (date only
+  // for midnight daily totals — never a fake-looking "00:00"), or the
+  // last-sync recency when the series has no clock. It sits vertically
+  // centred against the value block (not floating at the top), so the
+  // header uses the full width as one balanced unit.
   final lastPointTime =
       series.times?.isNotEmpty == true ? series.times!.last : null;
-  final heroRightLabel = lastPointTime != null ? 'LAST SAMPLE' : 'LAST SYNC';
-  final heroRightValue = lastPointTime != null
-      // Daily totals sit at midnight by construction: show the date only,
-      // never a fake-looking "00:00".
+  final heroStampLabel = lastPointTime != null ? 'LAST SAMPLE' : 'LAST SYNC';
+  final heroStampValue = lastPointTime != null
       ? (lastPointTime.hour == 0 && lastPointTime.minute == 0
           ? shortDate(lastPointTime)
           : formatMetricTimestamp(lastPointTime))
-      : relativeAgo(v.lastSyncAt);
+      : relativeSynced(v.lastSyncAt);
+  // One continuous flow with a tight rhythm — hero, controls, chart,
+  // summary grid, actions, footnote. No stacked section cards, no
+  // duplicate stat/detail row lists, no dead gaps between blocks.
+  Widget sectionLabel(String text) => Padding(
+        padding: const EdgeInsets.only(bottom: IosSpace.xs),
+        child: Text(text.toUpperCase(),
+            style: IosType.footnote.copyWith(
+                color: IosColor.secondary(context), letterSpacing: 0.4)),
+      );
+  Widget hairline() => Container(
+        height: 0.5,
+        color: IosColor.separator(context).withValues(alpha: 0.35),
+      );
+
+  final summaryStats = <MetricStat>[
+    // Steps leads with explicit whole-day totals (today so far + yesterday
+    // completed) — the numbers users actually look for on this page.
+    if (def.id == 'steps') ...<MetricStat>[
+      MetricStat(
+        'Today',
+        todaySteps(v) > 0 ? '${todaySteps(v)} steps' : kNoData,
+        subtitle: 'Whole-day total so far',
+      ),
+      if (yesterdayRecord(v) != null)
+        MetricStat(
+          'Yesterday',
+          '${yesterdayRecord(v)!.steps} steps',
+          subtitle: 'Completed full day',
+        ),
+    ],
+    ...stats,
+    ...details,
+  ];
+  final footnoteParts = <String>[
+    if (def.sourceDescription != null) 'Source: ${def.sourceDescription!}.',
+    if (def.id == 'spo2')
+      'Trend shows one maximum per hour; the value above is a spot result. Missing hours stay blank.',
+    if (def.id == 'bloodPressure')
+      'Reference only — this band is not a medical device.',
+    'Missing data shows as a dash — nothing is estimated.',
+  ];
+
   return <Widget>[
-    // Two-column hero (home typography): value block left, latest-sample
-    // date/time right-aligned. No repeated label (the nav title says it)
-    // and no sparkline (Trend below is this page's one graph).
+    // ── Hero + controls + chart (one uninterrupted block) ──────────────
     SliverToBoxAdapter(
-      child: IosSection(
-        bottom: IosSpace.sm,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-              IosSpace.md, IosSpace.md, IosSpace.md, 0),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Icon(def.icon, size: IosIcon.action, color: def.color),
-                    const SizedBox(height: IosSpace.xs),
-                    Text(
-                      value.text,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: (value.text == kNoData
-                              ? IosType.title2
-                              : IosType.metric)
-                          .copyWith(
-                              color: value.text == kNoData
-                                  ? IosColor.tertiary(context)
-                                  : IosColor.label(context)),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      value.unitLabel.isEmpty ? def.unit : value.unitLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: IosType.caption
-                          .copyWith(color: IosColor.secondary(context)),
-                    ),
-                  ],
+      child: Padding(
+        padding:
+            const EdgeInsets.fromLTRB(IosSpace.md, IosSpace.md, IosSpace.md, 0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            // Balanced two-column hero: identity/value/unit left, the
+            // sample stamp right — vertically centred against the value
+            // block so the header reads as one unit across the full width.
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: <Widget>[
+                Expanded(
+                  flex: 3,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          Icon(def.icon, size: 18, color: def.color),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(def.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: IosType.footnote.copyWith(
+                                    color: IosColor.secondary(context))),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        value.text,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: (value.text == kNoData
+                                ? IosType.title2
+                                : IosType.metric)
+                            .copyWith(
+                                color: value.text == kNoData
+                                    ? IosColor.tertiary(context)
+                                    : IosColor.label(context)),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        value.unitLabel.isEmpty ? def.unit : value.unitLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: IosType.caption
+                            .copyWith(color: IosColor.secondary(context)),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: IosSpace.sm),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: <Widget>[
-                  Text(heroRightLabel,
-                      style: IosType.caption.copyWith(
-                          color: IosColor.tertiary(context),
-                          letterSpacing: 0.4)),
-                  const SizedBox(height: 4),
-                  Text(heroRightValue,
-                      textAlign: TextAlign.end,
-                      style: IosType.subhead.copyWith(
-                          color: IosColor.secondary(context),
-                          fontWeight: FontWeight.w500)),
-                ],
+                const SizedBox(width: IosSpace.md),
+                Flexible(
+                  flex: 2,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(heroStampValue,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.end,
+                          style: IosType.subhead.copyWith(
+                              color: IosColor.label(context),
+                              fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 2),
+                      Text(heroStampLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.end,
+                          style: IosType.caption.copyWith(
+                              color: IosColor.tertiary(context),
+                              letterSpacing: 0.4)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            if (!supported) ...<Widget>[
+              const SizedBox(height: IosSpace.sm),
+              Text(
+                'Your band has not reported support for ${def.title.toLowerCase()}. '
+                'Values below are honest placeholders until the capability bitmap confirms it.',
+                style: IosType.caption
+                    .copyWith(color: IosColor.secondary(context), height: 1.4),
               ),
             ],
-          ),
+            const SizedBox(height: IosSpace.sm),
+            // The single control layer: the canonical date-picker row
+            // when the metric has real calendar days, range pills only
+            // when it does not. Never both.
+            if (dayOptions.isNotEmpty &&
+                effectiveDay != null &&
+                onDayChanged != null)
+              MetricDateRow(
+                color: def.color,
+                day: effectiveDay,
+                firstDay: dayOptions.first,
+                lastDay: dayOptions.last,
+                onChanged: onDayChanged,
+              )
+            else if (dayOptions.isEmpty && rangeLabels.length > 1)
+              PillSelector(
+                labels: rangeLabels,
+                expanded: true,
+                selected: range.clamp(0, rangeLabels.length - 1),
+                onChanged: onRangeChanged ?? (_) {},
+              ),
+            const SizedBox(height: IosSpace.sm),
+            if (series.values.isEmpty)
+              EmptyState(
+                icon: def.icon,
+                compact: true,
+                title: 'No ${def.title.toLowerCase()} recorded yet',
+                message: 'Connect and sync your band to fill this trend. '
+                    'Missing data stays blank — nothing is estimated.',
+              )
+            else
+              BarChart(
+                values: series.values,
+                color: def.color,
+                height: 160,
+                labels: series.labels,
+                // Time-based + interactive: every bar is the value at its
+                // real point in time; drag the graph to read any point.
+                times: series.times,
+                timeLabels: series.timeLabels,
+                valueFormat: metricValueFormat(def.id),
+                unitLabel: metricUnitSuffix(def.id),
+                // Heart rate: zero baseline, data-scaled top.
+                showValueTime: def.id == 'heartRate',
+                fixedMin: def.id == 'heartRate' ? 0 : null,
+                fixedMax: null,
+              ),
+          ],
         ),
       ),
     ),
-    // Date-specific browsing, exactly like the Sleep page's per-night
-    // pills: pick one calendar day and the chart below becomes that day's
-    // own timeline. Picking a range pill drops back to trend mode.
-    if (dayOptions.isNotEmpty && onDayChanged != null)
-      SliverToBoxAdapter(
-        child: Padding(
-          padding: const EdgeInsets.only(bottom: IosSpace.xs),
-          child: PillSelector(
-            labels: dayOptions
-                .map((d) => '${weekdayShortNames[d.weekday - 1]} ${d.day}')
-                .toList(),
-            selected: selectedDay == null
-                ? -1
-                : dayOptions.indexWhere((d) =>
-                    d.year == selectedDay.year &&
-                    d.month == selectedDay.month &&
-                    d.day == selectedDay.day),
-            onChanged: (i) => onDayChanged(dayOptions[i]),
-          ),
-        ),
-      ),
-    if (rangeLabels.length > 1)
-      SliverToBoxAdapter(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-              IosSpace.md, 0, IosSpace.md, IosSpace.xs),
-          child: PillSelector(
-            labels: rangeLabels,
-            expanded: selectedDay == null,
-            // In day mode no range is active; tapping one exits day mode.
-            selected: selectedDay != null
-                ? -1
-                : range.clamp(0, rangeLabels.length - 1),
-            onChanged: onRangeChanged ?? (_) {},
-          ),
-        ),
-      ),
-    if (!supported)
-      SliverToBoxAdapter(
-        child: _MetricFootnote(
-          'Your band has not reported support for ${def.title.toLowerCase()}. '
-          'Values below are honest placeholders until the capability bitmap '
-          'confirms it.',
-        ),
-      ),
+    // ── Summary grid (statistics + details as tiles, not row lists) ────
     SliverToBoxAdapter(
-      child: IosSection(
-        title: 'Trend',
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-              IosSpace.md, IosSpace.xs, IosSpace.md, IosSpace.sm),
-          child: series.values.isEmpty
-              ? EmptyState(
-                  icon: def.icon,
-                  title: 'No ${def.title.toLowerCase()} recorded yet',
-                  message: 'Connect and sync your band to fill this trend. '
-                      'Missing data stays blank — nothing is estimated.',
-                )
-              : BarChart(
-                  values: series.values,
-                  color: def.color,
-                  height: 150,
-                  labels: series.labels,
-                  // Time-based + interactive: every bar is the value at its
-                  // real point in time; the slider/drag readout proves it.
-                  times: series.times,
-                  timeLabels: series.timeLabels,
-                  valueFormat: metricValueFormat(def.id),
-                  unitLabel: metricUnitSuffix(def.id),
-                  // Heart rate: absolute bpm scale so a flat series is not
-                  // shrunk to a fake spike.
-                  showValueTime: def.id == 'heartRate',
-                  fixedMin: def.id == 'heartRate' ? 0 : null,
-                  fixedMax: null, // zero baseline, data-scaled top (home look)
-                ),
+      child: Padding(
+        padding:
+            const EdgeInsets.fromLTRB(IosSpace.md, IosSpace.lg, IosSpace.md, 0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            hairline(),
+            const SizedBox(height: IosSpace.md),
+            sectionLabel('Summary'),
+            if (stats.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: IosSpace.xs),
+                child: Text('No data yet — sync your band to see statistics.',
+                    style: IosType.footnote
+                        .copyWith(color: IosColor.secondary(context))),
+              ),
+            if (summaryStats.isNotEmpty) MetricStatGrid(stats: summaryStats),
+          ],
         ),
       ),
     ),
-    // The step goal belongs to the Steps page itself — the same feature as
-    // the chart above, not a detached Settings preference.
+    // ── Steps: daily goal slider (full-bleed row, own padding) ─────────
     if (def.id == 'steps')
       SliverToBoxAdapter(
-        child: IosSection(
-          title: 'Daily goal',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            // Today's whole-day count up front (same number as the hero),
-            // then yesterday's completed full day for contrast.
-            IosRow(
-              icon: CupertinoIcons.speedometer,
-              iconColor: IosIcon.steps(context),
-              title: 'Today · ${shortDate(DateTime.now())}',
-              subtitle: 'Whole-day total so far',
-              value: todaySteps(v) > 0 ? '${todaySteps(v)} steps' : kNoData,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  IosSpace.md, IosSpace.md, IosSpace.md, 0),
+              child: hairline(),
             ),
-            if (yesterdayRecord(v) != null)
-              IosRow(
-                title: 'Yesterday · ${shortDate(yesterdayRecord(v)!.date)}',
-                subtitle: 'Completed full day',
-                value: '${yesterdayRecord(v)!.steps} steps',
-              ),
             SliderRow(
               title: 'Daily step goal',
               valueLabel: '${store.stepGoal}',
@@ -935,7 +1101,6 @@ List<Widget> metricDetailSlivers(
               min: 1000,
               max: 30000,
               divisions: 29,
-              activeColor: IosColor.blue,
               subtitle: todaySteps(v) > 0
                   ? '${todaySteps(v)} today · '
                       '${(todaySteps(v) * 100 / store.stepGoal).round()}% of goal · '
@@ -946,141 +1111,150 @@ List<Widget> metricDetailSlivers(
           ],
         ),
       ),
+    // ── Actions ─────────────────────────────────────────────────────────
     if (def.measureType != null && supported)
       SliverToBoxAdapter(
-        child: IosSection(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-                IosSpace.md, 0, IosSpace.md, IosSpace.sm),
-            child: IosButton(
-              expanded: true,
-              label: store.connected
-                  ? 'Measure ${def.title.toLowerCase()} now'
-                  : 'Connect the band to measure',
-              onPressed: store.connected
-                  ? () async {
-                      await store.measure(def.measureType!);
-                    }
-                  : store.toggleConnection,
-            ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+              IosSpace.md, IosSpace.sm, IosSpace.md, 0),
+          child: IosButton(
+            expanded: true,
+            label: store.connected
+                ? 'Measure ${def.title.toLowerCase()} now'
+                : 'Connect the band to measure',
+            onPressed: store.connected
+                ? () async {
+                    await store.measure(def.measureType!);
+                  }
+                : store.toggleConnection,
           ),
         ),
       ),
+    // Heart-rate extra as one plain row: the sampling interval (picker
+    // sheet — no fake-looking pill strip, no manual day-load button;
+    // past days appear in the date picker once synced).
     if (def.id == 'heartRate')
       SliverToBoxAdapter(
-        child: IosSection(
-          title: 'Past-day heart rate',
-          children: <Widget>[
-            Padding(
-              padding: const EdgeInsets.only(bottom: IosSpace.xs),
-              child: IosButton(
-                expanded: true,
-                secondary: true,
-                label: 'Load past day',
-                onPressed: store.connected
-                    ? () async {
-                        await store.requestHrDay(1);
-                      }
-                    : () => store
-                        .showMessage('Connect the band before loading data'),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+              IosSpace.md, IosSpace.lg, IosSpace.md, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              hairline(),
+              const SizedBox(height: IosSpace.xs),
+              IosRow(
+                icon: CupertinoIcons.heart_fill,
+                iconColor: IosIcon.heart(context),
+                title: 'Band sampling',
+                subtitle: store.bandHrIntervalMin != null
+                    ? 'Band reports ${store.bandHrIntervalMin} min'
+                    : 'Not reported by the band yet',
+                value: '${store.hrIntervalMin} min',
+                showChevron: true,
+                onTap: () => _showHrIntervalPicker(context, store),
               ),
-            ),
-            ...pastDayRows(v),
-          ],
-        ),
-      ),
-    // How often the BAND itself scans for heart rate (SDK cmd 0x16/22).
-    // The band measures on this cadence and stores samples; the app reads
-    // them at sync — live streaming above runs only while this page is open.
-    if (def.id == 'heartRate')
-      SliverToBoxAdapter(
-        child: IosSection(
-          title: 'Band sampling',
-          children: <Widget>[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                  IosSpace.md, 0, IosSpace.md, IosSpace.xs),
-              child: PillSelector(
-                labels:
-                    AppStore.hrIntervalPresets.map((m) => '$m min').toList(),
-                expanded: true,
-                selected: AppStore.hrIntervalPresets
-                    .indexOf(store.hrIntervalMin.clamp(1, 60)),
-                onChanged: (i) =>
-                    store.setHrIntervalMin(AppStore.hrIntervalPresets[i]),
-              ),
-            ),
-            IosRow(
-              icon: CupertinoIcons.heart_fill,
-              iconColor: IosIcon.heart(context),
-              title: 'Band reports',
-              subtitle:
-                  'Interval in the band\'s last history sync (its read-back)',
-              value: store.bandHrIntervalMin != null
-                  ? '${store.bandHrIntervalMin} min'
-                  : 'unknown',
-              isLast: true,
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     SliverToBoxAdapter(
-      child: IosSection(
-        title: 'Statistics',
-        children: stats.isEmpty
-            ? const <Widget>[
-                IosRow(
-                  title: 'No data yet',
-                  subtitle: 'Sync your band to see statistics',
-                  isLast: true,
-                ),
-              ]
-            : <Widget>[
-                for (var i = 0; i < stats.length; i++)
-                  IosRow(
-                    title: stats[i].label,
-                    value: stats[i].value,
-                    subtitle: stats[i].subtitle,
-                    isLast: i == stats.length - 1,
-                  ),
-              ],
+      child: Padding(
+        padding:
+            const EdgeInsets.fromLTRB(IosSpace.md, IosSpace.lg, IosSpace.md, 0),
+        child: _MetricFootnote(footnoteParts.join(' ')),
       ),
     ),
-    SliverToBoxAdapter(
-      child: IosSection(
-        title: 'Details',
-        children: <Widget>[
-          for (var i = 0; i < details.length; i++)
-            IosRow(
-              title: details[i].label,
-              value: details[i].value,
-              subtitle: details[i].subtitle,
-              isLast: i == details.length - 1,
-            ),
-        ],
-      ),
-    ),
-    if (def.id == 'spo2')
-      const SliverToBoxAdapter(
-        child: _MetricFootnote(
-          'The SpO₂ trend shows one maximum per hour from your band. '
-          'The value above is a spot result when one was measured; '
-          'missing hours are left blank, not interpolated.',
-        ),
-      ),
-    if (def.id == 'bloodPressure')
-      const SliverToBoxAdapter(
-        child: _MetricFootnote(
-          'Reference only — this band is not a medical device. '
-          'Consult a qualified professional for clinical decisions.',
-        ),
-      ),
-    if (def.sourceDescription != null)
-      SliverToBoxAdapter(
-        child: _MetricFootnote('Source: ${def.sourceDescription!}. '
-            'Missing data shows as a dash — nothing is estimated.'),
-      ),
   ];
+}
+
+/// Two-column tile grid for summary statistics/details: label over value,
+/// filling the width instead of a long sparse row list.
+class MetricStatGrid extends StatelessWidget {
+  const MetricStatGrid({super.key, required this.stats});
+
+  final List<MetricStat> stats;
+
+  Widget _tile(BuildContext context, MetricStat s) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Text(s.label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style:
+                IosType.footnote.copyWith(color: IosColor.secondary(context))),
+        const SizedBox(height: 2),
+        Text(s.value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: IosType.subhead.copyWith(
+                color: IosColor.label(context), fontWeight: FontWeight.w600)),
+        if (s.subtitle != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(s.subtitle!,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: IosType.caption
+                    .copyWith(color: IosColor.tertiary(context), height: 1.35)),
+          ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        for (var i = 0; i < stats.length; i += 2)
+          Padding(
+            padding:
+                EdgeInsets.only(bottom: i + 2 < stats.length ? IosSpace.md : 0),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Expanded(child: _tile(context, stats[i])),
+                const SizedBox(width: IosSpace.lg),
+                Expanded(
+                  child: i + 1 < stats.length
+                      ? _tile(context, stats[i + 1])
+                      : const SizedBox.shrink(),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Native action-sheet picker for the band sampling interval presets.
+void _showHrIntervalPicker(BuildContext context, AppStore store) {
+  showCupertinoModalPopup<void>(
+    context: context,
+    builder: (ctx) => CupertinoActionSheet(
+      title: const Text('Band sampling interval'),
+      message: const Text('How often the band measures heart rate on its own.'),
+      actions: <Widget>[
+        for (final preset in AppStore.hrIntervalPresets)
+          CupertinoActionSheetAction(
+            isDefaultAction: preset == store.hrIntervalMin,
+            onPressed: () {
+              store.setHrIntervalMin(preset);
+              Navigator.pop(ctx);
+            },
+            child: Text('$preset min'),
+          ),
+      ],
+      cancelButton: CupertinoActionSheetAction(
+        onPressed: () => Navigator.pop(ctx),
+        child: const Text('Cancel'),
+      ),
+    ),
+  );
 }
 
 class _MetricFootnote extends StatelessWidget {

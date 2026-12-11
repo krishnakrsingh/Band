@@ -300,7 +300,7 @@ class SwitchRow extends StatelessWidget {
             ),
             const SizedBox(width: IosSpace.xs),
             CupertinoSwitch(
-              activeTrackColor: IosColor.blue,
+              activeTrackColor: CupertinoColors.black,
               value: value,
               onChanged: onChanged,
             ),
@@ -389,7 +389,7 @@ class SliderRow extends StatelessWidget {
                         .copyWith(color: IosColor.secondary(context))),
               ),
             CupertinoSlider(
-              activeColor: activeColor ?? IosColor.blue,
+              activeColor: activeColor ?? CupertinoColors.black,
               value: value,
               min: min,
               max: max,
@@ -415,6 +415,7 @@ class PillSelector extends StatelessWidget {
     required this.selected,
     required this.onChanged,
     this.expanded = false,
+    this.contentPadding = const EdgeInsets.symmetric(horizontal: IosSpace.md),
   });
 
   final List<String> labels;
@@ -422,19 +423,29 @@ class PillSelector extends StatelessWidget {
   final ValueChanged<int> onChanged;
   final bool expanded;
 
+  /// Horizontal padding of the scrollable row. Hosts that already pad to
+  /// the page edge pass `EdgeInsets.only(right: IosSpace.md)` so the first
+  /// pill's edge aligns with the content above instead of double-insetting.
+  final EdgeInsetsGeometry contentPadding;
+
   Widget _pill(BuildContext context, int i, {required bool fill}) {
     final active = i == selected;
     return CupertinoButton(
       padding: EdgeInsets.zero,
-      minimumSize: const Size(44, 44),
+      minimumSize: const Size(44, 40),
       onPressed: () => onChanged(i),
       child: Container(
         width: fill ? double.infinity : null,
         alignment: fill ? Alignment.center : null,
-        padding: const EdgeInsets.symmetric(
-            horizontal: IosSpace.sm, vertical: IosSpace.xs),
+        padding:
+            const EdgeInsets.symmetric(horizontal: IosSpace.sm, vertical: 7),
         decoration: BoxDecoration(
-          color: active ? CupertinoColors.black : const Color(0x00000000),
+          // Every pill has the same shape: inactive get a quiet grey fill
+          // (never naked text next to a black blob), active is black.
+          color: active
+              ? CupertinoColors.black
+              : adaptive(
+                  context, const Color(0xFFF2F2F7), const Color(0xFF1C1C1E)),
           borderRadius: BorderRadius.circular(IosRadius.pill),
         ),
         child: Text(labels[i],
@@ -465,7 +476,7 @@ class PillSelector extends StatelessWidget {
     }
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: IosSpace.md),
+      padding: contentPadding,
       child: Row(
         children: List<Widget>.generate(
           labels.length,
@@ -1090,7 +1101,8 @@ class SyncButton extends StatelessWidget {
   }
 }
 
-/// Solid iOS-blue primary button. [enabled] gives a real disabled state
+/// Solid **black** primary button — the app's one button colour (pills and
+/// destructive red excepted). [enabled] gives a real disabled state
 /// (grey, not tappable) instead of a button that looks active but ignores taps.
 class IosButton extends StatelessWidget {
   const IosButton({
@@ -1110,8 +1122,8 @@ class IosButton extends StatelessWidget {
   /// Red fill for irreversible actions that still confirm in a dialog.
   final bool destructive;
 
-  /// Tinted style for supporting actions. Keeps solid blue for the one
-  /// primary action on a screen instead of stacking equal-weight buttons.
+  /// Neutral grey style for supporting actions. Keeps solid black for the
+  /// one primary action on a screen instead of stacking equal-weight buttons.
   final bool secondary;
 
   @override
@@ -1129,8 +1141,8 @@ class IosButton extends StatelessWidget {
         color: !enabled
             ? IosColor.gray.withValues(alpha: 0.4)
             : secondary
-                ? IosColor.blueWash(context)
-                : (destructive ? IosColor.red : IosColor.blue),
+                ? IosColor.fill(context)
+                : (destructive ? IosColor.red : CupertinoColors.black),
         borderRadius: BorderRadius.circular(IosRadius.control),
       ),
       alignment: Alignment.center,
@@ -1138,7 +1150,7 @@ class IosButton extends StatelessWidget {
           textAlign: TextAlign.center,
           style: IosType.headline.copyWith(
               color: secondary && enabled
-                  ? IosColor.blue
+                  ? IosColor.label(context)
                   : CupertinoColors.white)),
     );
     return CupertinoButton(
@@ -1275,21 +1287,28 @@ class _BarChartState extends State<BarChart> {
           if (interactive && readout != null)
             Padding(
               padding: const EdgeInsets.only(bottom: IosSpace.xs),
-              child: Row(
-                children: <Widget>[
-                  Icon(CupertinoIcons.clock, size: 14, color: widget.color),
-                  const SizedBox(width: 5),
-                  Expanded(
-                    child: Text(
-                      readout,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+              // Quiet two-tone readout: time in secondary, value semibold —
+              // no icon, no shouting. Attached directly to the chart.
+              child: Text.rich(
+                TextSpan(
+                  children: <InlineSpan>[
+                    TextSpan(
+                      text: '${_selected == null ? 'Latest' : ''}'
+                          '${_selected == null ? ' · ' : ''}'
+                          '${_timeFor(selected!)} · ',
+                      style: IosType.footnote
+                          .copyWith(color: IosColor.secondary(context)),
+                    ),
+                    TextSpan(
+                      text: _formatValue(values[selected]),
                       style: IosType.footnote.copyWith(
                           color: IosColor.label(context),
                           fontWeight: FontWeight.w600),
                     ),
-                  ),
-                ],
+                  ],
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
             ),
           LayoutBuilder(

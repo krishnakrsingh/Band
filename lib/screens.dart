@@ -379,8 +379,12 @@ class _InsightsScreenState extends State<InsightsScreen> {
     if (_metric >= visible.length) _metric = 0;
     final def = visible[_metric];
     final dayOptions = metricDayOptions(def.id, widget.store.vitals);
-    final series = _day != null
-        ? metricDaySeries(def.id, widget.store.vitals, _day!,
+    // One control layer: dated metrics browse by day (latest by default);
+    // range pills exist only for metrics without calendar dates.
+    final effectiveDay =
+        _day ?? (dayOptions.isNotEmpty ? dayOptions.last : null);
+    final series = effectiveDay != null
+        ? metricDaySeries(def.id, widget.store.vitals, effectiveDay,
             hrIntervalMin:
                 widget.store.bandHrIntervalMin ?? widget.store.hrIntervalMin)
         : metricSeries(def.id, widget.store.vitals, _range);
@@ -420,23 +424,20 @@ class _InsightsScreenState extends State<InsightsScreen> {
             ),
           ),
         ),
-        // Date-specific browsing like the Sleep page's per-night pills:
-        // pick one calendar day and the chart becomes that day's timeline.
-        if (dayOptions.isNotEmpty)
+        // The canonical date-picker row (same control as detail pages):
+        // dated metrics browse by day; ranges exist only below for
+        // metrics without calendar dates.
+        if (dayOptions.isNotEmpty && effectiveDay != null)
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.only(bottom: IosSpace.xs),
-              child: PillSelector(
-                labels: dayOptions
-                    .map((d) => '${weekdayShortNames[d.weekday - 1]} ${d.day}')
-                    .toList(),
-                selected: _day == null
-                    ? -1
-                    : dayOptions.indexWhere((d) =>
-                        d.year == _day!.year &&
-                        d.month == _day!.month &&
-                        d.day == _day!.day),
-                onChanged: (i) => setState(() => _day = dayOptions[i]),
+              padding: const EdgeInsets.fromLTRB(
+                  IosSpace.md, 0, IosSpace.md, IosSpace.xs),
+              child: MetricDateRow(
+                color: def.color,
+                day: effectiveDay,
+                firstDay: dayOptions.first,
+                lastDay: dayOptions.last,
+                onChanged: (d) => setState(() => _day = d),
               ),
             ),
           ),
@@ -464,18 +465,20 @@ class _InsightsScreenState extends State<InsightsScreen> {
                   // Value block on top, range as a full-width segmented
                   // control below it — never squeezed into the corner
                   // (where the last pill got clipped) beside dead space.
+                  // Balanced hero (same as detail pages): value block
+                  // left, sync stamp right centred against it.
                   Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: <Widget>[
                       Expanded(
+                        flex: 3,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: <Widget>[
                             Row(
                               children: <Widget>[
-                                Icon(def.icon,
-                                    size: IosIcon.action, color: def.color),
-                                const SizedBox(width: IosSpace.xs),
+                                Icon(def.icon, size: 18, color: def.color),
+                                const SizedBox(width: 6),
                                 Flexible(
                                   child: Text(def.title,
                                       maxLines: 1,
@@ -485,7 +488,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 4),
+                            const SizedBox(height: 6),
                             Text(latest.text,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -496,6 +499,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
                                         color: latest.text == kNoData
                                             ? IosColor.tertiary(context)
                                             : IosColor.label(context))),
+                            const SizedBox(height: 2),
                             Text(latest.unitLabel,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -504,35 +508,45 @@ class _InsightsScreenState extends State<InsightsScreen> {
                           ],
                         ),
                       ),
-                      const SizedBox(width: IosSpace.sm),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: <Widget>[
-                          Text('LAST SYNC',
-                              style: IosType.caption.copyWith(
-                                  color: IosColor.tertiary(context),
-                                  letterSpacing: 0.4)),
-                          const SizedBox(height: 4),
-                          Text(relativeAgo(widget.store.vitals.lastSyncAt),
-                              style: IosType.subhead.copyWith(
-                                  color: IosColor.secondary(context),
-                                  fontWeight: FontWeight.w500)),
-                        ],
+                      const SizedBox(width: IosSpace.md),
+                      Flexible(
+                        flex: 2,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Text(relativeAgo(widget.store.vitals.lastSyncAt),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.end,
+                                style: IosType.subhead.copyWith(
+                                    color: IosColor.label(context),
+                                    fontWeight: FontWeight.w600)),
+                            const SizedBox(height: 2),
+                            Text('LAST SYNC',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.end,
+                                style: IosType.caption.copyWith(
+                                    color: IosColor.tertiary(context),
+                                    letterSpacing: 0.4)),
+                          ],
+                        ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: IosSpace.md),
-                  PillSelector(
-                    labels: metricRangeLabels(def.id),
-                    expanded: _day == null,
-                    selected: _day != null
-                        ? -1
-                        : _range.clamp(0, metricRangeLabels(def.id).length - 1),
-                    onChanged: (v) => setState(() {
-                      _range = v;
-                      _day = null;
-                    }),
-                  ),
+                  // Range pills only for undated metrics — dated ones are
+                  // browsed by the date pills above, never both layers.
+                  if (dayOptions.isEmpty) ...<Widget>[
+                    const SizedBox(height: IosSpace.md),
+                    PillSelector(
+                      labels: metricRangeLabels(def.id),
+                      expanded: true,
+                      selected:
+                          _range.clamp(0, metricRangeLabels(def.id).length - 1),
+                      onChanged: (v) => setState(() => _range = v),
+                    ),
+                  ],
                   const SizedBox(height: IosSpace.md),
                   BarChart(
                     values: values,
@@ -559,23 +573,13 @@ class _InsightsScreenState extends State<InsightsScreen> {
         SliverToBoxAdapter(
           child: IosSection(
             title: 'Statistics',
-            children: stats.isEmpty
-                ? const <Widget>[
-                    IosRow(
-                      title: 'No data yet',
-                      subtitle: 'Sync your band to see statistics',
-                      isLast: true,
-                    ),
-                  ]
-                : <Widget>[
-                    for (var i = 0; i < stats.length; i++)
-                      IosRow(
-                        title: stats[i].label,
-                        value: stats[i].value,
-                        subtitle: stats[i].subtitle,
-                        isLast: i == stats.length - 1,
-                      ),
-                  ],
+            child: stats.isEmpty
+                ? const IosRow(
+                    title: 'No data yet',
+                    subtitle: 'Sync your band to see statistics',
+                    isLast: true,
+                  )
+                : MetricStatGrid(stats: stats),
           ),
         ),
         SliverToBoxAdapter(

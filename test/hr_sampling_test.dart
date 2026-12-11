@@ -1,7 +1,7 @@
 // HR sampling logic: the band's own interval logger (cmd 0x16/22) is the
 // background system — preset intervals on the Heart rate page persist and
-// send the verified frame; realtime streaming is tied to the HR page being
-// open (start on open, stop on dispose) and never runs just from connecting.
+// send the verified frame; realtime streaming NEVER auto-starts (not on
+// connect, not on page open) — only a bounded spot measure on demand.
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
@@ -83,7 +83,7 @@ void main() {
     expect(frame, containsAllInOrder(<int>[0x16, 2, 1, 30]));
   });
 
-  testWidgets('HR page: live on open, stop on dispose, sampling presets',
+  testWidgets('HR page: no auto-live pinging; sampling presets; measure',
       (tester) async {
     final source = _FakeSource();
     final store = AppStore(source: source)..setSyncIntervalMinutes(0);
@@ -91,7 +91,6 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(400, 2600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
-    // Disconnected: opening the page must not start streaming.
     await tester.pumpWidget(CupertinoApp(
       home: MetricDetailScreen(metricId: 'heartRate', store: store),
     ));
@@ -103,25 +102,35 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(store.connected, isTrue);
 
-    // Reopen while connected -> streaming starts exactly once.
+    // Connected or not, opening the page must NEVER auto-start realtime
+    // pinging — band interval logging (10 min) is the background system.
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
     await tester.pumpWidget(CupertinoApp(
       home: MetricDetailScreen(metricId: 'heartRate', store: store),
     ));
     await tester.pump();
-    expect(source.startLiveCalls, 1);
+    expect(source.startLiveCalls, 0);
+    expect(source.stopHrCalls, 0);
 
-    // Sampling presets are on the page; picking 30 min applies + persists.
-    expect(find.text('BAND SAMPLING'), findsOneWidget);
+    // One-tap spot measure exists instead; no manual day-load button.
+    expect(find.text('Measure heart rate now'), findsOneWidget);
+    expect(find.textContaining('Load yesterday'), findsNothing);
+
+    // Sampling is one honest row; tapping it opens the preset sheet.
+    expect(find.text('Band sampling'), findsOneWidget);
+    expect(find.text('10 min'), findsWidgets); // current value on the row
+    await tester.tap(find.text('Band sampling'));
+    await tester.pumpAndSettle();
     expect(find.text('30 min'), findsOneWidget);
     await tester.tap(find.text('30 min'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(store.hrIntervalMin, 30);
 
-    // Leaving the page stops realtime (but never band logging).
+    // Leaving the page does not touch streaming (never auto-started).
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
-    expect(source.stopHrCalls, greaterThanOrEqualTo(1));
+    expect(source.startLiveCalls, 0);
+    expect(source.stopHrCalls, 0);
   });
 }

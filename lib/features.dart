@@ -7,6 +7,7 @@ import 'ble.dart';
 import 'data_features.dart';
 import 'device_features.dart';
 import 'formatting.dart';
+import 'metric_detail.dart';
 import 'models.dart';
 import 'push.dart';
 import 'store.dart';
@@ -67,16 +68,108 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
         builder: (context, _) => _buildContent(context),
       );
 
+  /// Sleep-goal roller: two CupertinoPicker wheels (hours, 10-min steps)
+  /// in a sheet, like the alarm editor. Applies on Done only.
+  void _showSleepGoalPicker(BuildContext context) {
+    final store = widget.store;
+    var hours = (store.sleepGoalMinutes ~/ 60).clamp(1, 24);
+    var minuteIdx = ((store.sleepGoalMinutes % 60) ~/ 10).clamp(0, 5);
+    showCupertinoModalPopup<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => Container(
+          height: 300,
+          color: IosColor.background(ctx),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    CupertinoButton(
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: IosSpace.md),
+                      minimumSize: const Size(44, 44),
+                      onPressed: () => Navigator.pop(ctx),
+                      child: Text('Cancel',
+                          style: IosType.body
+                              .copyWith(color: IosColor.secondary(ctx))),
+                    ),
+                    Expanded(
+                      child: Text('Sleep goal',
+                          textAlign: TextAlign.center,
+                          style: IosType.headline
+                              .copyWith(color: IosColor.label(ctx))),
+                    ),
+                    CupertinoButton(
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: IosSpace.md),
+                      minimumSize: const Size(44, 44),
+                      onPressed: () {
+                        store.setSleepGoalMinutes(
+                            (hours * 60 + minuteIdx * 10).clamp(60, 1440));
+                        Navigator.pop(ctx);
+                      },
+                      child: Text('Done',
+                          style: IosType.headline
+                              .copyWith(color: IosColor.label(ctx))),
+                    ),
+                  ],
+                ),
+                Expanded(
+                  child: Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: CupertinoPicker(
+                          scrollController: FixedExtentScrollController(
+                              initialItem: hours - 1),
+                          itemExtent: 36,
+                          onSelectedItemChanged: (i) =>
+                              setSheet(() => hours = i + 1),
+                          children: List<Widget>.generate(
+                            24,
+                            (h) => Center(
+                              child: Text('${h + 1} h',
+                                  style: IosType.body
+                                      .copyWith(color: IosColor.label(ctx))),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: CupertinoPicker(
+                          scrollController: FixedExtentScrollController(
+                              initialItem: minuteIdx),
+                          itemExtent: 36,
+                          onSelectedItemChanged: (i) =>
+                              setSheet(() => minuteIdx = i),
+                          children: List<Widget>.generate(
+                            6,
+                            (m) => Center(
+                              child: Text('${m * 10} min',
+                                  style: IosType.body
+                                      .copyWith(color: IosColor.label(ctx))),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildContent(BuildContext context) {
     final sessions = widget.store.vitals.sleep;
     final hasSession = sessions.isNotEmpty;
     final index = hasSession ? _session.clamp(0, sessions.length - 1) : 0;
     final session = hasSession ? sessions[index] : null;
-    final deep = session?.deepMinutes ?? 0;
-    final rem = session?.remMinutes ?? 0;
-    final light = session?.lightMinutes ?? 0;
     final total = session?.totalMinutes ?? 0;
-    final awake = session?.awakeMinutes ?? 0;
     final hasAwakeSlices =
         session?.stages.any((s) => s.stage == 'awake') ?? false;
     final efficiency = hasAwakeSlices && total > 0
@@ -96,26 +189,39 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
         if (sessions.length > 1)
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: IosSpace.xs),
-              child: PillSelector(
-                labels: sessions
-                    .map((s) =>
-                        '${weekdayShortNames[s.start.weekday - 1]} ${s.start.day}')
-                    .toList(),
-                selected: index,
-                onChanged: (i) => setState(() => _session = i),
+              padding: const EdgeInsets.fromLTRB(
+                  IosSpace.md, IosSpace.xs, IosSpace.md, 0),
+              child: MetricDateRow(
+                color: IosColor.indigo,
+                day: sessions[index].start,
+                firstDay: sessions.first.start,
+                lastDay: sessions.last.start,
+                onChanged: (picked) {
+                  var best = 0;
+                  var bestDiff = 1 << 62;
+                  for (var i = 0; i < sessions.length; i++) {
+                    final diff =
+                        sessions[i].start.difference(picked).inDays.abs();
+                    if (diff < bestDiff) {
+                      bestDiff = diff;
+                      best = i;
+                    }
+                  }
+                  setState(() => _session = best);
+                },
               ),
             ),
           ),
         SliverToBoxAdapter(
           child: IosSection(
+            bottom: IosSpace.md,
             child: Padding(
               padding: const EdgeInsets.all(IosSpace.md),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
                   // Duration left, goal ring right — the hero's right side
-                  // carries the same goal the slider below edits.
+                  // carries the same goal the roller row below edits.
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
@@ -191,176 +297,77 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
             ),
           ),
         ),
-        SliverToBoxAdapter(
-          child: IosSection(
-            title: 'Stages',
-            children: <Widget>[
-              // Colour dots match the graph legend exactly; each row also
-              // carries its share of the night.
-              IosRow(
-                icon: CupertinoIcons.circle_fill,
-                iconColor: SleepStageBarsPainter.stageColor('light'),
-                title: 'Light',
-                value: hasSession ? minutesLabel(light) : kNoData,
-                subtitle: hasSession && total > 0
-                    ? '${(light * 100 / total).round()}% of the night'
-                    : null,
-              ),
-              IosRow(
-                icon: CupertinoIcons.circle_fill,
-                iconColor: SleepStageBarsPainter.stageColor('deep'),
-                title: 'Deep',
-                value: hasSession ? minutesLabel(deep) : kNoData,
-                subtitle: hasSession && total > 0
-                    ? '${(deep * 100 / total).round()}% of the night'
-                    : null,
-              ),
-              IosRow(
-                icon: CupertinoIcons.circle_fill,
-                iconColor: SleepStageBarsPainter.stageColor('rem'),
-                title: 'REM',
-                value: hasSession ? minutesLabel(rem) : kNoData,
-                subtitle: hasSession && total > 0
-                    ? '${(rem * 100 / total).round()}% of the night'
-                    : null,
-              ),
-              IosRow(
-                icon: CupertinoIcons.circle_fill,
-                iconColor: SleepStageBarsPainter.stageColor('awake'),
-                title: 'Awake',
-                value: awake > 0 ? minutesLabel(awake) : kNoData,
-                subtitle: awake > 0
-                    ? (total > 0
-                        ? '${(awake * 100 / total).round()}% of the night'
-                        : null)
-                    : 'No awake minutes in this session',
-              ),
-              IosRow(
-                title: 'Total',
-                value: hasSession ? minutesLabel(total) : kNoData,
-                isLast: true,
-              ),
-            ],
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: IosSection(
-            title: 'Quality',
-            children: <Widget>[
-              IosRow(
-                title: 'Efficiency',
-                value: efficiency == null ? kNoData : '$efficiency%',
-                subtitle: efficiency == null
-                    ? 'Band did not report awake minutes'
-                    : 'Time asleep ÷ time in bed',
-              ),
-              IosRow(
-                title: 'Sleep score',
-                value: session?.sleepScore == null
-                    ? kNoData
-                    : '${session!.sleepScore}',
-                // Clearly-labeled DERIVED; the band reports no score.
-                subtitle: session?.sleepScore == null
-                    ? 'No session to score'
-                    : 'Derived in-app from real stages — not band-reported',
-                isLast: true,
-              ),
-            ],
-          ),
-        ),
-        // The sleep goal belongs to the Sleep page itself — right under the
-        // night it measures, not buried in Settings.
-        SliverToBoxAdapter(
-          child: IosSection(
-            title: 'Goal',
-            children: <Widget>[
-              SliderRow(
-                title: 'Sleep goal',
-                valueLabel: shortMinutesLabel(widget.store.sleepGoalMinutes),
-                value: widget.store.sleepGoalMinutes.toDouble(),
-                min: 60,
-                max: 1440,
-                divisions: 138,
-                activeColor: IosColor.indigo,
-                subtitle: hasSession
-                    ? '${shortMinutesLabel(total)} recorded · '
-                        '${widget.store.sleepGoalMinutes > 0 ? (total * 100 / widget.store.sleepGoalMinutes).round() : 0}% of goal · '
-                        'stored on this phone, not synced to the band'
-                    : 'Stored on this phone; not synced to the band',
-                onChanged: (v) => widget.store.setSleepGoalMinutes(v.round()),
-              ),
-            ],
-          ),
-        ),
-        // No second chart here: the scrubbed stage graph above is this
-        // page's one graph. Multi-night totals live in Insights > Sleep.
-        if (widget.store.vitals.naps.isNotEmpty)
-          SliverToBoxAdapter(
-            child: IosSection(
-              title: 'Naps on the band',
-              children: <Widget>[
-                for (var i = 0; i < widget.store.vitals.naps.length; i++)
-                  IosRow(
-                    icon: CupertinoIcons.moon_stars_fill,
-                    iconColor: IosIcon.sleep(context),
-                    title: 'Nap · '
-                        '${widget.store.vitals.naps[i].start.month}/'
-                        '${widget.store.vitals.naps[i].start.day} '
-                        '${hm(widget.store.vitals.naps[i].start.hour, widget.store.vitals.naps[i].start.minute)}–'
-                        '${hm(widget.store.vitals.naps[i].end.hour, widget.store.vitals.naps[i].end.minute)}',
-                    subtitle: 'Recorded by your band · stage types not decoded',
-                    value: shortMinutesLabel(
-                        widget.store.vitals.naps[i].totalMinutes),
-                    isLast: i == widget.store.vitals.naps.length - 1,
-                  ),
-              ],
-            ),
-          ),
+        // Everything below the graph in one short stack: efficiency and
+        // score rows, the goal roller row, naps (only when the band
+        // recorded any), one-line footnote. Stage durations already live
+        // in the legend under the graph — not repeated here.
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.symmetric(
-                horizontal: IosSpace.md, vertical: IosSpace.xs),
-            child: IosButton(
-              expanded: true,
-              secondary: true,
-              label: 'Check extra sleep details',
-              onPressed: widget.store.connected
-                  ? () async {
-                      await widget.store.readSleepDetails();
-                      if (!mounted) return;
-                      widget.store.showMessage(
-                          widget.store.vitals.cmd13Sleep.isEmpty
-                              ? 'No extra sleep details received'
-                              : 'Extra sleep details received');
-                    }
-                  : () => widget.store
-                      .showMessage('Connect the band before pulling sleep'),
-            ),
-          ),
-        ),
-        if (widget.store.vitals.cmd13Sleep.isNotEmpty)
-          SliverToBoxAdapter(
-            child: IosSection(
-              title: 'Extra sleep details (unverified)',
+            padding: const EdgeInsets.fromLTRB(
+                IosSpace.md, IosSpace.lg, IosSpace.md, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                for (var i = 0; i < widget.store.vitals.cmd13Sleep.length; i++)
-                  IosRow(
-                    title: '${widget.store.vitals.cmd13Sleep[i].start.month}/'
-                        '${widget.store.vitals.cmd13Sleep[i].start.day}',
-                    subtitle: 'Separate from band-recorded sleep; unverified',
-                    value: minutesLabel(
-                        widget.store.vitals.cmd13Sleep[i].totalMinutes),
-                    isLast: i == widget.store.vitals.cmd13Sleep.length - 1,
-                  ),
+                Container(
+                  height: 0.5,
+                  color: IosColor.separator(context).withValues(alpha: 0.35),
+                ),
+                IosRow(
+                  title: 'Efficiency',
+                  value: efficiency == null ? kNoData : '$efficiency%',
+                  subtitle:
+                      efficiency == null ? null : 'Time asleep ÷ time in bed',
+                ),
+                IosRow(
+                  title: 'Sleep score',
+                  value: session?.sleepScore == null
+                      ? kNoData
+                      : '${session!.sleepScore}',
+                  subtitle: session?.sleepScore == null
+                      ? 'No session to score'
+                      : 'Derived in-app from real stages',
+                ),
+                IosRow(
+                  icon: CupertinoIcons.moon_fill,
+                  iconColor: IosIcon.sleep(context),
+                  title: 'Sleep goal',
+                  subtitle: 'Stored on this phone',
+                  value: shortMinutesLabel(widget.store.sleepGoalMinutes),
+                  showChevron: true,
+                  isLast: widget.store.vitals.naps.isEmpty,
+                  onTap: () => _showSleepGoalPicker(context),
+                ),
+                if (widget.store.vitals.naps.isNotEmpty) ...<Widget>[
+                  const SizedBox(height: IosSpace.md),
+                  Text('NAPS ON THE BAND',
+                      style: IosType.footnote.copyWith(
+                          color: IosColor.secondary(context),
+                          letterSpacing: 0.4)),
+                  const SizedBox(height: IosSpace.xs),
+                  for (var i = 0; i < widget.store.vitals.naps.length; i++)
+                    IosRow(
+                      icon: CupertinoIcons.moon_stars_fill,
+                      iconColor: IosIcon.sleep(context),
+                      title: 'Nap · '
+                          '${widget.store.vitals.naps[i].start.month}/'
+                          '${widget.store.vitals.naps[i].start.day}',
+                      subtitle:
+                          '${hm(widget.store.vitals.naps[i].start.hour, widget.store.vitals.naps[i].start.minute)}–'
+                          '${hm(widget.store.vitals.naps[i].end.hour, widget.store.vitals.naps[i].end.minute)}'
+                          ' · recorded by your band',
+                      value: shortMinutesLabel(
+                          widget.store.vitals.naps[i].totalMinutes),
+                      isLast: i == widget.store.vitals.naps.length - 1,
+                    ),
+                ],
+                const SizedBox(height: IosSpace.md),
+                Text(
+                  'Stages are band-recorded. Score is derived in-app from real stages.',
+                  style: IosType.caption
+                      .copyWith(color: IosColor.tertiary(context), height: 1.4),
+                ),
               ],
             ),
-          ),
-        const SliverToBoxAdapter(
-          child: _Footnote(
-            'Stage bars are the band\'s recorded sequence. Awake minutes are '
-            'shown when the firmware reports them. Sleep score is worked out '
-            'by the app from real stages, not reported by the band. Nothing '
-            'is invented.',
           ),
         ),
       ],
@@ -787,7 +794,7 @@ class _SportScreenState extends State<SportScreen> {
                                     if (active)
                                       const Icon(CupertinoIcons.check_mark,
                                           size: 18,
-                                          color: CupertinoColors.activeBlue),
+                                          color: CupertinoColors.black),
                                   ],
                                 ),
                               ),

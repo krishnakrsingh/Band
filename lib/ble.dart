@@ -1152,7 +1152,14 @@ class BleBandSource implements BandSource {
     } finally {
       await _send(_protocol.stopMeasure(rtype));
       _measuringRtype = null;
-      if (wasLiveHr) await startLiveHr();
+      if (wasLiveHr) {
+        await startLiveHr();
+      } else if (rtype == OpenH59Rt.heartRate) {
+        // A finished spot measure must not leave the lock tracker claiming
+        // "live" forever after — the reading is recorded, not streaming.
+        _hrLock.reset();
+        _emit();
+      }
     }
 
     final samples = List<RealtimeSample>.from(_measureSamples);

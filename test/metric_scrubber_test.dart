@@ -133,7 +133,7 @@ void main() {
     expect(sleepYest.values, <double>[400]);
   });
 
-  testWidgets('Steps page date pill switches chart to that day',
+  testWidgets('Steps page date picker switches chart to that day',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(400, 2400));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -154,14 +154,24 @@ void main() {
       home: MetricDetailScreen(metricId: 'steps', store: store),
     ));
     await tester.pump();
-    final yestLabel = '${weekdayShortNames[yest.weekday - 1]} ${yest.day}';
-    final todayLabel = '${weekdayShortNames[today.weekday - 1]} ${today.day}';
-    expect(find.text(yestLabel), findsWidgets);
-    await tester.tap(find.text(yestLabel).first);
-    await tester.pump();
-    // Yesterday's only slot (08:00, 111 steps) is now the chart's point.
+    // Canonical date-picker row defaults to the latest day (today).
+    expect(find.byType(MetricDateRow), findsOneWidget);
+    expect(find.text(formatMetricDay(today)), findsOneWidget);
+
+    // Open the wheel picker and choose yesterday, then Done.
+    await tester.tap(find.byType(MetricDateRow));
+    await tester.pumpAndSettle();
+    expect(find.byType(CupertinoDatePicker), findsOneWidget);
+    final picker =
+        tester.widget<CupertinoDatePicker>(find.byType(CupertinoDatePicker));
+    picker.onDateTimeChanged(yest);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+
+    // Yesterday is now selected: row title + hero stamp follow the day.
+    expect(find.text(formatMetricDay(yest)), findsOneWidget);
+    expect(find.textContaining('${shortDate(yest)} 08:00'), findsOneWidget);
     expect(find.textContaining('111 steps'), findsWidgets);
-    expect(todayLabel, isNotEmpty);
   });
 
   testWidgets('BarChart time slider reads back value + timestamp per point',
@@ -278,17 +288,24 @@ void main() {
     ));
     await tester.pump();
 
-    // Detailed graph: the shared scrubber (axis labels + legend + slider).
+    // Detailed graph: the shared scrubber (legend, drag-scrubbed).
     expect(find.byType(SleepStageScrubber), findsOneWidget);
     expect(find.byType(SleepStageBar), findsWidgets);
     expect(find.textContaining('Deep 1h 20m'), findsWidgets);
-    // One graph on this page (the stage graph, scrubbed by dragging it —
-    // no slider bar), and the only slider is the sleep-goal one.
+    // One graph on this page, no slider bars anywhere (goal is a roller).
     expect(find.byType(BarChart), findsNothing);
-    expect(find.byType(CupertinoSlider), findsOneWidget);
+    expect(find.byType(CupertinoSlider), findsNothing);
     expect(find.text('RECENT NIGHTS'), findsNothing);
+    // The fake extra-details button is gone.
+    expect(find.text('Check extra sleep details'), findsNothing);
 
-    // Goal lives here now.
+    // Goal lives here as a roller row; tapping opens the wheel picker.
+    expect(find.text('Sleep goal'), findsOneWidget);
+    await tester.tap(find.text('Sleep goal'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CupertinoPicker), findsNWidgets(2));
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
     expect(find.text('Sleep goal'), findsOneWidget);
   });
 }

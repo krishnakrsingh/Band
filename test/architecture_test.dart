@@ -201,16 +201,17 @@ void main() {
       await tester.pump();
       expect(find.text('Heart rate'), findsWidgets);
       expect(find.text('Average'), findsOneWidget);
-      // The same page owns the range selector, not a separate screen.
-      expect(find.text('3h'), findsOneWidget);
-      expect(find.text('24h'), findsOneWidget);
+      // One control layer: dated metrics browse by day (today's pill),
+      // never stacked range pills as well.
+      expect(find.text('3h'), findsNothing);
+      expect(find.text('24h'), findsNothing);
 
       await tester.pumpWidget(CupertinoApp(
         home: MetricDetailScreen(metricId: 'steps', store: store),
       ));
       await tester.pump();
       expect(find.text('No steps recorded yet'), findsOneWidget);
-      expect(find.text('No data yet'), findsOneWidget);
+      expect(find.textContaining('No data yet'), findsOneWidget);
     });
   });
 

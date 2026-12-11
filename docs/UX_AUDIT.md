@@ -865,3 +865,101 @@ app-side reliability only. No BLE/protocol bytes changed.
   remain time-scrubbable by clock label.
 - Verified on SM-S931B: Steps date pills Wed 9/Thu 10/Fri 11, Thu 10 mode
   active with hero last-sample following the selected day.
+### Metric pages redesigned from scratch (one template)
+- Old template: hero card -> date pills -> range pills -> TREND section ->
+  goal -> measure -> past-days -> sampling -> Statistics rows -> Details
+  rows -> three footnotes, each block separated by 32px section gaps.
+- New template (all metric detail pages + Insights stats): one continuous
+  flow with a tight rhythm — hero (icon+name, value+unit inline, last
+  sample right) -> one control cluster (date pills, then range segmented)
+  -> chart -> hairline -> SUMMARY 2-column tile grid (statistics and
+  details merged; steps lead with Today/Yesterday whole-day tiles) ->
+  goal slider / measure / past-days / band-sampling actions -> single
+  combined footnote. No section cards, no duplicate row lists.
+- Verified with a real-font golden render of the Steps page and the full
+  test suite at 320px / 2x text.
+### One control layer (dates XOR ranges) + honest sampling row
+- Removed the stacked date-pills + range-pills duplication: metrics with
+  real calendar dates (heart rate, steps, sleep) are browsed by DAY ONLY
+  (latest day default); range segmented controls remain only for undated
+  metrics (SpO2/stress/HRV/BP). Same rule in Insights.
+- Band sampling collapsed from preset pill strip + separate reports row
+  to one row: title, current value, chevron -> native action-sheet preset
+  picker; subtitle carries the band read-back honestly.
+- Dropped duplicate Source/Last-sync summary tiles (hero + footnote
+  already carry them) and the redundant past-day average list (loaded
+  days now appear as date pills; "Load yesterday" is one row).
+- Hero unit stacks under the value (no inline truncation at 2x text).
+### Sleep page declutter + roller goal; hero area rebuilt
+- Sleep goal slider replaced by a roller: one row (moon, value, chevron)
+  opening a sheet with hour/minute CupertinoPicker wheels (10-min steps,
+  alarm-editor style), applying on Done.
+- Sleep page below the graph merged into one Stages tile grid (Deep/
+  Light/REM/Awake + Efficiency + Sleep score with honest subtitles),
+  then the goal roller row, then naps. Quality/Goal sections and their
+  gaps are gone.
+- Deleted the "Check extra sleep details" button and the unverified
+  cmd-13 section it fed.
+- Metric hero area rebuilt: one meta line (icon+name left, LAST SAMPLE
+  stamp right), then full-width value+unit beneath — no competing
+  columns. Date pills hide when only one day exists.
+- Verified live on SM-S931B: roller sheet (8h/0min wheels), sleep grid +
+  goal row, HR hero with Band sampling row showing setting 10 min vs
+  band-reported 5 min distinctly.
+### Sleep page bottom stripped to essentials
+- Deleted the Stages tile grid (it duplicated the legend under the graph
+  verbatim), the Quality section, and the 3-line footnote paragraph.
+  What remains below the graph: Efficiency row, Sleep score row, Sleep
+  goal roller row, naps only when recorded, one-line footnote.
+- Nap rows compacted to single-line title/subtitle.
+### Hero/control area rebuilt (no floating elements)
+- Metric + Insights heroes are now one left-aligned column: meta row
+  (icon+name), value, unit line carrying the sample timestamp — the
+  floating right-hand LAST SAMPLE/LAST SYNC columns are gone.
+- PillSelector: inactive pills get a quiet grey fill (same shape as the
+  black active pill — no naked text vs black blob), slightly shorter
+  visual height, and hosts that pre-pad pass contentPadding so the first
+  pill aligns with the value edge instead of double-insetting.
+- Chart readout restyled two-tone (secondary time, semibold value), no
+  clock icon; gaps tightened (md -> sm around controls).
+- Date pills hide when only one day exists (nothing to choose).
+### Hero balance fix
+- Metric + Insights heroes are balanced two-column headers again, but
+  done right: value block left (identity, value, unit), sample/sync
+  stamp right VERTICALLY CENTRED against the value block (semibold value
+  over its caption label) — no floating top-right orphan, no dead right
+  half.
+- Date pills use the full-width segmented form when there are <=7 days
+  (scrollable only beyond that), so the control row fills the width
+  instead of clustering left.
+### Canonical date picker everywhere
+- Replaced all date-pill selectors (metric details, Insights, Sleep
+  nights) with one `MetricDateRow` control: calendar row showing the
+  selected day ("Today · Fri 11 Dec" / "Yesterday · ..." / "Wed 9 Dec"),
+  tapping opens a wheel date-picker sheet bounded to the first/last day
+  that actually has band data. Same component, same placement, same
+  bounds logic on every dated page.
+- Undated metrics (SpO2/stress/HRV/BP) still use segmented ranges —
+  they have no calendar dates to pick, and none are invented.
+- Sleep nights: picker bounds are first/last night; picking a dateless
+  day between nights resolves to the nearest night.
+### HR page: no auto-pinging, no day-load button
+- Opening the Heart rate page used to auto-start realtime cmd-105
+  streaming (5 s repings, 3-min cap) — that was the constant pinging,
+  unrelated to the 10-min band sampling interval. Removed: page open
+  now sends nothing; a one-tap "Measure heart rate now" spot reading is
+  the only realtime request. Verified on-device: 0 cmd-105 TX in 12 s
+  with the HR page open.
+- Spot-measure completion now resets the live-lock tracker (it could
+  previously stay "locked" after measuring).
+- "Load yesterday's heart rate" button removed: synced days now appear
+  in the date picker automatically; the manual day-pull button was a
+  leftover workaround.
+### All buttons black
+- `IosButton` primary is now solid black (was iOS blue); secondary is
+  neutral grey fill with label text (was blue wash + blue text).
+  Destructive stays red — that one colour is safety semantics, not theme.
+- Same monochrome accent applied consistently: theme primaryColor black,
+  selected-tab accent black, switch track black, slider default black,
+  picker checkmarks black. Data colours unchanged (heart red, steps
+  blue, sleep indigo, stage palette, battery status).

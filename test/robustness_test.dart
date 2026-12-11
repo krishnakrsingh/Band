@@ -373,7 +373,7 @@ void main() {
     expect(find.text('Sleep stages through the night'),
         findsNothing); // clean graph: no text on the bars
     expect(find.byType(CustomPaint), findsWidgets);
-    expect(find.text('1h 30m'), findsWidgets); // Deep slice in the legend
+    expect(find.textContaining('Deep 1h 30m'), findsWidgets); // in the legend
   });
 
   testWidgets('detail screen never labels a cached HR as live',
@@ -391,7 +391,7 @@ void main() {
       home: MetricDetailScreen(metricId: 'heartRate', store: store),
     ));
 
-    expect(find.text('bpm · latest recorded'), findsOneWidget);
+    expect(find.textContaining('bpm · latest recorded'), findsOneWidget);
     expect(find.text('bpm right now'), findsNothing);
   });
 }

@@ -147,8 +147,9 @@ class IosIcon {
   static Color secondary(BuildContext c) => IosColor.secondary(c);
   static Color muted(BuildContext c) => IosColor.tertiary(c);
 
-  /// Brand accent: selected navigation / primary interactive state only.
-  static Color active(BuildContext c) => IosColor.blue;
+  /// Selected navigation / interactive accent: black, like every button
+  /// in the app. Colour is reserved for data and status.
+  static Color active(BuildContext c) => IosColor.label(c);
 
   /// Confirmed success or a genuinely healthy status.
   static Color success(BuildContext c) => IosColor.green;
@@ -196,7 +197,7 @@ class IosRadius {
 /// theme stays light regardless of the OS setting.
 CupertinoThemeData h59Theme() => CupertinoThemeData(
       brightness: Brightness.light,
-      primaryColor: IosColor.blue,
+      primaryColor: CupertinoColors.black,
       primaryContrastingColor: CupertinoColors.white,
       scaffoldBackgroundColor: CupertinoColors.white,
       textTheme: CupertinoTextThemeData(
